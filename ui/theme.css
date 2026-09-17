@@ -1,0 +1,250 @@
+:root {
+    --ui-font:
+        "Minecraftia",
+        "Trebuchet MS",
+        Arial,
+        Helvetica,
+        sans-serif;
+
+    --ui-bg:
+        rgba(8, 12, 18, 0.94);
+
+    --ui-bg-soft:
+        rgba(16, 22, 29, 0.88);
+
+    --ui-panel:
+        rgba(11, 17, 24, 0.88);
+
+    --ui-panel-hover:
+        rgba(25, 34, 44, 0.96);
+
+    --ui-border:
+        rgba(255, 255, 255, 0.14);
+
+    --ui-border-strong:
+        rgba(255, 255, 255, 0.55);
+
+    --ui-text:
+        #ffffff;
+
+    --ui-text-soft:
+        rgba(255, 255, 255, 0.66);
+
+    --ui-text-muted:
+        rgba(255, 255, 255, 0.42);
+
+    --ui-green:
+        #55b85d;
+
+    --ui-green-hover:
+        #69ce70;
+
+    --ui-danger:
+        #b85b55;
+
+    --ui-radius:
+        0px;
+
+    --ui-transition:
+        160ms ease;
+
+    --ui-shadow:
+        0 18px 50px rgba(0, 0, 0, 0.34);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+.pm-title {
+    color:
+        var(--ui-text);
+
+    font-family:
+        var(--ui-font);
+
+    font-weight:
+        900;
+
+    text-transform:
+        uppercase;
+
+    letter-spacing:
+        1.4px;
+}
+
+.pm-eyebrow {
+    color:
+        var(--ui-text-muted);
+
+    font-family:
+        var(--ui-font);
+
+    font-size:
+        9px;
+
+    font-weight:
+        700;
+
+    text-transform:
+        uppercase;
+
+    letter-spacing:
+        1.8px;
+}
+
+.pm-text {
+    color:
+        var(--ui-text-soft);
+
+    font-family:
+        var(--ui-font);
+}
+
+.pm-button {
+    min-height:
+        48px;
+
+    padding:
+        0 18px;
+
+    border:
+        1px solid
+        var(--ui-border-strong);
+
+    background:
+        rgba(0, 0, 0, 0.34);
+
+    color:
+        var(--ui-text);
+
+    font-family:
+        var(--ui-font);
+
+    font-size:
+        10px;
+
+    font-weight:
+        900;
+
+    text-transform:
+        uppercase;
+
+    letter-spacing:
+        1px;
+
+    cursor:
+        pointer;
+
+    transition:
+        background var(--ui-transition),
+        border-color var(--ui-transition),
+        transform var(--ui-transition);
+}
+
+.pm-button:hover {
+    border-color:
+        #ffffff;
+
+    background:
+        rgba(255, 255, 255, 0.11);
+
+    transform:
+        translateY(-2px);
+}
+
+.pm-button-primary {
+    border-color:
+        #ffffff;
+
+    background:
+        #ffffff;
+
+    color:
+        #10161d;
+}
+
+.pm-button-primary:hover {
+    background:
+        #d9ffd8;
+
+    color:
+        #10161d;
+}
+
+.pm-input {
+    width:
+        100%;
+
+    min-height:
+        52px;
+
+    padding:
+        0 15px;
+
+    border:
+        1px solid
+        var(--ui-border);
+
+    outline:
+        none;
+
+    background:
+        rgba(0, 0, 0, 0.36);
+
+    color:
+        var(--ui-text);
+
+    font-family:
+        var(--ui-font);
+
+    font-size:
+        11px;
+
+    letter-spacing:
+        0.4px;
+
+    transition:
+        border-color var(--ui-transition),
+        background var(--ui-transition);
+}
+
+.pm-input:hover {
+    border-color:
+        rgba(255, 255, 255, 0.35);
+}
+
+.pm-input:focus {
+    border-color:
+        #ffffff;
+
+    background:
+        rgba(0, 0, 0, 0.52);
+}
+
+.pm-input::placeholder {
+    color:
+        rgba(255, 255, 255, 0.25);
+}
+
+.pm-panel {
+    border:
+        1px solid
+        var(--ui-border);
+
+    background:
+        var(--ui-panel);
+
+    box-shadow:
+        var(--ui-shadow);
+
+    backdrop-filter:
+        blur(10px);
+}

@@ -1,0 +1,423 @@
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Project Minecraft
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="/ui/theme.css"
+    >
+
+    <link
+        rel="stylesheet"
+        href="./style.css"
+    >
+
+    <script
+        src="/ui/page_loader.js"
+    ></script>
+
+</head>
+
+<body>
+
+    <video
+        class="background-video"
+        autoplay
+        muted
+        loop
+        playsinline
+    >
+
+        <source
+            src="../assets/video/sunset_shader.mp4"
+            type="video/mp4"
+        >
+
+    </video>
+
+    <div class="background-overlay"></div>
+
+    <main class="create-world-page">
+
+        <header class="create-world-header">
+
+            <button
+                class="back-button"
+                id="back-button"
+                type="button"
+            >
+                ← VOLTAR
+            </button>
+
+            <div class="header-center">
+
+                <span class="pm-eyebrow">
+                    PROJECT MINECRAFT
+                </span>
+
+                <h1 class="pm-title">
+                    CRIAR NOVO MUNDO
+                </h1>
+
+            </div>
+
+            <div class="header-spacer"></div>
+
+        </header>
+
+        <section class="create-world-content">
+
+            <div class="world-settings pm-panel">
+
+                <section class="setting-section">
+
+                    <div class="setting-heading">
+
+                        <div>
+
+                            <span class="pm-eyebrow">
+                                IDENTIFICAÇÃO
+                            </span>
+
+                            <h2>
+                                NOME DO MUNDO
+                            </h2>
+
+                        </div>
+
+                        <span class="setting-number">
+                            01
+                        </span>
+
+                    </div>
+
+                    <input
+                        class="pm-input"
+                        id="world-name"
+                        type="text"
+                        maxlength="40"
+                        value="Novo Mundo"
+                        autocomplete="off"
+                        spellcheck="false"
+                    >
+
+                    <p class="setting-description">
+                        Esse nome identifica seu mundo salvo.
+                    </p>
+
+                </section>
+
+                <div class="section-divider"></div>
+
+                <section class="setting-section">
+
+                    <div class="setting-heading">
+
+                        <div>
+
+                            <span class="pm-eyebrow">
+                                REGRAS
+                            </span>
+
+                            <h2>
+                                MODO DE JOGO
+                            </h2>
+
+                        </div>
+
+                        <span class="setting-number">
+                            02
+                        </span>
+
+                    </div>
+
+                    <div class="gamemode-grid">
+
+                        <button
+                            class="gamemode-card selected"
+                            data-gamemode="survival"
+                            type="button"
+                        >
+
+                            <div class="gamemode-icon survival-icon">
+                                <img src="../assets/img/sandbox/survival.jpg" alt="" draggable="false">
+                            </div>
+
+                            <div class="gamemode-content">
+
+                                <div class="gamemode-top">
+
+                                    <strong>
+                                        SURVIVAL
+                                    </strong>
+
+                                    <span class="gamemode-check">
+                                        ✓
+                                    </span>
+
+                                </div>
+
+                                <p>
+                                    Explore, construa e sobreviva
+                                    em um mundo procedural.
+                                </p>
+
+                                <div class="gamemode-tags">
+
+                                    <span>
+                                        COLISÃO
+                                    </span>
+
+                                    <span>
+                                        GRAVIDADE
+                                    </span>
+
+                                    <span>
+                                        SURVIVAL
+                                    </span>
+
+                                </div>
+
+                            </div>
+
+                        </button>
+
+                        <button
+                            class="gamemode-card"
+                            data-gamemode="creative"
+                            type="button"
+                        >
+
+                            <div class="gamemode-icon creative-icon">
+                                <img src="../assets/img/sandbox/creative.jpg" alt="" draggable="false">
+                            </div>
+
+                            <div class="gamemode-content">
+
+                                <div class="gamemode-top">
+
+                                    <strong>
+                                        CRIATIVO
+                                    </strong>
+
+                                    <span class="gamemode-check">
+                                        ✓
+                                    </span>
+
+                                </div>
+
+                                <p>
+                                    Construa livremente e experimente
+                                    o mundo sem as limitações do survival.
+                                </p>
+
+                                <div class="gamemode-tags">
+
+                                    <span>
+                                        SANDBOX
+                                    </span>
+
+                                    <span>
+                                        LIVRE
+                                    </span>
+
+                                    <span>
+                                        CRIATIVO
+                                    </span>
+
+                                </div>
+
+                            </div>
+
+                        </button>
+
+                    </div>
+
+                </section>
+
+                <div class="section-divider"></div>
+
+                <section class="setting-section">
+
+                    <div class="setting-heading">
+
+                        <div>
+
+                            <span class="pm-eyebrow">
+                                GERAÇÃO
+                            </span>
+
+                            <h2>
+                                SEED DO MUNDO
+                            </h2>
+
+                        </div>
+
+                        <span class="setting-number">
+                            03
+                        </span>
+
+                    </div>
+
+                    <div class="seed-row">
+
+                        <input
+                            class="pm-input seed-input"
+                            id="world-seed"
+                            type="text"
+                            maxlength="80"
+                            placeholder="Deixe vazio para gerar uma seed aleatória"
+                            autocomplete="off"
+                            spellcheck="false"
+                        >
+
+                        <button
+                            class="random-seed-button"
+                            id="random-seed-button"
+                            type="button"
+                            title="Gerar seed aleatória"
+                        >
+                            ↻
+                        </button>
+
+                    </div>
+
+                    <p class="setting-description">
+                        Você pode usar números ou texto.
+                        A mesma seed sempre gera o mesmo mundo.
+                    </p>
+
+                </section>
+
+                <div class="section-divider"></div>
+
+                <section class="setting-section">
+                    <div class="setting-heading">
+                        <div>
+                            <span class="pm-eyebrow">MUNDO</span>
+                            <h2>PERMITIR CHEATS</h2>
+                        </div>
+                        <span class="setting-number">04</span>
+                    </div>
+
+                    <button
+                        class="cheats-toggle"
+                        id="cheats-toggle"
+                        type="button"
+                        role="switch"
+                        aria-checked="false"
+                    >
+                        <span class="cheats-toggle-track"><i></i></span>
+                        <span class="cheats-toggle-copy">
+                            <strong id="cheats-toggle-label">DESATIVADO</strong>
+                            <small>Permite comandos pelo chat com a tecla /.</small>
+                        </span>
+                    </button>
+                </section>
+
+            </div>
+
+            <aside class="world-summary">
+
+                <div class="summary-card pm-panel">
+
+                    <span class="pm-eyebrow">
+                        NOVO MUNDO
+                    </span>
+
+                    <h2 id="summary-name">
+                        Novo Mundo
+                    </h2>
+
+                    <div class="summary-world-image" aria-hidden="true">
+                        <img src="../assets/img/sandbox/world-preview.jpg" alt="" draggable="false">
+                    </div>
+
+                    <div class="summary-divider"></div>
+
+                    <div class="summary-item">
+
+                        <span>
+                            MODO
+                        </span>
+
+                        <strong id="summary-mode">
+                            SURVIVAL
+                        </strong>
+
+                    </div>
+
+                    <div class="summary-item">
+
+                        <span>
+                            SEED
+                        </span>
+
+                        <strong id="summary-seed">
+                            ALEATÓRIA
+                        </strong>
+
+                    </div>
+
+                    <div class="summary-item">
+                        <span>CHEATS</span>
+                        <strong id="summary-cheats">DESATIVADOS</strong>
+                    </div>
+
+                    <div class="summary-divider"></div>
+
+                    <p>
+                        O mundo será gerado proceduralmente
+                        usando essas configurações.
+                    </p>
+
+                </div>
+
+                <button
+                    class="pm-button pm-button-primary create-button"
+                    id="create-world-button"
+                    type="button"
+                >
+                    CRIAR MUNDO
+
+                    <span>
+                        ▶
+                    </span>
+                </button>
+
+            </aside>
+
+        </section>
+
+    </main>
+
+    <div
+        class="create-toast"
+        id="create-toast"
+    >
+
+        <strong id="create-toast-title">
+            PROJECT MINECRAFT
+        </strong>
+
+        <span id="create-toast-message"></span>
+
+    </div>
+
+    <script
+        type="module"
+        src="./script.js"
+    ></script>
+
+</body>
+
+</html>

@@ -1,0 +1,1105 @@
+import * as THREE from 'three';
+
+import {
+    createPlayerModel,
+    disposePlayerModel
+} from '../player/player_model.js';
+
+import {
+    getSavedPlayerSkin
+} from '../player/player_skin.js';
+
+import {
+    createPlayerAnimationController
+} from '../player/player_animation.js';
+
+import {
+    serializeWorldEdits,
+    deserializeWorldEdits
+} from '../world/world_saves.js';
+
+import {
+    getWorldTime,
+    setWorldTime,
+    getWeather,
+    setWeather
+} from '../world/lighting.js';
+
+import {
+    isBlockLiquid
+} from '../blocks/block_properties.js';
+
+const MULTIPLAYER_SESSION_KEY = 'projectMinecraft.multiplayerSession';
+const MULTIPLAYER_SERVER_KEY = 'projectMinecraft.multiplayerServerUrl';
+const CLIENT_ID_KEY = 'projectMinecraft.multiplayerClientId';
+const PROTOCOL_VERSION = 'pm-mp-2';
+const PLAYER_STATE_INTERVAL = 0.1;
+const ENVIRONMENT_SYNC_INTERVAL = 4;
+const LATENCY_INTERVAL = 3;
+const RECONNECT_LIMIT = 4;
+
+function safeParse(value, fallback = null) {
+    try { return value ? JSON.parse(value) : fallback; }
+    catch { return fallback; }
+}
+
+function randomId() {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getClientId() {
+    let id = sessionStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+        id = randomId();
+        sessionStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+}
+
+function getPlayerName() {
+    const keys = [
+        'projectMinecraft.playerUsername',
+        'project-minecraft-player-username',
+        'minecraft.playerUsername',
+        'playerUsername'
+    ];
+    for (const key of keys) {
+        const value = localStorage.getItem(key)?.trim();
+        if (value) return value.slice(0, 24);
+    }
+    return 'Player';
+}
+
+function getServerWebSocketUrl() {
+    const custom = localStorage.getItem(MULTIPLAYER_SERVER_KEY)?.trim();
+    if (custom) {
+        if (/^wss?:\/\//i.test(custom)) return custom.replace(/\/$/, '');
+        return custom
+            .replace(/^https:/i, 'wss:')
+            .replace(/^http:/i, 'ws:')
+            .replace(/\/$/, '');
+    }
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = location.hostname || 'localhost';
+    return `${protocol}//${host}:8787`;
+}
+
+function createNameSprite(name) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(0,0,0,0.62)';
+    ctx.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.strokeRect(8.5, 8.5, canvas.width - 17, canvas.height - 17);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(name || 'Player').slice(0, 24), canvas.width / 2, canvas.height / 2 + 1);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+
+    const material = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false
+    });
+    const sprite = new THREE.Sprite(material);
+    sprite.position.set(0, 2.18, 0);
+    sprite.scale.set(2.65, 0.5, 1);
+    sprite.userData.nameTexture = texture;
+    return sprite;
+}
+
+function normalizePlayerState(state) {
+    if (!state || typeof state !== 'object') return null;
+    const p = state.position || {};
+    const r = state.rotation || {};
+    const motion = state.motion && typeof state.motion === 'object'
+        ? state.motion
+        : {};
+    if (![p.x, p.y, p.z].every(Number.isFinite)) return null;
+    return {
+        position: new THREE.Vector3(p.x, p.y, p.z),
+        yaw: Number.isFinite(r.y) ? r.y : 0,
+        pitch: Number.isFinite(r.x) ? r.x : 0,
+        skin: typeof state.skin === 'string' ? state.skin : null,
+        motion: {
+            moving: Boolean(motion.moving),
+            sprinting: Boolean(motion.sprinting),
+            crouching: Boolean(motion.crouching),
+            grounded: motion.grounded !== false,
+            swimming: Boolean(motion.swimming),
+            underwater: Boolean(motion.underwater),
+            velocityY: Number(motion.velocityY) || 0,
+            moveSpeed: Math.max(0, Number(motion.moveSpeed) || 0),
+            rawSpeed: Math.max(0, Number(motion.rawSpeed) || 0),
+            forward: Number(motion.forward) || 0,
+            strafe: Number(motion.strafe) || 0
+        }
+    };
+}
+
+function normalizeAngle(angle) {
+    return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function lerpAngle(current, target, amount) {
+    return current + normalizeAngle(target - current) * amount;
+}
+
+function createUi() {
+    const root = document.createElement('div');
+    root.id = 'pm-multiplayer-ui';
+    root.innerHTML = `
+        <div class="pm-room-toast" id="pm-room-toast">
+            <span>MULTIPLAYER</span>
+            <strong id="pm-room-toast-code">CRIANDO SALA...</strong>
+        </div>
+        <div class="pm-chat" id="pm-chat">
+            <div class="pm-chat-log" id="pm-chat-log"></div>
+            <form class="pm-chat-form" id="pm-chat-form">
+                <span>&gt;</span>
+                <input id="pm-chat-input" maxlength="180" autocomplete="off" spellcheck="false" aria-label="Chat multiplayer">
+            </form>
+        </div>
+        <div class="pm-player-list" id="pm-player-list" aria-hidden="true">
+            <div class="pm-player-list-header"><span>PROJECT MINECRAFT</span><strong id="pm-player-list-code">MULTIPLAYER</strong></div>
+            <div class="pm-player-list-body" id="pm-player-list-body"></div>
+        </div>
+        <div class="pm-network-modal" id="pm-network-modal" aria-hidden="true">
+            <div class="pm-network-modal-card">
+                <span class="pm-eyebrow">MULTIPLAYER</span>
+                <h2 id="pm-network-modal-title">CONEXÃO PERDIDA</h2>
+                <p id="pm-network-modal-message">Não foi possível manter a conexão com a partida.</p>
+                <button id="pm-network-modal-button" type="button">VOLTAR AO SANDBOX</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(root);
+
+    return {
+        root,
+        roomToast: root.querySelector('#pm-room-toast'),
+        roomToastCode: root.querySelector('#pm-room-toast-code'),
+        chat: root.querySelector('#pm-chat'),
+        chatLog: root.querySelector('#pm-chat-log'),
+        chatForm: root.querySelector('#pm-chat-form'),
+        chatInput: root.querySelector('#pm-chat-input'),
+        playerList: root.querySelector('#pm-player-list'),
+        playerListCode: root.querySelector('#pm-player-list-code'),
+        playerListBody: root.querySelector('#pm-player-list-body'),
+        modal: root.querySelector('#pm-network-modal'),
+        modalTitle: root.querySelector('#pm-network-modal-title'),
+        modalMessage: root.querySelector('#pm-network-modal-message'),
+        modalButton: root.querySelector('#pm-network-modal-button')
+    };
+}
+
+export function getMultiplayerLaunchSession() {
+    return safeParse(sessionStorage.getItem(MULTIPLAYER_SESSION_KEY), null);
+}
+
+export function isMultiplayerLaunch() {
+    const session = getMultiplayerLaunchSession();
+    return session?.mode === 'host' || session?.mode === 'join';
+}
+
+export function getJoinWorldConfiguration() {
+    const session = getMultiplayerLaunchSession();
+    if (session?.mode !== 'join') return null;
+    const world = session.room?.world || session.room || null;
+    if (!world?.seed) return null;
+    return {
+        worldName: world.worldName || 'Mundo Multiplayer',
+        seed: String(world.seed),
+        gameMode: world.gameMode === 'creative' ? 'creative' : 'survival',
+        cheatsEnabled: Boolean(world.cheatsEnabled)
+    };
+}
+
+export function setupMultiplayer({
+    scene,
+    player,
+    renderer,
+    blockSystem,
+    lighting,
+    world,
+    onWorldDirty = null,
+    getPlayerMotion = null,
+    getLookPitch = null
+} = {}) {
+    const launch = getMultiplayerLaunchSession();
+    if (!launch || (launch.mode !== 'host' && launch.mode !== 'join')) {
+        return null;
+    }
+
+    const ui = createUi();
+    const clientId = getClientId();
+    const playerName = getPlayerName();
+    const playerSkin = getSavedPlayerSkin();
+    const remotePlayers = new Map();
+    const miningClaims = new Map();
+
+    // O HUD consulta este mapa em tempo real para desenhar os outros jogadores
+    // no minimapa sem acoplar a UI diretamente ao socket multiplayer.
+    scene.userData.multiplayerRemotePlayers = remotePlayers;
+    scene.userData.multiplayerClientId = clientId;
+
+    let socket = null;
+    let roomCode = launch.code || null;
+    let hostId = launch.mode === 'host' ? clientId : null;
+    let pvpEnabled = launch.room?.pvp !== false;
+    let connected = false;
+    let intentionalClose = false;
+    let reconnectAttempts = 0;
+    let stateTimer = 0;
+    let environmentTimer = 0;
+    let latencyTimer = 0;
+    let currentPing = 0;
+    let roomPlayers = [];
+    let roomToastTimer = null;
+    let firstStateSent = false;
+    let disposed = false;
+
+    const pendingPings = new Map();
+
+    function send(payload) {
+        if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+        try {
+            socket.send(JSON.stringify(payload));
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+
+    function isHost() {
+        return hostId === clientId;
+    }
+
+    function addChatLine(text, kind = 'chat') {
+        const line = document.createElement('div');
+        line.className = `pm-chat-line ${kind}`;
+        line.textContent = text;
+        ui.chatLog.appendChild(line);
+        while (ui.chatLog.children.length > 40) ui.chatLog.firstElementChild?.remove();
+        ui.chatLog.scrollTop = ui.chatLog.scrollHeight;
+        ui.chat.classList.add('has-message');
+        clearTimeout(ui.chat._fadeTimer);
+        ui.chat._fadeTimer = setTimeout(() => {
+            if (!document.body.classList.contains('multiplayer-chat-open')) ui.chat.classList.remove('has-message');
+        }, 7000);
+    }
+
+    function showRoomToast(message = null) {
+        if (!ui.roomToast) return;
+        ui.roomToastCode.textContent = message || roomCode || 'CONECTANDO...';
+        ui.roomToast.classList.add('visible');
+        clearTimeout(roomToastTimer);
+        roomToastTimer = setTimeout(() => ui.roomToast.classList.remove('visible'), 5200);
+    }
+
+    function showNetworkModal(title, message) {
+        ui.modalTitle.textContent = title;
+        ui.modalMessage.textContent = message;
+        ui.modal.classList.add('visible');
+        ui.modal.setAttribute('aria-hidden', 'false');
+        document.exitPointerLock?.();
+    }
+
+    function copyRoomCode() {
+        if (!roomCode) return;
+        navigator.clipboard?.writeText?.(roomCode).catch(() => {});
+        addChatLine('Código da sala copiado.', 'system');
+        showRoomToast('CÓDIGO COPIADO');
+    }
+
+    function pingBars(ping) {
+        const value = Number(ping) || 0;
+        if (value <= 0) return 1;
+        if (value < 90) return 4;
+        if (value < 180) return 3;
+        if (value < 350) return 2;
+        return 1;
+    }
+
+    function renderPlayerList() {
+        ui.playerListCode.textContent = 'MULTIPLAYER';
+        ui.playerListBody.replaceChildren();
+
+        const players = roomPlayers.length
+            ? roomPlayers
+            : [{ id: clientId, name: playerName, ping: currentPing, host: isHost() }];
+
+        for (const entry of players) {
+            const row = document.createElement('div');
+            row.className = 'pm-player-row';
+            const left = document.createElement('div');
+            left.className = 'pm-player-name';
+            const host = entry.host ? '<span class="pm-host-crown">♛</span>' : '';
+            left.innerHTML = `${host}<strong></strong><small></small>`;
+            left.querySelector('strong').textContent = entry.name || 'Player';
+            left.querySelector('small').textContent = entry.id === clientId
+                ? 'VOCÊ • ONLINE'
+                : (entry.host ? 'HOST • ONLINE' : 'JOGADOR • ONLINE');
+
+            const right = document.createElement('div');
+            right.className = 'pm-player-connection';
+            const ping = Number(entry.id === clientId ? currentPing : entry.ping) || 0;
+            const bars = pingBars(ping);
+            right.innerHTML = `<span class="pm-ping-text">${ping ? `${Math.round(ping)} ms` : '—'}</span><span class="pm-ping-bars">${[1,2,3,4].map(i => `<i class="${i <= bars ? 'on' : ''}"></i>`).join('')}</span>`;
+            row.append(left, right);
+            ui.playerListBody.appendChild(row);
+        }
+    }
+
+    function injectPausePanel() {
+        const footerLabel = document.querySelector('.pause-version span:last-child');
+        if (footerLabel) footerLabel.textContent = 'MULTIPLAYER';
+
+        const panel = document.querySelector('.pause-player-panel');
+        if (!panel || panel.querySelector('.pause-multiplayer-card')) return;
+        const card = document.createElement('div');
+        card.className = 'pause-multiplayer-card';
+        card.innerHTML = `
+            <div class="pause-multiplayer-title"><span>MULTIPLAYER</span><strong id="pause-room-code">${roomCode || 'CONECTANDO...'}</strong></div>
+            <div class="pause-multiplayer-stats">
+                <span><small>PLAYERS</small><strong id="pause-player-count">1</strong></span>
+                <span><small>PVP</small><strong id="pause-pvp-state">${pvpEnabled ? 'ON' : 'OFF'}</strong></span>
+                <span><small>PING</small><strong id="pause-ping-state">—</strong></span>
+            </div>
+            <div class="pause-multiplayer-actions">
+                <button id="pause-copy-room" type="button">COPY CODE</button>
+                <button id="pause-toggle-pvp" type="button">PVP ${pvpEnabled ? 'OFF' : 'ON'}</button>
+            </div>
+        `;
+        panel.appendChild(card);
+        card.querySelector('#pause-copy-room')?.addEventListener('click', copyRoomCode);
+        card.querySelector('#pause-toggle-pvp')?.addEventListener('click', () => {
+            if (!isHost()) {
+                addChatLine('Apenas o host pode alterar o PvP.', 'error');
+                return;
+            }
+            setPvp(!pvpEnabled);
+        });
+        updatePausePanel();
+    }
+
+    function updatePausePanel() {
+        document.getElementById('pause-room-code')?.replaceChildren(document.createTextNode(roomCode || 'CONECTANDO...'));
+        document.getElementById('pause-player-count')?.replaceChildren(document.createTextNode(String(roomPlayers.length || 1)));
+        document.getElementById('pause-pvp-state')?.replaceChildren(document.createTextNode(pvpEnabled ? 'ON' : 'OFF'));
+        document.getElementById('pause-ping-state')?.replaceChildren(document.createTextNode(currentPing ? `${Math.round(currentPing)}ms` : '—'));
+        const toggle = document.getElementById('pause-toggle-pvp');
+        if (toggle) {
+            toggle.textContent = `PVP ${pvpEnabled ? 'OFF' : 'ON'}`;
+            toggle.disabled = !isHost();
+        }
+    }
+
+    async function ensureRemotePlayer(id, name, skin = null) {
+        if (id === clientId) return null;
+        if (remotePlayers.has(id)) return remotePlayers.get(id);
+
+        const group = new THREE.Group();
+        group.name = `remote-player-${id}`;
+        group.userData.targetPosition = new THREE.Vector3();
+        group.userData.predictedPosition = new THREE.Vector3();
+        group.userData.velocity = new THREE.Vector3();
+        group.userData.targetYaw = 0;
+        group.userData.targetPitch = 0;
+        group.userData.motion = {
+            moving: false,
+            sprinting: false,
+            crouching: false,
+            grounded: true,
+            swimming: false,
+            underwater: false,
+            velocityY: 0,
+            moveSpeed: 0,
+            rawSpeed: 0,
+            forward: 0,
+            strafe: 0
+        };
+        group.userData.initialized = false;
+        group.userData.lastPacketAt = 0;
+        scene.add(group);
+
+        const model = await createPlayerModel({
+            name: `remote-model-${id}`,
+            skin,
+            scale: 1,
+            castShadow: true,
+            receiveShadow: true,
+            watchSkinChanges: false
+        });
+        model.rotation.y = Math.PI;
+        group.add(model);
+
+        const animation = createPlayerAnimationController({
+            worldModel: model,
+            handModel: null
+        });
+
+        const tag = createNameSprite(name);
+        group.add(tag);
+
+        const entry = { id, name, group, model, tag, animation };
+        remotePlayers.set(id, entry);
+        return entry;
+    }
+
+    function removeRemotePlayer(id) {
+        const entry = remotePlayers.get(id);
+        if (!entry) return;
+        scene.remove(entry.group);
+        entry.tag?.material?.map?.dispose?.();
+        entry.tag?.material?.dispose?.();
+        disposePlayerModel(entry.model);
+        remotePlayers.delete(id);
+    }
+
+    function triggerRemoteAction(id, actionType) {
+        if (!id || id === clientId) return;
+        const entry = remotePlayers.get(id);
+        if (!entry?.animation) return;
+        if (actionType === 'place') entry.animation.trigger('place');
+        else if (actionType === 'remove' || actionType === 'mine') entry.animation.trigger('mine');
+        else if (actionType === 'attack') entry.animation.trigger('attack');
+    }
+
+    function updateRemoteState(id, name, rawState) {
+        if (id === clientId) return;
+        const state = normalizePlayerState(rawState);
+        if (!state) return;
+        ensureRemotePlayer(id, name, state.skin).then(entry => {
+            if (!entry || disposed) return;
+            const now = performance.now();
+            const group = entry.group;
+            const previousTarget = group.userData.targetPosition;
+            const previousAt = group.userData.lastPacketAt;
+
+            if (group.userData.initialized && previousAt > 0) {
+                const elapsed = Math.max(0.016, (now - previousAt) / 1000);
+                group.userData.velocity
+                    .copy(state.position)
+                    .sub(previousTarget)
+                    .divideScalar(elapsed);
+
+                if (group.userData.velocity.length() > 14) {
+                    group.userData.velocity.setLength(14);
+                }
+            }
+            else {
+                group.userData.velocity.set(0, 0, 0);
+            }
+
+            previousTarget.copy(state.position);
+            group.userData.targetYaw = state.yaw;
+            group.userData.targetPitch = state.pitch;
+            group.userData.motion = state.motion;
+            group.userData.lastPacketAt = now;
+
+            if (!group.userData.initialized) {
+                group.position.copy(state.position);
+                group.rotation.y = state.yaw;
+                group.userData.initialized = true;
+            }
+        });
+    }
+
+    function applySnapshot(snapshot) {
+        if (!snapshot || typeof snapshot !== 'object') return;
+        const edits = deserializeWorldEdits(snapshot.worldEdits || {});
+        scene.userData.worldEditsByChunk = edits;
+
+        const loaded = scene.userData.loadedTerrainChunks instanceof Set
+            ? scene.userData.loadedTerrainChunks
+            : new Set();
+
+        for (const [chunkKey, chunkEdits] of edits.entries()) {
+            if (!loaded.has(chunkKey)) continue;
+            for (const [blockKey, blockType] of chunkEdits.entries()) {
+                const [x, y, z] = String(blockKey).split(',').map(Number);
+                if (![x, y, z].every(Number.isFinite)) continue;
+                blockSystem.applyNetworkBlockState(x, y, z, blockType, { sound: false });
+            }
+        }
+
+        if (Number.isFinite(snapshot.time)) setWorldTime(lighting, snapshot.time);
+        if (snapshot.weather) setWeather(lighting, snapshot.weather);
+        if (typeof snapshot.pvp === 'boolean') pvpEnabled = snapshot.pvp;
+        onWorldDirty?.();
+        updatePausePanel();
+        addChatLine('Mundo sincronizado com o host.', 'system');
+    }
+
+    function createSnapshot() {
+        return {
+            worldEdits: serializeWorldEdits(scene),
+            time: getWorldTime(lighting),
+            weather: getWeather(lighting),
+            pvp: pvpEnabled
+        };
+    }
+
+    function reconcileBlock(action, authoritative) {
+        if (!action) return;
+        blockSystem.applyNetworkBlockState(
+            Number(action.x),
+            Number(action.y),
+            Number(action.z),
+            authoritative || null,
+            { sound: false }
+        );
+    }
+
+    function blockKeyFromAction(action) {
+        return `${Number(action?.x)},${Number(action?.y)},${Number(action?.z)}`;
+    }
+
+    function registerMiningIntent(intent, authorId) {
+        if (!intent || !authorId) return;
+        const key = blockKeyFromAction(intent);
+
+        if (intent.type === 'cancel') {
+            const existing = miningClaims.get(key);
+            if (existing?.authorId === authorId) miningClaims.delete(key);
+            return;
+        }
+
+        if (intent.type !== 'start') return;
+        const startedAt = Number(intent.startedAt) || Date.now();
+        const existing = miningClaims.get(key);
+        if (!existing || startedAt < existing.startedAt) {
+            miningClaims.set(key, { authorId, startedAt });
+        }
+    }
+
+    function handleBlockRequest(data) {
+        if (!isHost() || !data.action) return;
+        const action = data.action;
+        const current = blockSystem.getBlockStateAt(action.x, action.y, action.z);
+        let valid = false;
+
+        if (action.type === 'remove') {
+            const claim = miningClaims.get(blockKeyFromAction(action));
+            valid = Boolean(current) &&
+                (!action.previousType || action.previousType === current) &&
+                (!claim || claim.authorId === data.authorId);
+        }
+        else if (action.type === 'place') {
+            valid = (!current || isBlockLiquid(current)) && Boolean(action.blockType);
+        }
+
+        if (!valid) {
+            send({
+                type: 'block_reject',
+                targetId: data.authorId,
+                action,
+                authoritative: current
+            });
+            return;
+        }
+
+        blockSystem.applyNetworkAction(action, { sound: true });
+        triggerRemoteAction(data.authorId, action.type);
+        miningClaims.delete(blockKeyFromAction(action));
+        onWorldDirty?.();
+        send({
+            type: 'block_commit',
+            action,
+            authorId: data.authorId,
+            requestId: data.requestId
+        });
+    }
+
+    function setPvp(enabled) {
+        if (!isHost()) return;
+        pvpEnabled = Boolean(enabled);
+        send({ type: 'pvp', enabled: pvpEnabled });
+        updatePausePanel();
+        addChatLine(`PvP ${pvpEnabled ? 'ativado' : 'desativado'}.`, 'system');
+    }
+
+    function findPlayerByName(name) {
+        const needle = String(name || '').trim().toLowerCase();
+        return roomPlayers.find(entry => String(entry.name || '').toLowerCase() === needle) || null;
+    }
+
+    function handleCommand(input) {
+        const [commandRaw, ...args] = input.slice(1).trim().split(/\s+/);
+        const command = String(commandRaw || '').toLowerCase();
+
+        if (command === 'players') {
+            addChatLine(`Jogadores: ${roomPlayers.map(entry => entry.name).join(', ') || playerName}`, 'system');
+            return true;
+        }
+        if (command === 'pvp') {
+            if (!isHost()) addChatLine('Apenas o host pode alterar o PvP.', 'error');
+            else if (!['on', 'off'].includes(String(args[0] || '').toLowerCase())) addChatLine('Use /pvp on ou /pvp off.', 'system');
+            else setPvp(String(args[0]).toLowerCase() === 'on');
+            return true;
+        }
+        if (command === 'kick' || command === 'ban') {
+            if (!isHost()) {
+                addChatLine('Apenas o host pode remover jogadores.', 'error');
+                return true;
+            }
+            const target = findPlayerByName(args.join(' '));
+            if (!target || target.id === clientId) {
+                addChatLine('Jogador não encontrado.', 'error');
+                return true;
+            }
+            send({ type: command, targetId: target.id });
+            addChatLine(`${target.name} foi ${command === 'ban' ? 'banido da sessão' : 'expulso'}.`, 'system');
+            return true;
+        }
+
+        addChatLine('Comando desconhecido. Use /players, /kick, /ban ou /pvp.', 'error');
+        return true;
+    }
+
+    function openChat() {
+        document.body.classList.add('multiplayer-chat-open');
+        ui.chat.classList.add('open', 'has-message');
+        ui.chatInput.value = '';
+        document.exitPointerLock?.();
+        setTimeout(() => ui.chatInput.focus(), 0);
+    }
+
+    function closeChat({ restorePointer = true } = {}) {
+        document.body.classList.remove('multiplayer-chat-open');
+        ui.chat.classList.remove('open');
+        ui.chatInput.blur();
+        if (restorePointer && !document.body.classList.contains('pause-open')) {
+            renderer?.domElement?.requestPointerLock?.();
+        }
+    }
+
+    function handleMessage(event) {
+        let data;
+        try { data = JSON.parse(event.data); }
+        catch { return; }
+
+        if (data.type === 'room_joined') {
+            connected = true;
+            reconnectAttempts = 0;
+            roomCode = data.code;
+            hostId = data.hostId;
+            pvpEnabled = data.pvp !== false;
+            showRoomToast(isHost() ? 'PARTIDA CRIADA' : 'CONECTADO');
+            injectPausePanel();
+            updatePausePanel();
+            addChatLine(isHost()
+                ? 'Partida criada. O código está disponível no menu de pausa.'
+                : 'Você entrou na partida.', 'system');
+            return;
+        }
+
+        if (data.type === 'room_state') {
+            roomCode = data.code || roomCode;
+            hostId = data.hostId || hostId;
+            pvpEnabled = data.pvp !== false;
+            roomPlayers = Array.isArray(data.players) ? data.players : [];
+            renderPlayerList();
+            updatePausePanel();
+            return;
+        }
+
+        if (data.type === 'system') {
+            if (data.event === 'player_joined') addChatLine(`${data.player?.name || 'Player'} entrou na partida.`, 'system');
+            if (data.event === 'player_left') {
+                addChatLine(`${data.player?.name || 'Player'} saiu da partida.`, 'system');
+                removeRemotePlayer(data.player?.id);
+            }
+            return;
+        }
+
+        if (data.type === 'chat') {
+            addChatLine(`<${data.name || 'Player'}> ${data.text}`, 'chat');
+            return;
+        }
+
+        if (data.type === 'player_state') {
+            updateRemoteState(data.playerId, data.name, data.state);
+            return;
+        }
+
+        if (data.type === 'mining_intent') {
+            if (isHost()) registerMiningIntent(data.intent, data.authorId);
+            return;
+        }
+
+        if (data.type === 'block_request') {
+            handleBlockRequest(data);
+            return;
+        }
+
+        if (data.type === 'block_commit') {
+            blockSystem.applyNetworkAction(data.action, { sound: data.authorId !== clientId });
+            triggerRemoteAction(data.authorId, data.action?.type);
+            onWorldDirty?.();
+            return;
+        }
+
+        if (data.type === 'block_reject') {
+            reconcileBlock(data.action, data.authoritative);
+            addChatLine('Uma alteração de bloco foi corrigida pelo host.', 'system');
+            return;
+        }
+
+        if (data.type === 'snapshot_request') {
+            if (isHost()) send({ type: 'world_snapshot', targetId: data.requesterId, snapshot: createSnapshot() });
+            return;
+        }
+
+        if (data.type === 'world_snapshot') {
+            applySnapshot(data.snapshot);
+            return;
+        }
+
+        if (data.type === 'host_changed') {
+            hostId = data.hostId;
+            addChatLine(`${data.hostName || 'Outro jogador'} agora é o host.`, 'system');
+            showRoomToast(isHost() ? 'VOCÊ AGORA É O HOST' : `${data.hostName || 'PLAYER'} É O NOVO HOST`);
+            renderPlayerList();
+            updatePausePanel();
+            return;
+        }
+
+        if (data.type === 'pvp') {
+            pvpEnabled = Boolean(data.enabled);
+            addChatLine(`PvP ${pvpEnabled ? 'ativado' : 'desativado'} pelo host.`, 'system');
+            updatePausePanel();
+            return;
+        }
+
+        if (data.type === 'environment_state' && !isHost()) {
+            if (Number.isFinite(data.state?.time)) setWorldTime(lighting, data.state.time);
+            if (data.state?.weather) setWeather(lighting, data.state.weather);
+            return;
+        }
+
+        if (data.type === 'player_ping') {
+            const playerEntry = roomPlayers.find(entry => entry.id === data.playerId);
+            if (playerEntry) {
+                playerEntry.ping = Number(data.ping) || 0;
+                renderPlayerList();
+            }
+            return;
+        }
+
+        if (data.type === 'latency_pong') {
+            const started = pendingPings.get(data.token);
+            if (started) {
+                pendingPings.delete(data.token);
+                currentPing = performance.now() - started;
+                send({ type: 'set_ping', ping: currentPing });
+                updatePausePanel();
+                renderPlayerList();
+            }
+            return;
+        }
+
+        if (data.type === 'removed') {
+            intentionalClose = true;
+            showNetworkModal(data.reason === 'ban' ? 'VOCÊ FOI BANIDO' : 'VOCÊ FOI EXPULSO', data.message || 'Você foi removido da partida.');
+            return;
+        }
+
+        if (data.type === 'error') {
+            if (data.code === 'VERSION_MISMATCH') showNetworkModal('VERSÃO INCOMPATÍVEL', 'A partida usa uma versão diferente do multiplayer.');
+            else if (data.code === 'BANNED') showNetworkModal('VOCÊ FOI BANIDO', data.message);
+            else if (data.code === 'KICK_COOLDOWN') showNetworkModal('AGUARDE PARA VOLTAR', data.message);
+            else showNetworkModal('NÃO FOI POSSÍVEL ENTRAR', data.message || 'A sala não está disponível.');
+        }
+    }
+
+    function connect() {
+        if (disposed) return;
+        const url = getServerWebSocketUrl();
+        try {
+            socket = new WebSocket(url);
+        }
+        catch {
+            scheduleReconnect();
+            return;
+        }
+
+        socket.addEventListener('open', () => {
+            send({ type: 'hello', clientId, name: playerName, version: PROTOCOL_VERSION });
+            if (launch.mode === 'host' && roomCode && reconnectAttempts > 0) {
+                send({ type: 'join_room', code: roomCode });
+            }
+            else if (launch.mode === 'host') {
+                send({
+                    type: 'create_room',
+                    pvp: pvpEnabled,
+                    world: {
+                        id: world?.id || launch.worldId || '',
+                        worldName: world?.worldName || 'Mundo Multiplayer',
+                        seed: world?.seed || scene.userData.worldSeed || 'default',
+                        gameMode: world?.gameMode || player.userData.gameMode || 'survival',
+                        cheatsEnabled: Boolean(world?.cheatsEnabled)
+                    }
+                });
+            }
+            else {
+                send({ type: 'join_room', code: roomCode || launch.code });
+            }
+        });
+
+        socket.addEventListener('message', handleMessage);
+        socket.addEventListener('close', () => {
+            connected = false;
+            if (!intentionalClose && !disposed) scheduleReconnect();
+        });
+        socket.addEventListener('error', () => {});
+    }
+
+    function scheduleReconnect() {
+        if (intentionalClose || disposed) return;
+        reconnectAttempts += 1;
+        if (reconnectAttempts > RECONNECT_LIMIT) {
+            showNetworkModal('CONEXÃO COM A PARTIDA PERDIDA', 'Não foi possível reconectar ao servidor multiplayer.');
+            return;
+        }
+        addChatLine(`Reconectando... tentativa ${reconnectAttempts}/${RECONNECT_LIMIT}`, 'system');
+        setTimeout(connect, 1100 * reconnectAttempts);
+    }
+
+    function submitChat(text) {
+        const value = String(text || '').trim();
+        if (!value) return;
+        if (value.startsWith('/')) {
+            handleCommand(value);
+            return;
+        }
+        send({ type: 'chat', text: value });
+    }
+
+    function sendMiningIntent(intent) {
+        if (!intent || !roomCode) return;
+        if (isHost()) registerMiningIntent(intent, clientId);
+        send({
+            type: 'mining_intent',
+            intent
+        });
+    }
+
+    function sendBlockAction(action) {
+        if (!action || !roomCode) return;
+        send({
+            type: 'block_action',
+            action,
+            requestId: randomId()
+        });
+        if (isHost() && action.type === 'remove') {
+            miningClaims.delete(blockKeyFromAction(action));
+        }
+        onWorldDirty?.();
+    }
+
+    function update(delta) {
+        const safeDelta = Math.max(0, Math.min(Number(delta) || 0, 0.05));
+        const now = performance.now();
+
+        for (const entry of remotePlayers.values()) {
+            const group = entry.group;
+            if (!group.userData.initialized) continue;
+
+            const packetAge = Math.max(0, now - group.userData.lastPacketAt);
+            const predictionTime = Math.min(packetAge / 1000, 0.18);
+            const predicted = group.userData.predictedPosition
+                .copy(group.userData.targetPosition)
+                .addScaledVector(group.userData.velocity, predictionTime);
+
+            const distance = group.position.distanceTo(predicted);
+            if (distance > 7) {
+                group.position.copy(predicted);
+            }
+            else {
+                const positionAlpha = 1 - Math.exp(-14 * safeDelta);
+                group.position.lerp(predicted, positionAlpha);
+            }
+
+            const rotationAlpha = 1 - Math.exp(-16 * safeDelta);
+            group.rotation.y = lerpAngle(
+                group.rotation.y,
+                group.userData.targetYaw,
+                rotationAlpha
+            );
+
+            const motion = group.userData.motion || {};
+            const horizontalSpeed = Math.hypot(
+                group.userData.velocity.x,
+                group.userData.velocity.z
+            );
+            const moving = Boolean(motion.moving) || horizontalSpeed > 0.12;
+
+            entry.animation?.update?.({
+                delta: safeDelta,
+                time: now / 1000,
+                moving,
+                sprinting: Boolean(motion.sprinting),
+                crouching: Boolean(motion.crouching),
+                grounded: motion.grounded !== false,
+                swimming: Boolean(motion.swimming),
+                underwater: Boolean(motion.underwater),
+                velocityY: Number(motion.velocityY) || group.userData.velocity.y || 0,
+                moveSpeed: Math.max(Number(motion.moveSpeed) || 0, horizontalSpeed),
+                rawMoveSpeed: Math.max(Number(motion.rawSpeed) || 0, horizontalSpeed),
+                lookPitch: group.userData.targetPitch || 0,
+                headYaw: 0,
+                forward: Number(motion.forward) || (moving ? 1 : 0),
+                strafe: Number(motion.strafe) || 0
+            });
+        }
+
+        if (!connected) return;
+
+        stateTimer += delta;
+        environmentTimer += delta;
+        latencyTimer += delta;
+
+        if (stateTimer >= PLAYER_STATE_INTERVAL) {
+            stateTimer = 0;
+            const motion = typeof getPlayerMotion === 'function'
+                ? (getPlayerMotion() || {})
+                : {};
+            const state = {
+                position: {
+                    x: player.position.x,
+                    y: player.position.y,
+                    z: player.position.z
+                },
+                rotation: {
+                    x: typeof getLookPitch === 'function'
+                        ? Number(getLookPitch()) || 0
+                        : player.rotation.x,
+                    y: player.rotation.y,
+                    z: player.rotation.z
+                },
+                motion: {
+                    moving: Boolean(motion.moving ?? player.userData.isMoving),
+                    sprinting: Boolean(motion.sprinting ?? player.userData.isSprinting),
+                    crouching: Boolean(motion.crouching ?? player.userData.isCrouching),
+                    grounded: motion.grounded ?? player.userData.isGrounded ?? true,
+                    swimming: Boolean(motion.swimming ?? player.userData.isSwimming),
+                    underwater: Boolean(motion.underwater ?? player.userData.isUnderwater),
+                    velocityY: Number(motion.velocityY ?? player.userData.velocityY) || 0,
+                    moveSpeed: Number(motion.speed) || 0,
+                    rawSpeed: Number(motion.rawSpeed) || 0
+                }
+            };
+            if (!firstStateSent) {
+                state.skin = playerSkin || null;
+                firstStateSent = true;
+            }
+            send({ type: 'player_state', state });
+        }
+
+        if (isHost() && environmentTimer >= ENVIRONMENT_SYNC_INTERVAL) {
+            environmentTimer = 0;
+            send({
+                type: 'environment_state',
+                state: {
+                    time: getWorldTime(lighting),
+                    weather: getWeather(lighting)
+                }
+            });
+        }
+
+        if (latencyTimer >= LATENCY_INTERVAL) {
+            latencyTimer = 0;
+            const token = randomId();
+            pendingPings.set(token, performance.now());
+            send({ type: 'latency_ping', token });
+        }
+    }
+
+    function dispose() {
+        disposed = true;
+        intentionalClose = true;
+        clearTimeout(roomToastTimer);
+        if (socket?.readyState === WebSocket.OPEN) socket.close(1000, 'leaving');
+        for (const id of Array.from(remotePlayers.keys())) removeRemotePlayer(id);
+        if (scene.userData.multiplayerRemotePlayers === remotePlayers) {
+            delete scene.userData.multiplayerRemotePlayers;
+            delete scene.userData.multiplayerClientId;
+        }
+        ui.root.remove();
+    }
+
+    ui.chatForm.addEventListener('submit', event => {
+        event.preventDefault();
+        submitChat(ui.chatInput.value);
+        ui.chatInput.value = '';
+        closeChat({ restorePointer: true });
+    });
+
+    ui.modalButton.addEventListener('click', () => {
+        sessionStorage.removeItem(MULTIPLAYER_SESSION_KEY);
+        window.location.href = '../sandbox/index.html';
+    });
+
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.repeat) {
+            if (document.body.classList.contains('multiplayer-chat-open')) return;
+            if (document.body.classList.contains('pause-open') || document.body.classList.contains('inventory-open')) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            openChat();
+            return;
+        }
+
+        if (event.key === 'Escape' && document.body.classList.contains('multiplayer-chat-open')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            closeChat({ restorePointer: true });
+            return;
+        }
+
+        if (event.key === 'Tab') {
+            event.preventDefault();
+            ui.playerList.classList.add('visible');
+            ui.playerList.setAttribute('aria-hidden', 'false');
+            renderPlayerList();
+        }
+    }, true);
+
+    window.addEventListener('keyup', event => {
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        ui.playerList.classList.remove('visible');
+        ui.playerList.setAttribute('aria-hidden', 'true');
+    }, true);
+
+    connect();
+    injectPausePanel();
+
+    return {
+        update,
+        dispose,
+        sendBlockAction,
+        sendMiningIntent,
+        isChatOpen: () => document.body.classList.contains('multiplayer-chat-open'),
+        isHost,
+        getRoomCode: () => roomCode,
+        getPvpEnabled: () => pvpEnabled,
+        getPing: () => currentPing,
+        getPlayers: () => roomPlayers.slice(),
+        copyRoomCode
+    };
+}

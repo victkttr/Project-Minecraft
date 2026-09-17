@@ -1,0 +1,6472 @@
+import * as THREE from 'three';
+
+import {
+    generateWorldDetailsForChunk,
+    isWorldDetailReservedAt
+} from './world_details.js';
+
+import {
+    generateStructuresForChunk,
+    isVillageReservedAt
+} from './structures.js';
+
+import {
+    isUndergroundAir,
+    getUndergroundRockType,
+    getCaveSurfaceBlockType,
+    getCaveFluidType,
+    getCaveFloorDecoration,
+    getCaveVineLength,
+    isCaveVineLit,
+    getCaveFloorSpikeLength,
+    getCaveCeilingSpikeLength
+} from './underground.js';
+
+import {
+    getBlockInstancedResources
+} from '../blocks/block_textures.js';
+
+import {
+    getBlockTintType,
+    isBlockLiquid,
+    isBlockOccluding
+} from '../blocks/block_properties.js';
+
+import {
+    BIOMES,
+    SEA_LEVEL,
+    WORLD_MIN_Y,
+    getBiomeTint,
+    getTerrainProfile
+} from './biomes.js';
+
+import {
+    getWorldSeed,
+    random2D
+} from './world_seed.js';
+
+export const CHUNK_SIZE = 16;
+
+const SURFACE_DEPTH = 11;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 5.5;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 10.0;
+const STREAMING_IDLE_AFTER_MS = 180;
+const MAX_STREAM_STEPS_PER_FRAME = 28;
+const SURFACE_COLUMNS_PER_STEP = 8;
+const CAVE_DETAIL_COLUMNS_PER_STEP = 4;
+const CAVE_SURFACE_COLUMNS_PER_STEP = 8;
+const VISIBILITY_BLOCKS_PER_STEP = 512;
+const UNLOAD_PADDING = 3;
+
+const TREE_MIN_HEIGHT = 4;
+const TREE_MAX_HEIGHT = 6;
+
+const instanceMatrix = new THREE.Matrix4();
+const instanceColor = new THREE.Color();
+
+const UNDERGROUND_DIRECTIONS = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1]
+];
+
+const waterTopGeometry =
+    new THREE.PlaneGeometry(
+        1,
+        1
+    );
+
+waterTopGeometry.rotateX(
+    -Math.PI / 2
+);
+
+const waterSideGeometry =
+    new THREE.PlaneGeometry(
+        1,
+        1
+    );
+
+const WATER_SIDE_DIRECTIONS = [
+    {
+        dx: 1,
+        dz: 0,
+        rotationY: Math.PI / 2
+    },
+    {
+        dx: -1,
+        dz: 0,
+        rotationY: -Math.PI / 2
+    },
+    {
+        dx: 0,
+        dz: 1,
+        rotationY: 0
+    },
+    {
+        dx: 0,
+        dz: -1,
+        rotationY: Math.PI
+    }
+];
+
+const waterSideQuaternion =
+    new THREE.Quaternion();
+
+const waterSideScale =
+    new THREE.Vector3();
+
+const waterSidePosition =
+    new THREE.Vector3();
+
+const waterUpAxis =
+    new THREE.Vector3(
+        0,
+        1,
+        0
+    );
+
+function getWaterRenderHeight(block) {
+    if (!block?.userData) {
+        return 8 / 9;
+    }
+
+    if (
+        block.userData.waterFalling
+    ) {
+        return 1;
+    }
+
+    if (
+        block.userData.waterSource !== false
+    ) {
+        return 8 / 9;
+    }
+
+    const level = Math.max(
+        1,
+        Math.min(
+            7,
+            Math.floor(
+                Number(
+                    block.userData.waterLevel
+                ) ||
+                1
+            )
+        )
+    );
+
+    return Math.max(
+        1 / 9,
+        (8 - level) / 9
+    );
+}
+
+function isWaterRenderType(
+    blockType
+) {
+    const id =
+        String(
+            blockType || ''
+        )
+            .toLowerCase();
+
+    return (
+        id ===
+            'water_still' ||
+        id ===
+            'water_flow'
+    );
+}
+
+function getWaterBlockAt(
+    blockMap,
+    x,
+    y,
+    z
+) {
+    const block =
+        getBlockAt(
+            blockMap,
+            x,
+            y,
+            z
+        );
+
+    return (
+        block &&
+        isWaterRenderType(
+            block.userData
+                ?.blockType
+        )
+    )
+        ? block
+        : null;
+}
+
+function prepareWaterMaterial(
+    material
+) {
+    if (!material) {
+        return;
+    }
+
+    material.side =
+        THREE.DoubleSide;
+
+    material.depthWrite =
+        false;
+
+    material.needsUpdate =
+        true;
+}
+
+function createWaterInstanceMesh(
+    geometry,
+    material,
+    instances,
+    name,
+    blockType,
+    renderOrder = 10
+) {
+    if (
+        !instances.length
+    ) {
+        return null;
+    }
+
+    const mesh =
+        new THREE.InstancedMesh(
+            geometry,
+            material,
+            instances.length
+        );
+
+    mesh.name =
+        name;
+
+    mesh.renderOrder =
+        renderOrder;
+
+    mesh.castShadow =
+        false;
+
+    mesh.receiveShadow =
+        true;
+
+    mesh.instanceMatrix
+        .setUsage(
+            THREE.StaticDrawUsage
+        );
+
+    const instanceKeys =
+        new Array(
+            instances.length
+        );
+
+    for (
+        let index = 0;
+        index <
+            instances.length;
+        index++
+    ) {
+        const entry =
+            instances[index];
+
+        mesh.setMatrixAt(
+            index,
+            entry.matrix
+        );
+
+        instanceKeys[index] =
+            entry.key;
+    }
+
+    mesh.instanceMatrix
+        .needsUpdate =
+        true;
+
+    mesh.userData.blockType =
+        blockType;
+
+    mesh.userData.instanceKeys =
+        instanceKeys;
+
+    mesh.userData
+        .isBlockInstances =
+        true;
+
+    mesh.userData
+        .isWaterRenderMesh =
+        true;
+
+    mesh.computeBoundingBox?.();
+    mesh.computeBoundingSphere?.();
+
+    return mesh;
+}
+
+function appendWaterChunkMeshes(
+    group,
+    blockMap,
+    blockType,
+    entries,
+    originX,
+    originZ,
+    topMaterial,
+    sideMaterial
+) {
+    prepareWaterMaterial(
+        topMaterial
+    );
+
+    prepareWaterMaterial(
+        sideMaterial
+    );
+
+    const topInstances = [];
+    const sideInstances = [];
+
+    for (
+        const {
+            key,
+            block
+        } of entries
+    ) {
+        const x =
+            block.position.x;
+
+        const y =
+            block.position.y;
+
+        const z =
+            block.position.z;
+
+        const waterHeight =
+            getWaterRenderHeight(
+                block
+            );
+
+        const bottomY =
+            y -
+            0.5;
+
+        const topY =
+            bottomY +
+            waterHeight;
+
+        const aboveWater =
+            getWaterBlockAt(
+                blockMap,
+                x,
+                y + 1,
+                z
+            );
+
+        if (
+            !aboveWater
+        ) {
+            const topMatrix =
+                new THREE.Matrix4();
+
+            topMatrix
+                .makeTranslation(
+                    x -
+                        originX,
+                    topY +
+                        0.001,
+                    z -
+                        originZ
+                );
+
+            topInstances.push({
+                key,
+                matrix:
+                    topMatrix
+            });
+        }
+
+        for (
+            const direction of
+            WATER_SIDE_DIRECTIONS
+        ) {
+            const nx =
+                x +
+                direction.dx;
+
+            const nz =
+                z +
+                direction.dz;
+
+            const neighbor =
+                getBlockAt(
+                    blockMap,
+                    nx,
+                    y,
+                    nz
+                );
+
+            let sideBottomY =
+                bottomY;
+
+            if (
+                neighbor &&
+                isWaterRenderType(
+                    neighbor.userData
+                        ?.blockType
+                )
+            ) {
+                const neighborTopY =
+                    y -
+                    0.5 +
+                    getWaterRenderHeight(
+                        neighbor
+                    );
+
+                if (
+                    neighborTopY >=
+                    topY -
+                        0.0005
+                ) {
+                    continue;
+                }
+
+                sideBottomY =
+                    Math.max(
+                        sideBottomY,
+                        neighborTopY
+                    );
+            }
+            else if (
+                neighbor &&
+                isBlockOccluding(
+                    neighbor.userData
+                        ?.blockType
+                )
+            ) {
+                continue;
+            }
+
+            const sideHeight =
+                topY -
+                sideBottomY;
+
+            if (
+                sideHeight <=
+                0.001
+            ) {
+                continue;
+            }
+
+            const sideCenterY =
+                sideBottomY +
+                sideHeight *
+                    0.5;
+
+            waterSideQuaternion
+                .setFromAxisAngle(
+                    waterUpAxis,
+                    direction.rotationY
+                );
+
+            waterSideScale.set(
+                1,
+                sideHeight,
+                1
+            );
+
+            waterSidePosition.set(
+                x -
+                    originX +
+                    direction.dx *
+                        0.501,
+                sideCenterY,
+                z -
+                    originZ +
+                    direction.dz *
+                        0.501
+            );
+
+            const sideMatrix =
+                new THREE.Matrix4();
+
+            sideMatrix.compose(
+                waterSidePosition,
+                waterSideQuaternion,
+                waterSideScale
+            );
+
+            sideInstances.push({
+                key,
+                matrix:
+                    sideMatrix
+            });
+        }
+    }
+
+    const topMesh =
+        createWaterInstanceMesh(
+            waterTopGeometry,
+            topMaterial,
+            topInstances,
+            `blocks-${blockType}-top`,
+            blockType,
+            11
+        );
+
+    if (
+        topMesh
+    ) {
+        group.add(
+            topMesh
+        );
+    }
+
+    const sideMesh =
+        createWaterInstanceMesh(
+            waterSideGeometry,
+            sideMaterial,
+            sideInstances,
+            `blocks-${blockType}-sides`,
+            blockType,
+            10
+        );
+
+    if (
+        sideMesh
+    ) {
+        group.add(
+            sideMesh
+        );
+    }
+}
+
+function createCrossPlantGeometry() {
+
+    const geometry =
+        new THREE.BufferGeometry();
+
+    const positions =
+        new Float32Array([
+
+            -0.5, -0.5, -0.5,
+             0.5, -0.5,  0.5,
+             0.5,  0.5,  0.5,
+            -0.5,  0.5, -0.5,
+
+            -0.5, -0.5,  0.5,
+             0.5, -0.5, -0.5,
+             0.5,  0.5, -0.5,
+            -0.5,  0.5,  0.5
+
+        ]);
+
+    const uvs =
+        new Float32Array([
+
+            0, 0,
+            1, 0,
+            1, 1,
+            0, 1,
+
+            0, 0,
+            1, 0,
+            1, 1,
+            0, 1
+
+        ]);
+
+    const indices = [
+        0, 1, 2,
+        0, 2, 3,
+
+        4, 5, 6,
+        4, 6, 7
+    ];
+
+    geometry.setAttribute(
+        'position',
+
+        new THREE.BufferAttribute(
+            positions,
+            3
+        )
+    );
+
+    geometry.setAttribute(
+        'uv',
+
+        new THREE.BufferAttribute(
+            uvs,
+            2
+        )
+    );
+
+    geometry.setIndex(
+        indices
+    );
+
+    geometry.computeVertexNormals();
+
+    geometry.clearGroups();
+
+    geometry.addGroup(
+        0,
+        indices.length,
+        0
+    );
+
+    return geometry;
+
+}
+
+const crossPlantGeometry =
+    createCrossPlantGeometry();
+
+const groundCoverGeometry =
+    new THREE.PlaneGeometry(
+        0.92,
+        0.92
+    );
+
+groundCoverGeometry.rotateX(
+    -Math.PI /
+    2
+);
+
+groundCoverGeometry.translate(
+    0,
+    -0.49,
+    0
+);
+
+const CROSS_PLANT_BLOCKS =
+    new Set([
+
+        'short_grass',
+        'short_dry_grass',
+
+        'fern',
+
+        'dandelion',
+        'poppy',
+        'cornflower',
+        'azure_bluet',
+        'blue_orchid',
+        'oxeye_daisy',
+
+        'red_tulip',
+        'orange_tulip',
+        'pink_tulip',
+
+        'brown_mushroom',
+        'red_mushroom',
+
+        'dead_bush',
+
+        'cherry_sapling',
+        'wheat_stage7',
+        
+        'carrots_stage3',
+        'potatoes_stage3',
+        'beetroots_stage3',
+
+        'azalea_plant',
+
+        'cave_vines',
+        'cave_vines_lit',
+        'cave_vines_plant',
+        'cave_vines_plant_lit',
+
+        'pointed_dripstone_up_base',
+        'pointed_dripstone_up_middle',
+        'pointed_dripstone_up_frustum',
+        'pointed_dripstone_up_tip',
+        'pointed_dripstone_up_tip_merge',
+
+        'pointed_dripstone_down_base',
+        'pointed_dripstone_down_middle',
+        'pointed_dripstone_down_frustum',
+        'pointed_dripstone_down_tip',
+        'pointed_dripstone_down_tip_merge'
+
+    ]);
+
+const GROUND_COVER_BLOCKS =
+    new Set([
+
+        'pink_petals'
+
+    ]);
+
+function isCrossPlantBlock(
+    blockType
+) {
+
+    return CROSS_PLANT_BLOCKS
+        .has(
+            blockType
+        );
+
+}
+
+function isGroundCoverBlock(
+    blockType
+) {
+
+    return GROUND_COVER_BLOCKS
+        .has(
+            blockType
+        );
+
+}
+
+function prepareCutoutMaterial(
+    material
+) {
+
+    if (!material) {
+
+        return;
+
+    }
+
+    material.transparent =
+        false;
+
+    material.opacity =
+        1;
+
+    material.alphaTest =
+        Math.max(
+            Number(
+                material.alphaTest
+            ) ||
+                0,
+
+            0.42
+        );
+
+    material.depthWrite =
+        true;
+
+    material.side =
+        THREE.DoubleSide;
+
+    material.needsUpdate =
+        true;
+
+}
+
+export function getBlockKey(x, y, z) {
+    return `${x},${y},${z}`;
+}
+
+function getChunkCoordinates(x, z) {
+    return {
+        x: Math.floor(x / CHUNK_SIZE),
+        z: Math.floor(z / CHUNK_SIZE)
+    };
+}
+
+function getChunkKey(chunkX, chunkZ) {
+    return `${chunkX},${chunkZ}`;
+}
+
+function ensureWorldStores(scene) {
+    scene.userData.blockMap ??= new Map();
+    scene.userData.blockChunks ??= new Map();
+    scene.userData.blockChunkMeshes ??= new Map();
+    scene.userData.blockRenderMeshes ??= [];
+    scene.userData.loadedTerrainChunks ??= new Set();
+    scene.userData.generatingTerrainChunks ??= new Set();
+    scene.userData.worldEditsByChunk ??= new Map();
+    scene.userData.terrainProfileCache ??= new Map();
+
+    if (!scene.userData.blockRenderRoot) {
+        const root = new THREE.Group();
+
+        root.name = 'block-render-root';
+
+        scene.userData.blockRenderRoot = root;
+
+        scene.add(root);
+    }
+
+    if (!Number.isFinite(scene.userData.renderDistanceBlocks)) {
+        scene.userData.renderDistanceBlocks = 48;
+    }
+}
+
+function getTerrainProfileCached(scene, x, z) {
+    const key = `${x},${z}`;
+    const cache = scene.userData.terrainProfileCache;
+
+    if (cache.has(key)) {
+        return cache.get(key);
+    }
+
+    const profile = getTerrainProfile(x, z);
+
+    cache.set(key, profile);
+
+    if (cache.size > 20000) {
+        const firstKey = cache.keys().next().value;
+        cache.delete(firstKey);
+    }
+
+    return profile;
+}
+
+export function getTerrainInfo(scene, x, z) {
+    ensureWorldStores(scene);
+
+    return getTerrainProfileCached(
+        scene,
+        Math.floor(x),
+        Math.floor(z)
+    );
+}
+
+function registerBlockInChunk(
+    scene,
+    blockKey,
+    x,
+    z
+) {
+    const {
+        x: chunkX,
+        z: chunkZ
+    } = getChunkCoordinates(x, z);
+
+    const chunkKey =
+        getChunkKey(chunkX, chunkZ);
+
+    let keys =
+        scene.userData.blockChunks.get(
+            chunkKey
+        );
+
+    if (!keys) {
+        keys = new Set();
+
+        scene.userData.blockChunks.set(
+            chunkKey,
+            keys
+        );
+    }
+
+    keys.add(blockKey);
+}
+
+function unregisterBlockFromChunk(
+    scene,
+    blockKey,
+    x,
+    z
+) {
+    const {
+        x: chunkX,
+        z: chunkZ
+    } = getChunkCoordinates(x, z);
+
+    const chunkKey =
+        getChunkKey(chunkX, chunkZ);
+
+    const keys =
+        scene.userData.blockChunks.get(
+            chunkKey
+        );
+
+    if (!keys) {
+        return;
+    }
+
+    keys.delete(blockKey);
+
+    if (keys.size === 0) {
+        scene.userData.blockChunks.delete(
+            chunkKey
+        );
+    }
+}
+
+function appendBlockToArray(
+    blocks,
+    block
+) {
+    block.userData.blockArrayIndex =
+        blocks.length;
+
+    blocks.push(
+        block
+    );
+}
+
+function removeBlockFromArray(
+    blocks,
+    block
+) {
+    if (
+        !block ||
+        blocks.length === 0
+    ) {
+        return false;
+    }
+
+    let index =
+        Number(
+            block.userData
+                ?.blockArrayIndex
+        );
+
+    if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= blocks.length ||
+        blocks[index] !== block
+    ) {
+        index =
+            blocks.indexOf(
+                block
+            );
+    }
+
+    if (index === -1) {
+        return false;
+    }
+
+    const lastIndex =
+        blocks.length -
+        1;
+
+    const lastBlock =
+        blocks[lastIndex];
+
+    if (index !== lastIndex) {
+        blocks[index] =
+            lastBlock;
+
+        if (lastBlock?.userData) {
+            lastBlock.userData
+                .blockArrayIndex =
+                index;
+        }
+    }
+
+    blocks.pop();
+
+    if (block.userData) {
+        block.userData
+            .blockArrayIndex =
+            -1;
+    }
+
+    return true;
+}
+
+function createBlockData(
+    scene,
+    blockType,
+    x,
+    y,
+    z
+) {
+    const profile =
+        getTerrainProfileCached(
+            scene,
+            x,
+            z
+        );
+
+    const tintType =
+        getBlockTintType(blockType);
+
+    return {
+        position:
+            new THREE.Vector3(
+                x,
+                y,
+                z
+            ),
+
+        visible: true,
+
+        userData: {
+            blockType,
+
+            biomeId:
+                profile.biome.id,
+
+            tintType,
+
+            tintColor:
+                getBiomeTint(
+                    profile.biome,
+                    tintType
+                )
+        }
+    };
+}
+
+function addBlock(
+    scene,
+    blocks,
+    blockMap,
+    blockType,
+    x,
+    y,
+    z
+) {
+    const key =
+        getBlockKey(x, y, z);
+
+    if (blockMap.has(key)) {
+        return null;
+    }
+
+    const block =
+        createBlockData(
+            scene,
+            blockType,
+            x,
+            y,
+            z
+        );
+
+    appendBlockToArray(
+        blocks,
+        block
+    );
+
+    blockMap.set(
+        key,
+        block
+    );
+
+    registerBlockInChunk(
+        scene,
+        key,
+        x,
+        z
+    );
+
+    return block;
+}
+
+function getBlockAt(
+    blockMap,
+    x,
+    y,
+    z
+) {
+    return blockMap.get(
+        getBlockKey(
+            x,
+            y,
+            z
+        )
+    );
+}
+
+function isOccludingAt(
+    blockMap,
+    x,
+    y,
+    z
+) {
+    const neighbor =
+        getBlockAt(
+            blockMap,
+            x,
+            y,
+            z
+        );
+
+    return Boolean(
+        neighbor &&
+        isBlockOccluding(
+            neighbor.userData
+                ?.blockType
+        )
+    );
+}
+
+export function updateBlockVisibility(
+    block,
+    blockMap
+) {
+    if (!block) {
+        return;
+    }
+
+    const {
+        x,
+        y,
+        z
+    } = block.position;
+
+    const blockType =
+        block.userData.blockType;
+
+    if (
+        isWaterRenderType(
+            blockType
+        )
+    ) {
+        const waterAt = (nx, ny, nz) => {
+            const neighbor = getBlockAt(blockMap, nx, ny, nz);
+            return Boolean(
+                neighbor &&
+                isWaterRenderType(neighbor.userData?.blockType)
+            );
+        };
+
+        block.visible = !(
+            waterAt(x, y + 1, z) &&
+            waterAt(x + 1, y, z) &&
+            waterAt(x - 1, y, z) &&
+            waterAt(x, y, z + 1) &&
+            waterAt(x, y, z - 1)
+        );
+
+        return;
+    }
+
+    if (
+        isBlockLiquid(
+            blockType
+        )
+    ) {
+        const above =
+            getBlockAt(
+                blockMap,
+                x,
+                y + 1,
+                z
+            );
+
+        block.visible =
+            !(
+                above &&
+                isBlockLiquid(
+                    above.userData
+                        ?.blockType
+                )
+            );
+
+        return;
+    }
+
+    block.visible =
+        !(
+            isOccludingAt(
+                blockMap,
+                x + 1,
+                y,
+                z
+            ) &&
+            isOccludingAt(
+                blockMap,
+                x - 1,
+                y,
+                z
+            ) &&
+            isOccludingAt(
+                blockMap,
+                x,
+                y + 1,
+                z
+            ) &&
+            isOccludingAt(
+                blockMap,
+                x,
+                y - 1,
+                z
+            ) &&
+            isOccludingAt(
+                blockMap,
+                x,
+                y,
+                z + 1
+            ) &&
+            isOccludingAt(
+                blockMap,
+                x,
+                y,
+                z - 1
+            )
+        );
+}
+
+function getEditMap(
+    scene,
+    chunkX,
+    chunkZ,
+    create = false
+) {
+    const chunkKey =
+        getChunkKey(
+            chunkX,
+            chunkZ
+        );
+
+    let edits =
+        scene.userData
+            .worldEditsByChunk
+            .get(chunkKey);
+
+    if (
+        !edits &&
+        create
+    ) {
+        edits =
+            new Map();
+
+        scene.userData
+            .worldEditsByChunk
+            .set(
+                chunkKey,
+                edits
+            );
+    }
+
+    return edits;
+}
+
+function rememberEdit(
+    scene,
+    x,
+    y,
+    z,
+    value
+) {
+    const {
+        x: chunkX,
+        z: chunkZ
+    } = getChunkCoordinates(
+        x,
+        z
+    );
+
+    const edits =
+        getEditMap(
+            scene,
+            chunkX,
+            chunkZ,
+            true
+        );
+
+    edits.set(
+        getBlockKey(
+            x,
+            y,
+            z
+        ),
+        value
+    );
+}
+
+function getEditedType(
+    scene,
+    x,
+    y,
+    z,
+    generatedType
+) {
+    const {
+        x: chunkX,
+        z: chunkZ
+    } = getChunkCoordinates(
+        x,
+        z
+    );
+
+    const edits =
+        getEditMap(
+            scene,
+            chunkX,
+            chunkZ,
+            false
+        );
+
+    const key =
+        getBlockKey(
+            x,
+            y,
+            z
+        );
+
+    if (
+        !edits ||
+        !edits.has(key)
+    ) {
+        return generatedType;
+    }
+
+    return edits.get(key);
+}
+
+function getGeneratedGroundType(
+    profile,
+    x,
+    y,
+    z
+) {
+
+    const top =
+        profile.height;
+
+    const depth =
+        top -
+        y;
+
+    if (
+        y <=
+        WORLD_MIN_Y +
+            1
+    ) {
+
+        return 'bedrock';
+
+    }
+
+    if (
+        isUndergroundAir(
+            x,
+            y,
+            z,
+            profile
+        )
+    ) {
+
+        return null;
+
+    }
+
+    if (
+        depth ===
+        0
+    ) {
+
+        if (
+            profile.biome
+                .id ===
+                'mountains' &&
+
+            profile.height >=
+                108
+        ) {
+
+            return 'snow';
+
+        }
+
+        return (
+            profile.biome
+                .surface
+        );
+
+    }
+
+    if (
+        depth <=
+        3
+    ) {
+
+        return (
+            profile.biome
+                .subsurface
+        );
+
+    }
+
+    return getUndergroundRockType(
+        x,
+        y,
+        z,
+        profile
+    );
+
+}
+
+function getGeneratedBlockType(
+    scene,
+    x,
+    y,
+    z
+) {
+
+    const profile =
+        getTerrainProfileCached(
+            scene,
+            x,
+            z
+        );
+
+    if (
+        y <=
+        profile.height
+    ) {
+
+        return getGeneratedGroundType(
+            profile,
+            x,
+            y,
+            z
+        );
+
+    }
+
+    return null;
+
+}
+
+function getColumnStartY(
+    scene,
+    x,
+    z,
+    profile
+) {
+    let lowestNeighbor =
+        profile.height;
+
+    const neighborPositions = [
+        [x + 1, z],
+        [x - 1, z],
+        [x, z + 1],
+        [x, z - 1]
+    ];
+
+    for (
+        const [
+            nx,
+            nz
+        ] of
+        neighborPositions
+    ) {
+        const neighbor =
+            getTerrainProfileCached(
+                scene,
+                nx,
+                nz
+            );
+
+        lowestNeighbor =
+            Math.min(
+                lowestNeighbor,
+                neighbor.height
+            );
+    }
+
+    return Math.max(
+        WORLD_MIN_Y,
+
+        Math.min(
+            profile.height -
+                SURFACE_DEPTH +
+                1,
+
+            lowestNeighbor - 2
+        )
+    );
+}
+
+function addGeneratedBlock(
+    scene,
+    blocks,
+    x,
+    y,
+    z,
+    generatedType
+) {
+    const blockType =
+        getEditedType(
+            scene,
+            x,
+            y,
+            z,
+            generatedType
+        );
+
+    if (!blockType) {
+        return null;
+    }
+
+    return addBlock(
+        scene,
+        blocks,
+        scene.userData.blockMap,
+        blockType,
+        x,
+        y,
+        z
+    );
+}
+
+function hasWorldEditAt(
+    scene,
+    x,
+    y,
+    z
+) {
+
+    const {
+        x: chunkX,
+        z: chunkZ
+    } =
+        getChunkCoordinates(
+            x,
+            z
+        );
+
+    const edits =
+        getEditMap(
+            scene,
+            chunkX,
+            chunkZ,
+            false
+        );
+
+    if (!edits) {
+
+        return false;
+
+    }
+
+    return edits.has(
+        getBlockKey(
+            x,
+            y,
+            z
+        )
+    );
+
+}
+
+function removeGeneratedBlockDirect(
+    scene,
+    blocks,
+    x,
+    y,
+    z
+) {
+
+    const key =
+        getBlockKey(
+            x,
+            y,
+            z
+        );
+
+    const block =
+        scene.userData
+            .blockMap
+            .get(
+                key
+            );
+
+    if (!block) {
+
+        return false;
+
+    }
+
+    scene.userData
+        .blockMap
+        .delete(
+            key
+        );
+
+    unregisterBlockFromChunk(
+        scene,
+        key,
+        x,
+        z
+    );
+
+    removeBlockFromArray(
+        blocks,
+        block
+    );
+
+    return true;
+
+}
+
+function setGeneratedStructureBlock(
+    scene,
+    blocks,
+    x,
+    y,
+    z,
+    blockType
+) {
+
+    if (
+        hasWorldEditAt(
+            scene,
+            x,
+            y,
+            z
+        )
+    ) {
+
+        return null;
+
+    }
+
+    const key =
+        getBlockKey(
+            x,
+            y,
+            z
+        );
+
+    const existing =
+        scene.userData
+            .blockMap
+            .get(
+                key
+            );
+
+    if (
+        existing
+            ?.userData
+            ?.blockType ===
+        blockType
+    ) {
+
+        return existing;
+
+    }
+
+    if (existing) {
+
+        removeGeneratedBlockDirect(
+            scene,
+            blocks,
+            x,
+            y,
+            z
+        );
+
+    }
+
+    return addBlock(
+        scene,
+        blocks,
+
+        scene.userData
+            .blockMap,
+
+        blockType,
+
+        x,
+        y,
+        z
+    );
+
+}
+
+function clearGeneratedStructureBlock(
+    scene,
+    blocks,
+    x,
+    y,
+    z
+) {
+
+    if (
+        hasWorldEditAt(
+            scene,
+            x,
+            y,
+            z
+        )
+    ) {
+
+        return false;
+
+    }
+
+    return removeGeneratedBlockDirect(
+        scene,
+        blocks,
+        x,
+        y,
+        z
+    );
+
+}
+
+function isTreeCandidate(
+    x,
+    z,
+    biome
+) {
+    if (
+        !biome.tree ||
+        biome.treeChance <= 0
+    ) {
+        return false;
+    }
+
+    const candidate =
+        random2D(
+            x,
+            z,
+            4001
+        );
+
+    if (
+        candidate >
+        biome.treeChance
+    ) {
+        return false;
+    }
+
+    const minimumDistance =
+    Math.max(
+        2,
+
+        Number(
+            biome.treeMinDistance
+        ) ||
+        (
+            biome.id ===
+                'forest'
+                ? 3
+                : 4
+        )
+    );
+
+    for (
+        let dx =
+            -minimumDistance;
+        dx <=
+            minimumDistance;
+        dx++
+    ) {
+        for (
+            let dz =
+                -minimumDistance;
+            dz <=
+                minimumDistance;
+            dz++
+        ) {
+            if (
+                dx === 0 &&
+                dz === 0
+            ) {
+                continue;
+            }
+
+            if (
+                dx * dx +
+                    dz * dz >
+                minimumDistance *
+                    minimumDistance
+            ) {
+                continue;
+            }
+
+            const neighbor =
+                random2D(
+                    x + dx,
+                    z + dz,
+                    4001
+                );
+
+            if (
+                neighbor <
+                    candidate &&
+                neighbor <=
+                    biome.treeChance
+            ) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+function getTreeBlocks(
+    treeType
+) {
+
+    const trees = {
+
+        oak: {
+            log:
+                'oak_log',
+
+            leaves:
+                'oak_leaves'
+        },
+
+        birch: {
+            log:
+                'birch_log',
+
+            leaves:
+                'birch_leaves'
+        },
+
+        spruce: {
+            log:
+                'spruce_log',
+
+            leaves:
+                'spruce_leaves'
+        },
+
+        acacia: {
+            log:
+                'acacia_log',
+
+            leaves:
+                'acacia_leaves'
+        },
+
+        cherry: {
+            log:
+                'cherry_log',
+
+            leaves:
+                'cherry_leaves'
+        },
+
+        dark_oak: {
+            log:
+                'dark_oak_log',
+
+            leaves:
+                'dark_oak_leaves'
+        },
+
+        jungle: {
+            log:
+                'jungle_log',
+
+            leaves:
+                'jungle_leaves'
+        },
+
+        mangrove: {
+            log:
+                'mangrove_log',
+
+            leaves:
+                'mangrove_leaves'
+        }
+
+    };
+
+    return (
+        trees[
+            treeType
+        ] ||
+        trees.oak
+    );
+
+}
+
+function addTreeLeaf(
+    scene,
+    blocks,
+    type,
+    x,
+    y,
+    z
+) {
+
+    addGeneratedBlock(
+        scene,
+        blocks,
+        x,
+        y,
+        z,
+        type
+    );
+
+}
+
+function addLeafBlob(
+    scene,
+    blocks,
+    leaves,
+    centerX,
+    centerY,
+    centerZ,
+    radius,
+    salt
+) {
+
+    for (
+        let dx = -radius;
+        dx <= radius;
+        dx++
+    ) {
+
+        for (
+            let dy = -1;
+            dy <= 1;
+            dy++
+        ) {
+
+            for (
+                let dz = -radius;
+                dz <= radius;
+                dz++
+            ) {
+
+                const horizontal =
+                    Math.abs(
+                        dx
+                    ) +
+                    Math.abs(
+                        dz
+                    );
+
+                if (
+                    horizontal >
+                    radius +
+                        1
+                ) {
+
+                    continue;
+
+                }
+
+                if (
+                    Math.abs(
+                        dx
+                    ) ===
+                        radius &&
+                    Math.abs(
+                        dz
+                    ) ===
+                        radius
+                ) {
+
+                    continue;
+
+                }
+
+                if (
+                    horizontal >=
+                        radius +
+                            1 &&
+                    random2D(
+                        centerX +
+                            dx +
+                            centerY,
+
+                        centerZ +
+                            dz,
+
+                        salt
+                    ) <
+                        0.52
+                ) {
+
+                    continue;
+
+                }
+
+                addTreeLeaf(
+                    scene,
+                    blocks,
+                    leaves,
+
+                    centerX +
+                        dx,
+
+                    centerY +
+                        dy,
+
+                    centerZ +
+                        dz
+                );
+
+            }
+
+        }
+
+    }
+
+}
+
+function generateTree(
+    scene,
+    blocks,
+    x,
+    groundY,
+    z,
+    treeType
+) {
+
+    const {
+        log,
+        leaves
+    } =
+        getTreeBlocks(
+            treeType
+        );
+
+    const randomHeight =
+        random2D(
+            x,
+            z,
+            5003
+        );
+
+    if (
+        treeType ===
+        'spruce'
+    ) {
+
+        const treeHeight =
+            5 +
+            Math.floor(
+                randomHeight *
+                4
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+        }
+
+        for (
+            let level = 0;
+            level < 6;
+            level++
+        ) {
+
+            const y =
+                groundY +
+                treeHeight -
+                4 +
+                level;
+
+            const radius =
+                level >=
+                    4
+                    ? 1
+                    : (
+                        level %
+                            2 ===
+                        0
+                            ? 2
+                            : 1
+                    );
+
+            for (
+                let dx = -radius;
+                dx <= radius;
+                dx++
+            ) {
+
+                for (
+                    let dz = -radius;
+                    dz <= radius;
+                    dz++
+                ) {
+
+                    if (
+                        Math.abs(
+                            dx
+                        ) +
+                        Math.abs(
+                            dz
+                        ) >
+                        radius +
+                            1
+                    ) {
+
+                        continue;
+
+                    }
+
+                    if (
+                        dx === 0 &&
+                        dz === 0 &&
+                        y <=
+                            groundY +
+                                treeHeight
+                    ) {
+
+                        continue;
+
+                    }
+
+                    addGeneratedBlock(
+                        scene,
+                        blocks,
+
+                        x +
+                            dx,
+
+                        y,
+
+                        z +
+                            dz,
+
+                        leaves
+                    );
+
+                }
+
+            }
+
+        }
+
+        addGeneratedBlock(
+            scene,
+            blocks,
+            x,
+            groundY +
+                treeHeight +
+                1,
+            z,
+            leaves
+        );
+
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'cherry'
+    ) {
+
+        const treeHeight =
+            5 +
+            Math.floor(
+                randomHeight *
+                3
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+        }
+
+        const directions = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1]
+        ];
+
+        for (
+            let index = 0;
+            index <
+                directions.length;
+            index++
+        ) {
+
+            if (
+                random2D(
+                    x +
+                        index *
+                            17,
+
+                    z -
+                        index *
+                            11,
+
+                    6201
+                ) <
+                0.20
+            ) {
+
+                continue;
+
+            }
+
+            const [
+                dx,
+                dz
+            ] =
+                directions[
+                    index
+                ];
+
+            const branchY =
+                groundY +
+                treeHeight -
+                2 +
+                (
+                    index %
+                    2
+                );
+
+            for (
+                let step = 1;
+                step <= 2;
+                step++
+            ) {
+
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+
+                    x +
+                        dx *
+                            step,
+
+                    branchY +
+                        (
+                            step ===
+                                2
+                                ? 1
+                                : 0
+                        ),
+
+                    z +
+                        dz *
+                            step,
+
+                    log
+                );
+
+            }
+
+            addLeafBlob(
+                scene,
+                blocks,
+                leaves,
+
+                x +
+                    dx *
+                        2,
+
+                branchY +
+                    2,
+
+                z +
+                    dz *
+                        2,
+
+                2,
+
+                6301 +
+                    index *
+                        31
+            );
+
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight +
+                1,
+            z,
+            3,
+            6401
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight +
+                3,
+            z,
+            2,
+            6407
+        );
+
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'dark_oak'
+    ) {
+
+        const treeHeight =
+            5 +
+            Math.floor(
+                randomHeight *
+                3
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x + 1,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z + 1,
+                log
+            );
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x + 1,
+                groundY +
+                    y,
+                z + 1,
+                log
+            );
+
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight +
+                1,
+            z,
+            3,
+            6501
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x + 1,
+            groundY +
+                treeHeight +
+                2,
+            z + 1,
+            2,
+            6509
+        );
+
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'jungle'
+    ) {
+
+        const treeHeight =
+            7 +
+            Math.floor(
+                randomHeight *
+                5
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight,
+            z,
+            3,
+            6601
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight +
+                2,
+            z,
+            2,
+            6611
+        );
+
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'mangrove'
+    ) {
+
+        const treeHeight =
+            5 +
+            Math.floor(
+                randomHeight *
+                3
+            );
+
+        for (
+            const [
+                dx,
+                dz
+            ]
+            of [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1]
+            ]
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x + dx,
+                groundY +
+                    1,
+                z + dz,
+                'mangrove_roots'
+            );
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x + dx,
+                groundY +
+                    2,
+                z + dz,
+                log
+            );
+
+        }
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight +
+                1,
+            z,
+            3,
+            6701
+        );
+
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'acacia'
+    ) {
+
+        const treeHeight =
+            4 +
+            Math.floor(
+                randomHeight *
+                3
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY +
+                    y,
+                z,
+                log
+            );
+
+        }
+
+        const direction =
+            random2D(
+                x,
+                z,
+                6801
+            ) >
+            0.5
+                ? 1
+                : -1;
+
+        addGeneratedBlock(
+            scene,
+            blocks,
+            x +
+                direction,
+            groundY +
+                treeHeight,
+            z,
+            log
+        );
+
+        addGeneratedBlock(
+            scene,
+            blocks,
+            x +
+                direction *
+                    2,
+            groundY +
+                treeHeight +
+                1,
+            z,
+            log
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x +
+                direction *
+                    2,
+            groundY +
+                treeHeight +
+                2,
+            z,
+            2,
+            6811
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY +
+                treeHeight +
+                1,
+            z,
+            2,
+            6821
+        );
+
+        return;
+
+    }
+
+    const treeHeight =
+        TREE_MIN_HEIGHT +
+        Math.floor(
+            randomHeight *
+            (
+                TREE_MAX_HEIGHT -
+                TREE_MIN_HEIGHT +
+                1
+            )
+        );
+
+    for (
+        let y = 1;
+        y <= treeHeight;
+        y++
+    ) {
+
+        addGeneratedBlock(
+            scene,
+            blocks,
+            x,
+            groundY +
+                y,
+            z,
+            log
+        );
+
+    }
+
+    const leafStart =
+        groundY +
+        treeHeight -
+        2;
+
+    const leafTop =
+        groundY +
+        treeHeight +
+        2;
+
+    for (
+        let y = leafStart;
+        y <= leafTop;
+        y++
+    ) {
+
+        const relativeY =
+            y -
+            leafStart;
+
+        const radius =
+            relativeY >=
+                3
+                ? 1
+                : 2;
+
+        for (
+            let dx = -radius;
+            dx <= radius;
+            dx++
+        ) {
+
+            for (
+                let dz = -radius;
+                dz <= radius;
+                dz++
+            ) {
+
+                const distance =
+                    Math.abs(
+                        dx
+                    ) +
+                    Math.abs(
+                        dz
+                    );
+
+                if (
+                    distance >
+                    radius +
+                        1
+                ) {
+
+                    continue;
+
+                }
+
+                if (
+                    distance ===
+                        radius +
+                            1 &&
+                    random2D(
+                        x +
+                            dx +
+                            y,
+
+                        z +
+                            dz,
+
+                        6011
+                    ) <
+                        0.45
+                ) {
+
+                    continue;
+
+                }
+
+                if (
+                    dx === 0 &&
+                    dz === 0 &&
+                    y <=
+                        groundY +
+                            treeHeight
+                ) {
+
+                    continue;
+
+                }
+
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+                    x + dx,
+                    y,
+                    z + dz,
+                    leaves
+                );
+
+            }
+
+        }
+
+    }
+
+}
+
+function removeChunkRender(
+    scene,
+    chunkKey
+) {
+    const group =
+        scene.userData
+            .blockChunkMeshes
+            ?.get(chunkKey);
+
+    if (!group) {
+        return;
+    }
+
+    group.traverse(
+        object => {
+            if (
+                object.isInstancedMesh &&
+                typeof object.dispose ===
+                    'function'
+            ) {
+                object.dispose();
+            }
+        }
+    );
+
+    scene.userData
+        .blockRenderRoot
+        .remove(group);
+
+    scene.userData
+        .blockChunkMeshes
+        .delete(chunkKey);
+}
+
+function shouldShowChunk(
+    scene,
+    chunkX,
+    chunkZ
+) {
+    const playerPosition =
+        scene.userData
+            .blockRenderCenter;
+
+    if (!playerPosition) {
+        return true;
+    }
+
+    const maxDistance =
+        scene.userData
+            .renderDistanceBlocks;
+
+    const centerX =
+        chunkX *
+            CHUNK_SIZE +
+        CHUNK_SIZE * 0.5;
+
+    const centerZ =
+        chunkZ *
+            CHUNK_SIZE +
+        CHUNK_SIZE * 0.5;
+
+    const dx =
+        centerX -
+        playerPosition.x;
+
+    const dz =
+        centerZ -
+        playerPosition.z;
+
+    const visibleDistance =
+        maxDistance +
+        CHUNK_SIZE *
+            Math.SQRT1_2;
+
+    return (
+        dx * dx +
+            dz * dz <=
+        visibleDistance *
+            visibleDistance
+    );
+}
+
+function rebuildRenderMeshList(
+    scene
+) {
+    const meshes = [];
+
+    for (
+        const group of
+        scene.userData
+            .blockChunkMeshes
+            .values()
+    ) {
+        for (
+            const child of
+            group.children
+        ) {
+            if (
+                child.isInstancedMesh
+            ) {
+                meshes.push(
+                    child
+                );
+            }
+        }
+    }
+
+    scene.userData
+        .blockRenderMeshes =
+        meshes;
+}
+
+function rebuildChunkRender(
+    scene,
+    chunkX,
+    chunkZ
+) {
+    ensureWorldStores(scene);
+
+    const chunkKey =
+        getChunkKey(
+            chunkX,
+            chunkZ
+        );
+
+    removeChunkRender(
+        scene,
+        chunkKey
+    );
+
+    const blockMap =
+        scene.userData.blockMap;
+
+    const geometry =
+        scene.userData
+            .blockGeometry;
+
+    const keys =
+        scene.userData
+            .blockChunks
+            .get(chunkKey);
+
+    if (
+        !blockMap ||
+        !geometry ||
+        !keys ||
+        keys.size === 0
+    ) {
+        return;
+    }
+
+    const byType =
+        new Map();
+
+    for (
+        const key of keys
+    ) {
+        const block =
+            blockMap.get(key);
+
+        if (
+            !block ||
+            !block.visible
+        ) {
+            continue;
+        }
+
+        const blockType =
+            block.userData
+                .blockType;
+
+        let list =
+            byType.get(
+                blockType
+            );
+
+        if (!list) {
+            list = [];
+
+            byType.set(
+                blockType,
+                list
+            );
+        }
+
+        list.push({
+            key,
+            block
+        });
+    }
+
+    if (
+        byType.size === 0
+    ) {
+        return;
+    }
+
+    const group =
+        new THREE.Group();
+
+    group.name =
+        `block-chunk-${chunkX}-${chunkZ}`;
+
+    const originX =
+        chunkX *
+        CHUNK_SIZE;
+
+    const originZ =
+        chunkZ *
+        CHUNK_SIZE;
+
+    group.position.set(
+        originX,
+        0,
+        originZ
+    );
+
+    group.userData.chunkX =
+        chunkX;
+
+    group.userData.chunkZ =
+        chunkZ;
+
+    group.visible =
+        shouldShowChunk(
+            scene,
+            chunkX,
+            chunkZ
+        );
+
+    for (
+        const [
+            blockType,
+            entries
+        ] of byType
+    ) {
+const crossPlant =
+    isCrossPlantBlock(
+        blockType
+    );
+
+const groundCover =
+    isGroundCoverBlock(
+        blockType
+    );
+
+const decorativePlant =
+    crossPlant ||
+    groundCover;
+
+const baseRenderGeometry =
+    crossPlant
+        ? crossPlantGeometry
+        : groundCover
+            ? groundCoverGeometry
+            : geometry;
+
+const resources =
+    getBlockInstancedResources(
+        blockType,
+        baseRenderGeometry
+    );
+
+const liquid =
+    isBlockLiquid(
+        blockType
+    );
+
+const water =
+    isWaterRenderType(
+        blockType
+    );
+
+let renderGeometry =
+    resources.geometry;
+
+let renderMaterial =
+    resources.material;
+
+if (
+    decorativePlant
+) {
+
+    const materials =
+        Array.isArray(
+            renderMaterial
+        )
+            ? renderMaterial
+            : [
+                renderMaterial
+            ];
+
+    for (
+        const material
+        of materials
+    ) {
+
+        prepareCutoutMaterial(
+            material
+        );
+
+    }
+
+}
+
+if (
+    water
+) {
+    const topResources =
+        getBlockInstancedResources(
+            blockType,
+            waterTopGeometry
+        );
+
+    const sideResources =
+        getBlockInstancedResources(
+            'water_flow',
+            waterSideGeometry
+        );
+
+    const topMaterial =
+        Array.isArray(
+            topResources.material
+        )
+            ? topResources.material[0]
+            : topResources.material;
+
+    const sideMaterial =
+        Array.isArray(
+            sideResources.material
+        )
+            ? sideResources.material[0]
+            : sideResources.material;
+
+    appendWaterChunkMeshes(
+        group,
+        blockMap,
+        blockType,
+        entries,
+        originX,
+        originZ,
+        topMaterial,
+        sideMaterial
+    );
+
+    continue;
+}
+
+if (
+    liquid
+) {
+    renderGeometry =
+        waterTopGeometry;
+
+    if (
+        Array.isArray(
+            resources.material
+        )
+    ) {
+        renderMaterial =
+            resources.material[2] ||
+            resources.material[0];
+    }
+
+    const materials =
+        Array.isArray(
+            renderMaterial
+        )
+            ? renderMaterial
+            : [
+                renderMaterial
+            ];
+
+    for (
+        const liquidMaterial
+        of materials
+    ) {
+        prepareWaterMaterial(
+            liquidMaterial
+        );
+    }
+}
+
+const mesh =
+    new THREE.InstancedMesh(
+        renderGeometry,
+        renderMaterial,
+        entries.length
+    );
+
+if (
+    liquid
+) {
+    mesh.renderOrder =
+        10;
+}
+
+        mesh.name =
+            `blocks-${blockType}`;
+
+        mesh.castShadow =
+    !liquid &&
+    !decorativePlant;
+
+        mesh.receiveShadow =
+            true;
+
+        mesh.instanceMatrix
+            .setUsage(
+                THREE.StaticDrawUsage
+            );
+
+        const instanceKeys =
+            new Array(
+                entries.length
+            );
+
+        const hasTint =
+            entries.some(
+                entry =>
+                    entry.block
+                        .userData
+                        .tintType
+            );
+
+        for (
+            let index = 0;
+            index <
+                entries.length;
+            index++
+        ) {
+            const {
+                key,
+                block
+            } =
+                entries[index];
+
+ instanceMatrix
+     .makeTranslation(
+         block.position.x - originX,
+         liquid
+             ? block.position.y + 0.501
+             : block.position.y,
+         block.position.z - originZ
+     );
+
+            mesh.setMatrixAt(
+                index,
+                instanceMatrix
+            );
+
+            instanceKeys[index] =
+                key;
+
+            if (hasTint) {
+                instanceColor.setHex(
+                    block.userData
+                        .tintColor ??
+                        0xffffff
+                );
+
+                mesh.setColorAt(
+                    index,
+                    instanceColor
+                );
+            }
+        }
+
+        mesh.instanceMatrix
+            .needsUpdate =
+            true;
+
+        if (
+            mesh.instanceColor
+        ) {
+            mesh.instanceColor
+                .needsUpdate =
+                true;
+        }
+
+        mesh.userData.blockType =
+            blockType;
+
+        mesh.userData.instanceKeys =
+            instanceKeys;
+
+        mesh.userData
+            .isBlockInstances =
+            true;
+
+        mesh.computeBoundingBox?.();
+        mesh.computeBoundingSphere?.();
+
+        group.add(mesh);
+    }
+
+    scene.userData
+        .blockRenderRoot
+        .add(group);
+
+    scene.userData
+        .blockChunkMeshes
+        .set(
+            chunkKey,
+            group
+        );
+}
+
+function refreshChunkVisibility(
+    scene,
+    chunkX,
+    chunkZ
+) {
+    const chunkKey =
+        getChunkKey(
+            chunkX,
+            chunkZ
+        );
+
+    const keys =
+        scene.userData
+            .blockChunks
+            .get(chunkKey);
+
+    if (!keys) {
+        return;
+    }
+
+    for (
+        const key of keys
+    ) {
+        const block =
+            scene.userData
+                .blockMap
+                .get(key);
+
+        updateBlockVisibility(
+            block,
+            scene.userData.blockMap
+        );
+    }
+}
+
+function refreshAroundChunk(
+    scene,
+    chunkX,
+    chunkZ,
+    rebuild = true
+) {
+    const chunks = [
+        [
+            chunkX,
+            chunkZ
+        ],
+
+        [
+            chunkX + 1,
+            chunkZ
+        ],
+
+        [
+            chunkX - 1,
+            chunkZ
+        ],
+
+        [
+            chunkX,
+            chunkZ + 1
+        ],
+
+        [
+            chunkX,
+            chunkZ - 1
+        ]
+    ];
+
+    for (
+        const [
+            cx,
+            cz
+        ] of chunks
+    ) {
+        refreshChunkVisibility(
+            scene,
+            cx,
+            cz
+        );
+    }
+
+    if (rebuild) {
+        for (
+            const [
+                cx,
+                cz
+            ] of chunks
+        ) {
+            if (
+                scene.userData
+                    .blockChunks
+                    .has(
+                        getChunkKey(
+                            cx,
+                            cz
+                        )
+                    )
+            ) {
+                rebuildChunkRender(
+                    scene,
+                    cx,
+                    cz
+                );
+            }
+        }
+
+        rebuildRenderMeshList(
+            scene
+        );
+    }
+}
+
+function chooseBiomeDecoration(
+    biome,
+    x,
+    z
+) {
+
+    const decorations =
+        biome?.decorations ||
+        [];
+
+    if (
+        decorations.length ===
+        0
+    ) {
+
+        return null;
+
+    }
+
+    const roll =
+        random2D(
+            x,
+            z,
+            7103
+        );
+
+    let cursor =
+        0;
+
+    for (
+        const decoration
+        of decorations
+    ) {
+
+        cursor +=
+            Number(
+                decoration.chance
+            ) ||
+            0;
+
+        if (
+            roll <
+            cursor
+        ) {
+
+            return (
+                decoration.block ||
+                null
+            );
+
+        }
+
+    }
+
+    return null;
+
+}
+
+function canDecorateSurface(
+    scene,
+    x,
+    groundY,
+    z
+) {
+
+    const ground =
+        scene.userData
+            .blockMap
+            .get(
+                getBlockKey(
+                    x,
+                    groundY,
+                    z
+                )
+            );
+
+    if (
+        !ground ||
+        isBlockLiquid(
+            ground.userData
+                ?.blockType
+        )
+    ) {
+
+        return false;
+
+    }
+
+    const above =
+        scene.userData
+            .blockMap
+            .get(
+                getBlockKey(
+                    x,
+                    groundY +
+                        1,
+                    z
+                )
+            );
+
+    return !above;
+
+}
+
+function generateSurfaceDecoration(
+    scene,
+    blocks,
+    candidate
+) {
+
+    const {
+        x,
+        z,
+        groundY,
+        blockType
+    } =
+        candidate;
+
+    if (
+        !blockType ||
+        !canDecorateSurface(
+            scene,
+            x,
+            groundY,
+            z
+        )
+    ) {
+
+        return;
+
+    }
+
+    addGeneratedBlock(
+        scene,
+        blocks,
+        x,
+        groundY +
+            1,
+        z,
+        blockType
+    );
+
+}
+
+function generateUndergroundSurfaces(
+    scene,
+    blocks,
+    chunkX,
+    chunkZ,
+    columnStart = 0,
+    columnCount =
+        (CHUNK_SIZE + 2) *
+        (CHUNK_SIZE + 2),
+    includeCaveDetails = true
+) {
+
+    if (includeCaveDetails) {
+        generateCaveDetails(
+            scene,
+            blocks,
+            chunkX,
+            chunkZ
+        );
+    }
+
+    const startX =
+        chunkX *
+        CHUNK_SIZE;
+
+    const startZ =
+        chunkZ *
+        CHUNK_SIZE;
+
+    const minX =
+        startX;
+
+    const maxX =
+        startX +
+        CHUNK_SIZE -
+        1;
+
+    const minZ =
+        startZ;
+
+    const maxZ =
+        startZ +
+        CHUNK_SIZE -
+        1;
+
+    const borderSize =
+        CHUNK_SIZE +
+        2;
+
+    const totalColumns =
+        borderSize *
+        borderSize;
+
+    const firstColumn =
+        THREE.MathUtils.clamp(
+            Math.floor(
+                Number(
+                    columnStart
+                ) ||
+                0
+            ),
+            0,
+            totalColumns
+        );
+
+    const safeColumnCount =
+        Math.max(
+            0,
+            Math.floor(
+                Number(
+                    columnCount
+                ) ||
+                0
+            )
+        );
+
+    const lastColumn =
+        Math.min(
+            totalColumns,
+            firstColumn +
+                safeColumnCount
+        );
+
+    for (
+        let columnIndex =
+            firstColumn;
+        columnIndex <
+            lastColumn;
+        columnIndex++
+    ) {
+        const x =
+            minX -
+            1 +
+            Math.floor(
+                columnIndex /
+                borderSize
+            );
+
+        const z =
+            minZ -
+            1 +
+            (
+                columnIndex %
+                borderSize
+            );
+
+            const profile =
+                getTerrainProfileCached(
+                    scene,
+                    x,
+                    z
+                );
+
+            const maxY =
+                profile.height;
+
+            for (
+                let y =
+                    WORLD_MIN_Y +
+                    2;
+
+                y <=
+                    maxY;
+
+                y++
+            ) {
+
+                if (
+                    !isUndergroundAir(
+                        x,
+                        y,
+                        z,
+                        profile
+                    )
+                ) {
+
+                    continue;
+
+                }
+
+                for (
+                    const [
+                        dx,
+                        dy,
+                        dz
+                    ]
+                    of UNDERGROUND_DIRECTIONS
+                ) {
+
+                    const nx =
+                        x +
+                        dx;
+
+                    const ny =
+                        y +
+                        dy;
+
+                    const nz =
+                        z +
+                        dz;
+
+                    if (
+                        nx <
+                            minX ||
+                        nx >
+                            maxX ||
+                        nz <
+                            minZ ||
+                        nz >
+                            maxZ
+                    ) {
+
+                        continue;
+
+                    }
+
+                    if (
+                        ny <
+                        WORLD_MIN_Y
+                    ) {
+
+                        continue;
+
+                    }
+
+                    const neighborProfile =
+                        getTerrainProfileCached(
+                            scene,
+                            nx,
+                            nz
+                        );
+
+                    if (
+                        ny >
+                        neighborProfile
+                            .height
+                    ) {
+
+                        continue;
+
+                    }
+
+const baseBlockType =
+    getGeneratedGroundType(
+        neighborProfile,
+        nx,
+        ny,
+        nz
+    );
+
+if (
+    !baseBlockType
+) {
+
+    continue;
+
+}
+
+const surfaceKind =
+    dy === -1
+        ? 'floor'
+        : dy === 1
+            ? 'ceiling'
+            : 'wall';
+
+const blockType =
+    getCaveSurfaceBlockType(
+        baseBlockType,
+        nx,
+        ny,
+        nz,
+        neighborProfile,
+        surfaceKind
+    );
+
+addGeneratedBlock(
+    scene,
+    blocks,
+    nx,
+    ny,
+    nz,
+    blockType
+);
+
+                }
+
+            }
+
+    }
+
+}
+
+function canPlaceInCaveAir(
+    scene,
+    x,
+    y,
+    z,
+    profile
+) {
+
+    if (
+        !isUndergroundAir(
+            x,
+            y,
+            z,
+            profile
+        )
+    ) {
+
+        return false;
+
+    }
+
+    return (
+        !scene.userData
+            .blockMap
+            .has(
+                getBlockKey(
+                    x,
+                    y,
+                    z
+                )
+            )
+    );
+
+}
+
+function placeGeneratedCaveBlock(
+    scene,
+    blocks,
+    x,
+    y,
+    z,
+    blockType,
+    profile
+) {
+
+    if (
+        !canPlaceInCaveAir(
+            scene,
+            x,
+            y,
+            z,
+            profile
+        )
+    ) {
+
+        return false;
+
+    }
+
+    return Boolean(
+        addGeneratedBlock(
+            scene,
+            blocks,
+            x,
+            y,
+            z,
+            blockType
+        )
+    );
+
+}
+
+function generateFloorDripstone(
+    scene,
+    blocks,
+    x,
+    y,
+    z,
+    profile,
+    length
+) {
+
+    for (
+        let index = 0;
+        index < length;
+        index++
+    ) {
+
+        const py =
+            y +
+            index;
+
+        let blockType;
+
+        if (
+            length === 1 ||
+            index ===
+                length - 1
+        ) {
+
+            blockType =
+                'pointed_dripstone_up_tip';
+
+        }
+        else if (
+            index === 0
+        ) {
+
+            blockType =
+                'pointed_dripstone_up_base';
+
+        }
+        else {
+
+            blockType =
+                'pointed_dripstone_up_middle';
+
+        }
+
+        if (
+            !placeGeneratedCaveBlock(
+                scene,
+                blocks,
+                x,
+                py,
+                z,
+                blockType,
+                profile
+            )
+        ) {
+
+            break;
+
+        }
+
+    }
+
+}
+
+function generateCeilingDripstone(
+    scene,
+    blocks,
+    x,
+    y,
+    z,
+    profile,
+    length
+) {
+
+    for (
+        let index = 0;
+        index < length;
+        index++
+    ) {
+
+        const py =
+            y -
+            index;
+
+        let blockType;
+
+        if (
+            length === 1 ||
+            index ===
+                length - 1
+        ) {
+
+            blockType =
+                'pointed_dripstone_down_tip';
+
+        }
+        else if (
+            index === 0
+        ) {
+
+            blockType =
+                'pointed_dripstone_down_base';
+
+        }
+        else {
+
+            blockType =
+                'pointed_dripstone_down_middle';
+
+        }
+
+        if (
+            !placeGeneratedCaveBlock(
+                scene,
+                blocks,
+                x,
+                py,
+                z,
+                blockType,
+                profile
+            )
+        ) {
+
+            break;
+
+        }
+
+    }
+
+}
+
+function generateCaveVine(
+    scene,
+    blocks,
+    x,
+    y,
+    z,
+    profile,
+    length
+) {
+
+    const lit =
+        isCaveVineLit(
+            x,
+            y,
+            z
+        );
+
+    for (
+        let index = 0;
+        index < length;
+        index++
+    ) {
+
+        const py =
+            y -
+            index;
+
+        const isTip =
+            index ===
+            length - 1;
+
+        const blockType =
+            isTip &&
+            lit
+                ? 'cave_vines_plant_lit'
+                : 'cave_vines_plant';
+
+        if (
+            !placeGeneratedCaveBlock(
+                scene,
+                blocks,
+                x,
+                py,
+                z,
+                blockType,
+                profile
+            )
+        ) {
+
+            break;
+
+        }
+
+    }
+
+}
+
+function generateCaveDetails(
+    scene,
+    blocks,
+    chunkX,
+    chunkZ,
+    columnStart = 0,
+    columnCount =
+        CHUNK_SIZE *
+        CHUNK_SIZE
+) {
+
+    const startX =
+        chunkX *
+        CHUNK_SIZE;
+
+    const startZ =
+        chunkZ *
+        CHUNK_SIZE;
+
+    const totalColumns =
+        CHUNK_SIZE *
+        CHUNK_SIZE;
+
+    const firstColumn =
+        THREE.MathUtils.clamp(
+            Math.floor(
+                Number(
+                    columnStart
+                ) ||
+                0
+            ),
+            0,
+            totalColumns
+        );
+
+    const safeColumnCount =
+        Math.max(
+            0,
+            Math.floor(
+                Number(
+                    columnCount
+                ) ||
+                0
+            )
+        );
+
+    const lastColumn =
+        Math.min(
+            totalColumns,
+            firstColumn +
+                safeColumnCount
+        );
+
+    for (
+        let columnIndex =
+            firstColumn;
+        columnIndex <
+            lastColumn;
+        columnIndex++
+    ) {
+        const localX =
+            Math.floor(
+                columnIndex /
+                CHUNK_SIZE
+            );
+
+        const localZ =
+            columnIndex %
+            CHUNK_SIZE;
+
+            const x =
+                startX +
+                localX;
+
+            const z =
+                startZ +
+                localZ;
+
+            const profile =
+                getTerrainProfileCached(
+                    scene,
+                    x,
+                    z
+                );
+
+            for (
+                let y =
+                    WORLD_MIN_Y +
+                        3;
+
+                y <
+                    profile.height;
+
+                y++
+            ) {
+
+                if (
+                    !isUndergroundAir(
+                        x,
+                        y,
+                        z,
+                        profile
+                    )
+                ) {
+
+                    continue;
+
+                }
+
+                const key =
+                    getBlockKey(
+                        x,
+                        y,
+                        z
+                    );
+
+                if (
+                    scene.userData
+                        .blockMap
+                        .has(
+                            key
+                        )
+                ) {
+
+                    continue;
+
+                }
+
+                const fluid =
+                    getCaveFluidType(
+                        x,
+                        y,
+                        z,
+                        profile
+                    );
+
+                if (fluid) {
+
+                    addGeneratedBlock(
+                        scene,
+                        blocks,
+                        x,
+                        y,
+                        z,
+                        fluid
+                    );
+
+                    continue;
+
+                }
+
+                const below =
+                    scene.userData
+                        .blockMap
+                        .get(
+                            getBlockKey(
+                                x,
+                                y - 1,
+                                z
+                            )
+                        );
+
+                const above =
+                    scene.userData
+                        .blockMap
+                        .get(
+                            getBlockKey(
+                                x,
+                                y + 1,
+                                z
+                            )
+                        );
+
+                const hasFloor =
+                    Boolean(
+                        below &&
+                        !isBlockLiquid(
+                            below.userData
+                                ?.blockType
+                        )
+                    );
+
+                const hasCeiling =
+                    Boolean(
+                        above &&
+                        !isBlockLiquid(
+                            above.userData
+                                ?.blockType
+                        )
+                    );
+
+                if (
+                    hasFloor
+                ) {
+
+                    const spikeLength =
+                        getCaveFloorSpikeLength(
+                            x,
+                            y,
+                            z,
+                            profile
+                        );
+
+                    if (
+                        spikeLength >
+                        0
+                    ) {
+
+                        generateFloorDripstone(
+                            scene,
+                            blocks,
+                            x,
+                            y,
+                            z,
+                            profile,
+                            spikeLength
+                        );
+
+                        continue;
+
+                    }
+
+                    const floorDecoration =
+                        getCaveFloorDecoration(
+                            x,
+                            y,
+                            z,
+                            profile
+                        );
+
+                    if (
+                        floorDecoration
+                    ) {
+
+                        placeGeneratedCaveBlock(
+                            scene,
+                            blocks,
+                            x,
+                            y,
+                            z,
+                            floorDecoration,
+                            profile
+                        );
+
+                        continue;
+
+                    }
+
+                }
+
+                if (
+                    hasCeiling
+                ) {
+
+                    const vineLength =
+                        getCaveVineLength(
+                            x,
+                            y,
+                            z,
+                            profile
+                        );
+
+                    if (
+                        vineLength >
+                        0
+                    ) {
+
+                        generateCaveVine(
+                            scene,
+                            blocks,
+                            x,
+                            y,
+                            z,
+                            profile,
+                            vineLength
+                        );
+
+                        continue;
+
+                    }
+
+                    const spikeLength =
+                        getCaveCeilingSpikeLength(
+                            x,
+                            y,
+                            z,
+                            profile
+                        );
+
+                    if (
+                        spikeLength >
+                        0
+                    ) {
+
+                        generateCeilingDripstone(
+                            scene,
+                            blocks,
+                            x,
+                            y,
+                            z,
+                            profile,
+                            spikeLength
+                        );
+
+                    }
+
+                }
+
+            }
+
+    }
+
+}
+
+function createChunkGenerationJob(
+    scene,
+    blocks,
+    chunkX,
+    chunkZ
+) {
+    ensureWorldStores(scene);
+
+    const chunkKey =
+        getChunkKey(
+            chunkX,
+            chunkZ
+        );
+
+    if (
+        scene.userData
+            .loadedTerrainChunks
+            .has(chunkKey) ||
+        scene.userData
+            .generatingTerrainChunks
+            .has(chunkKey)
+    ) {
+        return null;
+    }
+
+    scene.userData
+        .generatingTerrainChunks
+        .add(chunkKey);
+
+    return {
+        scene,
+        blocks,
+        chunkX,
+        chunkZ,
+        chunkKey,
+
+        startX:
+            chunkX *
+            CHUNK_SIZE,
+
+        startZ:
+            chunkZ *
+            CHUNK_SIZE,
+
+        phase:
+            'surface',
+
+        surfaceColumn:
+            0,
+
+        caveDetailColumn:
+            0,
+
+        caveSurfaceColumn:
+            0,
+
+        treeCandidates:
+            [],
+
+        decorationCandidates:
+            [],
+
+        treeIndex:
+            0,
+
+        decorationIndex:
+            0,
+
+        editIterator:
+            null,
+
+        visibilityIterator:
+            null
+    };
+}
+
+function generateChunkSurfaceColumns(
+    job,
+    columnCount
+) {
+    const {
+        scene,
+        blocks,
+        startX,
+        startZ,
+        treeCandidates,
+        decorationCandidates
+    } = job;
+
+    const totalColumns =
+        CHUNK_SIZE *
+        CHUNK_SIZE;
+
+    const endColumn =
+        Math.min(
+            totalColumns,
+            job.surfaceColumn +
+                columnCount
+        );
+
+    while (
+        job.surfaceColumn <
+        endColumn
+    ) {
+        const columnIndex =
+            job.surfaceColumn++;
+
+        const localX =
+            Math.floor(
+                columnIndex /
+                CHUNK_SIZE
+            );
+
+        const localZ =
+            columnIndex %
+            CHUNK_SIZE;
+
+        const x =
+            startX +
+            localX;
+
+        const z =
+            startZ +
+            localZ;
+
+        const profile =
+            getTerrainProfileCached(
+                scene,
+                x,
+                z
+            );
+
+        const startY =
+            getColumnStartY(
+                scene,
+                x,
+                z,
+                profile
+            );
+
+        for (
+            let y =
+                startY;
+            y <=
+                profile.height;
+            y++
+        ) {
+            const generatedType =
+                getGeneratedGroundType(
+                    profile,
+                    x,
+                    y,
+                    z
+                );
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                y,
+                z,
+                generatedType
+            );
+        }
+
+        const safeTreeBorder =
+            localX >= 4 &&
+            localX <=
+                CHUNK_SIZE -
+                5 &&
+            localZ >= 4 &&
+            localZ <=
+                CHUNK_SIZE -
+                5;
+
+        if (
+            safeTreeBorder &&
+            !profile.hasSurfaceWater &&
+            !isVillageReservedAt(
+                x,
+                z
+            ) &&
+            !isWorldDetailReservedAt(
+                x,
+                z
+            ) &&
+            profile.height >
+                SEA_LEVEL +
+                1 &&
+            profile.height <
+                122 &&
+            isTreeCandidate(
+                x,
+                z,
+                profile.biome
+            )
+        ) {
+            treeCandidates.push({
+                x,
+                z,
+                groundY:
+                    profile.height,
+                treeType:
+                    profile.biome.tree
+            });
+        }
+
+        if (
+            !profile.hasSurfaceWater &&
+            !isVillageReservedAt(
+                x,
+                z
+            ) &&
+            !isWorldDetailReservedAt(
+                x,
+                z
+            ) &&
+            profile.height >
+                SEA_LEVEL -
+                1 &&
+            profile.height <
+                126
+        ) {
+            const decoration =
+                chooseBiomeDecoration(
+                    profile.biome,
+                    x,
+                    z
+                );
+
+            if (decoration) {
+                decorationCandidates.push({
+                    x,
+                    z,
+                    groundY:
+                        profile.height,
+                    blockType:
+                        decoration
+                });
+            }
+        }
+    }
+}
+
+function generateStructuresForJob(
+    job
+) {
+    const {
+        scene,
+        blocks,
+        chunkX,
+        chunkZ
+    } = job;
+
+    generateStructuresForChunk({
+        chunkX,
+        chunkZ,
+        chunkSize:
+            CHUNK_SIZE,
+
+        setBlock(
+            x,
+            y,
+            z,
+            blockType
+        ) {
+            setGeneratedStructureBlock(
+                scene,
+                blocks,
+                x,
+                y,
+                z,
+                blockType
+            );
+        },
+
+        clearBlock(
+            x,
+            y,
+            z
+        ) {
+            clearGeneratedStructureBlock(
+                scene,
+                blocks,
+                x,
+                y,
+                z
+            );
+        }
+    });
+}
+
+function generateWorldDetailsForJob(
+    job
+) {
+    const {
+        scene,
+        blocks,
+        chunkX,
+        chunkZ
+    } = job;
+
+    generateWorldDetailsForChunk({
+        chunkX,
+        chunkZ,
+        chunkSize:
+            CHUNK_SIZE,
+
+        setBlock(
+            x,
+            y,
+            z,
+            blockType
+        ) {
+            setGeneratedStructureBlock(
+                scene,
+                blocks,
+                x,
+                y,
+                z,
+                blockType
+            );
+        },
+
+        clearBlock(
+            x,
+            y,
+            z
+        ) {
+            clearGeneratedStructureBlock(
+                scene,
+                blocks,
+                x,
+                y,
+                z
+            );
+        }
+    });
+}
+
+function generateTreeForJob(
+    job,
+    tree
+) {
+    const {
+        scene,
+        blocks
+    } = job;
+
+    const ground =
+        scene.userData
+            .blockMap
+            .get(
+                getBlockKey(
+                    tree.x,
+                    tree.groundY,
+                    tree.z
+                )
+            );
+
+    if (
+        !ground ||
+        isBlockLiquid(
+            ground.userData
+                .blockType
+        )
+    ) {
+        return;
+    }
+
+    const aboveKey =
+        getBlockKey(
+            tree.x,
+            tree.groundY +
+                1,
+            tree.z
+        );
+
+    if (
+        scene.userData
+            .blockMap
+            .has(aboveKey)
+    ) {
+        return;
+    }
+
+    generateTree(
+        scene,
+        blocks,
+        tree.x,
+        tree.groundY,
+        tree.z,
+        tree.treeType
+    );
+}
+
+function applySavedChunkEdit(
+    job,
+    key,
+    blockType
+) {
+    if (
+        !blockType ||
+        job.scene.userData
+            .blockMap
+            .has(key)
+    ) {
+        return;
+    }
+
+    const [
+        x,
+        y,
+        z
+    ] =
+        key
+            .split(',')
+            .map(Number);
+
+    addBlock(
+        job.scene,
+        job.blocks,
+        job.scene.userData
+            .blockMap,
+        blockType,
+        x,
+        y,
+        z
+    );
+}
+
+function processChunkGenerationJob(
+    job
+) {
+    const {
+        scene,
+        blocks,
+        chunkX,
+        chunkZ
+    } = job;
+
+    if (
+        job.phase ===
+        'surface'
+    ) {
+        generateChunkSurfaceColumns(
+            job,
+            SURFACE_COLUMNS_PER_STEP
+        );
+
+        if (
+            job.surfaceColumn >=
+            CHUNK_SIZE *
+                CHUNK_SIZE
+        ) {
+            job.phase =
+                'cave-details';
+        }
+
+        return false;
+    }
+
+    if (
+        job.phase ===
+        'cave-details'
+    ) {
+        generateCaveDetails(
+            scene,
+            blocks,
+            chunkX,
+            chunkZ,
+            job.caveDetailColumn,
+            CAVE_DETAIL_COLUMNS_PER_STEP
+        );
+
+        job.caveDetailColumn +=
+            CAVE_DETAIL_COLUMNS_PER_STEP;
+
+        if (
+            job.caveDetailColumn >=
+            CHUNK_SIZE *
+                CHUNK_SIZE
+        ) {
+            job.phase =
+                'cave-surfaces';
+        }
+
+        return false;
+    }
+
+    if (
+        job.phase ===
+        'cave-surfaces'
+    ) {
+        const borderSize =
+            CHUNK_SIZE +
+            2;
+
+        generateUndergroundSurfaces(
+            scene,
+            blocks,
+            chunkX,
+            chunkZ,
+            job.caveSurfaceColumn,
+            CAVE_SURFACE_COLUMNS_PER_STEP,
+            false
+        );
+
+        job.caveSurfaceColumn +=
+            CAVE_SURFACE_COLUMNS_PER_STEP;
+
+        if (
+            job.caveSurfaceColumn >=
+            borderSize *
+                borderSize
+        ) {
+            job.phase =
+                'structures';
+        }
+
+        return false;
+    }
+
+    if (
+        job.phase ===
+        'structures'
+    ) {
+        generateStructuresForJob(
+            job
+        );
+
+        job.phase =
+            'world-details';
+
+        return false;
+    }
+
+    if (
+        job.phase ===
+        'world-details'
+    ) {
+        generateWorldDetailsForJob(
+            job
+        );
+
+        job.phase =
+            'trees';
+
+        return false;
+    }
+
+    if (
+        job.phase ===
+        'trees'
+    ) {
+        if (
+            job.treeIndex <
+            job.treeCandidates.length
+        ) {
+            generateTreeForJob(
+                job,
+                job.treeCandidates[
+                    job.treeIndex++
+                ]
+            );
+
+            return false;
+        }
+
+        job.phase =
+            'decorations';
+    }
+
+    if (
+        job.phase ===
+        'decorations'
+    ) {
+        const end =
+            Math.min(
+                job.decorationCandidates
+                    .length,
+                job.decorationIndex +
+                    8
+            );
+
+        while (
+            job.decorationIndex <
+            end
+        ) {
+            generateSurfaceDecoration(
+                scene,
+                blocks,
+                job.decorationCandidates[
+                    job.decorationIndex++
+                ]
+            );
+        }
+
+        if (
+            job.decorationIndex <
+            job.decorationCandidates
+                .length
+        ) {
+            return false;
+        }
+
+        job.phase =
+            'edits';
+    }
+
+    if (
+        job.phase ===
+        'edits'
+    ) {
+        if (!job.editIterator) {
+            const edits =
+                getEditMap(
+                    scene,
+                    chunkX,
+                    chunkZ,
+                    false
+                );
+
+            job.editIterator =
+                edits
+                    ? edits.entries()
+                    : [][Symbol.iterator]();
+        }
+
+        let processed = 0;
+
+        while (
+            processed < 16
+        ) {
+            const next =
+                job.editIterator
+                    .next();
+
+            if (next.done) {
+                job.phase =
+                    'visibility';
+                break;
+            }
+
+            applySavedChunkEdit(
+                job,
+                next.value[0],
+                next.value[1]
+            );
+
+            processed++;
+        }
+
+        if (
+            job.phase ===
+            'edits'
+        ) {
+            return false;
+        }
+    }
+
+    if (
+        job.phase ===
+        'visibility'
+    ) {
+        if (!job.visibilityIterator) {
+            const keys =
+                scene.userData
+                    .blockChunks
+                    .get(
+                        job.chunkKey
+                    );
+
+            job.visibilityIterator =
+                keys
+                    ? keys.values()
+                    : [][Symbol.iterator]();
+        }
+
+        let processed = 0;
+
+        while (
+            processed <
+            VISIBILITY_BLOCKS_PER_STEP
+        ) {
+            const next =
+                job.visibilityIterator
+                    .next();
+
+            if (next.done) {
+                job.phase =
+                    'render';
+                break;
+            }
+
+            const block =
+                scene.userData
+                    .blockMap
+                    .get(
+                        next.value
+                    );
+
+            updateBlockVisibility(
+                block,
+                scene.userData
+                    .blockMap
+            );
+
+            processed++;
+        }
+
+        if (
+            job.phase ===
+            'visibility'
+        ) {
+            return false;
+        }
+    }
+
+    if (
+        job.phase ===
+        'render'
+    ) {
+        rebuildChunkRender(
+            scene,
+            chunkX,
+            chunkZ
+        );
+
+        scene.userData
+            .loadedTerrainChunks
+            .add(
+                job.chunkKey
+            );
+
+        scene.userData
+            .generatingTerrainChunks
+            .delete(
+                job.chunkKey
+            );
+
+        rebuildRenderMeshList(
+            scene
+        );
+
+        scene.userData
+            .requestShadowUpdate
+            ?.();
+
+        job.phase =
+            'done';
+
+        return true;
+    }
+
+    return (
+        job.phase ===
+        'done'
+    );
+}
+
+function generateChunk(
+    scene,
+    blocks,
+    chunkX,
+    chunkZ
+) {
+    const job =
+        createChunkGenerationJob(
+            scene,
+            blocks,
+            chunkX,
+            chunkZ
+        );
+
+    if (!job) {
+        return false;
+    }
+
+    while (
+        !processChunkGenerationJob(
+            job
+        )
+    ) {
+    }
+
+    return true;
+}
+
+function unloadChunk(
+    scene,
+    blocks,
+    chunkX,
+    chunkZ,
+    rebuildNeighbors = true
+) {
+    const chunkKey =
+        getChunkKey(
+            chunkX,
+            chunkZ
+        );
+
+    if (
+        !scene.userData
+            .loadedTerrainChunks
+            .has(chunkKey)
+    ) {
+        return false;
+    }
+
+    scene.userData
+        .loadedTerrainChunks
+        .delete(chunkKey);
+
+    removeChunkRender(
+        scene,
+        chunkKey
+    );
+
+    const keys =
+        scene.userData
+            .blockChunks
+            .get(chunkKey);
+
+    if (keys) {
+        for (
+            const key of
+            keys
+        ) {
+            const block =
+                scene.userData
+                    .blockMap
+                    .get(key);
+
+            if (block) {
+                removeBlockFromArray(
+                    blocks,
+                    block
+                );
+            }
+
+            scene.userData
+                .blockMap
+                .delete(key);
+        }
+    }
+
+    scene.userData
+        .blockChunks
+        .delete(chunkKey);
+
+    if (rebuildNeighbors) {
+        refreshAroundChunk(
+            scene,
+            chunkX,
+            chunkZ,
+            true
+        );
+    }
+
+    return true;
+}
+
+function compactLoadedBlocks(
+    scene,
+    blocks
+) {
+    const blockMap =
+        scene.userData.blockMap;
+
+    let writeIndex = 0;
+
+    for (
+        let readIndex = 0;
+        readIndex <
+            blocks.length;
+        readIndex++
+    ) {
+        const block =
+            blocks[readIndex];
+
+        const key =
+            getBlockKey(
+                block.position.x,
+                block.position.y,
+                block.position.z
+            );
+
+        if (
+            blockMap.get(key) !==
+            block
+        ) {
+            continue;
+        }
+
+        blocks[writeIndex] =
+            block;
+
+        writeIndex++;
+    }
+
+    blocks.length =
+        writeIndex;
+}
+
+export function rebuildBlockRendering(
+    scene
+) {
+    ensureWorldStores(scene);
+
+    for (
+        const chunkKey of
+        [
+            ...scene.userData
+                .blockChunkMeshes
+                .keys()
+        ]
+    ) {
+        removeChunkRender(
+            scene,
+            chunkKey
+        );
+    }
+
+    for (
+        const chunkKey of
+        scene.userData
+            .blockChunks
+            .keys()
+    ) {
+        const [
+            chunkX,
+            chunkZ
+        ] =
+            chunkKey
+                .split(',')
+                .map(Number);
+
+        refreshChunkVisibility(
+            scene,
+            chunkX,
+            chunkZ
+        );
+
+        rebuildChunkRender(
+            scene,
+            chunkX,
+            chunkZ
+        );
+    }
+
+    rebuildRenderMeshList(
+        scene
+    );
+
+    scene.userData
+        .requestShadowUpdate?.();
+}
+
+export function rebuildAffectedBlockChunks(
+    scene,
+    x,
+    z
+) {
+    const chunks =
+        new Map();
+
+    for (
+        const [
+            px,
+            pz
+        ] of [
+            [x, z],
+            [x + 1, z],
+            [x - 1, z],
+            [x, z + 1],
+            [x, z - 1]
+        ]
+    ) {
+        const chunk =
+            getChunkCoordinates(
+                px,
+                pz
+            );
+
+        chunks.set(
+            getChunkKey(
+                chunk.x,
+                chunk.z
+            ),
+            chunk
+        );
+    }
+
+    for (
+        const chunk of
+        chunks.values()
+    ) {
+        refreshChunkVisibility(
+            scene,
+            chunk.x,
+            chunk.z
+        );
+
+        rebuildChunkRender(
+            scene,
+            chunk.x,
+            chunk.z
+        );
+    }
+
+    rebuildRenderMeshList(
+        scene
+    );
+
+    scene.userData
+        .requestShadowUpdate?.();
+}
+
+export function rebuildAffectedBlockChunksForPositions(
+    scene,
+    positions = []
+) {
+    const chunks = new Map();
+
+    for (const position of positions) {
+        const x = Number(position?.x);
+        const z = Number(position?.z);
+
+        if (!Number.isFinite(x) || !Number.isFinite(z)) {
+            continue;
+        }
+
+        for (const [px, pz] of [
+            [x, z],
+            [x + 1, z],
+            [x - 1, z],
+            [x, z + 1],
+            [x, z - 1]
+        ]) {
+            const chunk = getChunkCoordinates(px, pz);
+            chunks.set(getChunkKey(chunk.x, chunk.z), chunk);
+        }
+    }
+
+    for (const chunk of chunks.values()) {
+        refreshChunkVisibility(scene, chunk.x, chunk.z);
+        rebuildChunkRender(scene, chunk.x, chunk.z);
+    }
+
+    if (chunks.size > 0) {
+        rebuildRenderMeshList(scene);
+        scene.userData.requestShadowUpdate?.();
+    }
+}
+
+function materializeGeneratedNeighbors(
+    scene,
+    blocks,
+    x,
+    y,
+    z
+) {
+
+    const positions = [
+
+        [x + 1, y, z],
+        [x - 1, y, z],
+
+        [x, y + 1, z],
+        [x, y - 1, z],
+
+        [x, y, z + 1],
+        [x, y, z - 1]
+
+    ];
+
+    for (
+        const [
+            nx,
+            ny,
+            nz
+        ]
+        of positions
+    ) {
+
+        if (
+            ny <
+            WORLD_MIN_Y
+        ) {
+
+            continue;
+
+        }
+
+        const key =
+            getBlockKey(
+                nx,
+                ny,
+                nz
+            );
+
+        if (
+            scene.userData
+                .blockMap
+                .has(
+                    key
+                )
+        ) {
+
+            continue;
+
+        }
+
+        const generatedType =
+            getGeneratedBlockType(
+                scene,
+                nx,
+                ny,
+                nz
+            );
+
+        if (
+            !generatedType
+        ) {
+
+            continue;
+
+        }
+
+        const editedType =
+            getEditedType(
+                scene,
+                nx,
+                ny,
+                nz,
+                generatedType
+            );
+
+        if (
+            !editedType
+        ) {
+
+            continue;
+
+        }
+
+        addBlock(
+            scene,
+            blocks,
+
+            scene.userData
+                .blockMap,
+
+            editedType,
+
+            nx,
+            ny,
+            nz
+        );
+
+    }
+
+}
+
+export function addRuntimeBlock(
+    scene,
+    blocks,
+    blockType,
+    x,
+    y,
+    z
+) {
+    ensureWorldStores(scene);
+
+    const block =
+        addBlock(
+            scene,
+            blocks,
+            scene.userData.blockMap,
+            blockType,
+            x,
+            y,
+            z
+        );
+
+    if (block) {
+        rememberEdit(
+            scene,
+            x,
+            y,
+            z,
+            blockType
+        );
+    }
+
+    return block;
+}
+
+export function removeRuntimeBlock(
+    scene,
+    blocks,
+    block
+) {
+    ensureWorldStores(scene);
+
+    if (!block) {
+        return false;
+    }
+
+    const {
+        x,
+        y,
+        z
+    } =
+        block.position;
+
+    const key =
+        getBlockKey(
+            x,
+            y,
+            z
+        );
+
+    if (
+        !scene.userData
+            .blockMap
+            .delete(key)
+    ) {
+        return false;
+    }
+
+    rememberEdit(
+        scene,
+        x,
+        y,
+        z,
+        null
+    );
+
+    unregisterBlockFromChunk(
+        scene,
+        key,
+        x,
+        z
+    );
+
+    removeBlockFromArray(
+        blocks,
+        block
+    );
+
+  materializeGeneratedNeighbors(
+    scene,
+    blocks,
+    x,
+    y,
+    z
+);
+
+    return true;
+}
+
+export function updateBlockRenderDistance(
+    scene,
+    playerPosition,
+    renderDistanceBlocks
+) {
+    ensureWorldStores(scene);
+
+    const distance =
+        Math.max(
+            CHUNK_SIZE,
+
+            Number(
+                renderDistanceBlocks
+            ) || 48
+        );
+
+    scene.userData
+        .renderDistanceBlocks =
+        distance;
+
+    scene.userData
+        .blockRenderCenter ??=
+        new THREE.Vector3();
+
+    scene.userData
+        .blockRenderCenter
+        .copy(
+            playerPosition
+        );
+
+    const chunkX =
+        Math.floor(
+            playerPosition.x /
+            CHUNK_SIZE
+        );
+
+    const chunkZ =
+        Math.floor(
+            playerPosition.z /
+            CHUNK_SIZE
+        );
+
+    if (
+        scene.userData
+            .lastRenderChunkX ===
+            chunkX &&
+
+        scene.userData
+            .lastRenderChunkZ ===
+            chunkZ &&
+
+        scene.userData
+            .lastRenderDistance ===
+            distance
+    ) {
+        return;
+    }
+
+    scene.userData
+        .lastRenderChunkX =
+        chunkX;
+
+    scene.userData
+        .lastRenderChunkZ =
+        chunkZ;
+
+    scene.userData
+        .lastRenderDistance =
+        distance;
+
+    for (
+        const group of
+        scene.userData
+            .blockChunkMeshes
+            .values()
+    ) {
+        group.visible =
+            shouldShowChunk(
+                scene,
+
+                group.userData
+                    .chunkX,
+
+                group.userData
+                    .chunkZ
+            );
+    }
+}
+
+function hasPendingUserInput() {
+    try {
+        return Boolean(
+            globalThis.navigator
+                ?.scheduling
+                ?.isInputPending
+                ?.()
+        );
+    }
+    catch {
+        return false;
+    }
+}
+
+function updateStreamingMovementState(
+    scene,
+    playerPosition,
+    now
+) {
+    const previousX =
+        scene.userData
+            .lastStreamPlayerX;
+
+    const previousZ =
+        scene.userData
+            .lastStreamPlayerZ;
+
+    if (
+        Number.isFinite(previousX) &&
+        Number.isFinite(previousZ)
+    ) {
+        const dx =
+            playerPosition.x -
+            previousX;
+
+        const dz =
+            playerPosition.z -
+            previousZ;
+
+        const distanceSq =
+            dx * dx +
+            dz * dz;
+
+        if (distanceSq > 0.000025) {
+            scene.userData
+                .lastWorldStreamMovementAt =
+                now;
+
+            const length =
+                Math.sqrt(
+                    distanceSq
+                );
+
+            if (length > 0) {
+                scene.userData
+                    .streamDirectionX =
+                    dx /
+                    length;
+
+                scene.userData
+                    .streamDirectionZ =
+                    dz /
+                    length;
+            }
+        }
+    }
+    else {
+        scene.userData
+            .lastWorldStreamMovementAt =
+            now;
+    }
+
+    scene.userData
+        .lastStreamPlayerX =
+        playerPosition.x;
+
+    scene.userData
+        .lastStreamPlayerZ =
+        playerPosition.z;
+}
+
+function rebuildNeighborsAfterBatchUnload(
+    scene,
+    affectedChunks
+) {
+    let rebuiltAny =
+        false;
+
+    for (
+        const chunk of
+        affectedChunks.values()
+    ) {
+        const chunkKey =
+            getChunkKey(
+                chunk.x,
+                chunk.z
+            );
+
+        if (
+            !scene.userData
+                .loadedTerrainChunks
+                .has(chunkKey)
+        ) {
+            continue;
+        }
+
+        refreshChunkVisibility(
+            scene,
+            chunk.x,
+            chunk.z
+        );
+
+        rebuildChunkRender(
+            scene,
+            chunk.x,
+            chunk.z
+        );
+
+        rebuiltAny =
+            true;
+    }
+
+    if (rebuiltAny) {
+        rebuildRenderMeshList(
+            scene
+        );
+
+        scene.userData
+            .requestShadowUpdate
+            ?.();
+    }
+}
+
+export function updateWorldStreaming(
+    scene,
+    blocks,
+    playerPosition,
+    renderDistanceBlocks = 48
+) {
+    ensureWorldStores(scene);
+
+    const now =
+        globalThis.performance
+            ?.now
+            ?.() ??
+        Date.now();
+
+    updateStreamingMovementState(
+        scene,
+        playerPosition,
+        now
+    );
+
+    const centerX =
+        Math.floor(
+            playerPosition.x /
+            CHUNK_SIZE
+        );
+
+    const centerZ =
+        Math.floor(
+            playerPosition.z /
+            CHUNK_SIZE
+        );
+
+    const radius =
+        THREE.MathUtils.clamp(
+            Math.ceil(
+                (
+                    Number(
+                        renderDistanceBlocks
+                    ) ||
+                    48
+                ) /
+                CHUNK_SIZE
+            ) + 1,
+            2,
+            9
+        );
+
+    const stateKey =
+        `${centerX},${centerZ},${radius}`;
+
+    if (
+        scene.userData
+            .lastStreamingState !==
+        stateKey
+    ) {
+        scene.userData
+            .lastStreamingState =
+            stateKey;
+
+        const desired = [];
+
+        const directionX =
+            Number(
+                scene.userData
+                    .streamDirectionX
+            ) ||
+            0;
+
+        const directionZ =
+            Number(
+                scene.userData
+                    .streamDirectionZ
+            ) ||
+            0;
+
+        for (
+            let dx = -radius;
+            dx <= radius;
+            dx++
+        ) {
+            for (
+                let dz = -radius;
+                dz <= radius;
+                dz++
+            ) {
+                if (
+                    dx * dx +
+                        dz * dz >
+                    (
+                        radius +
+                        0.75
+                    ) ** 2
+                ) {
+                    continue;
+                }
+
+                const chunkX =
+                    centerX +
+                    dx;
+
+                const chunkZ =
+                    centerZ +
+                    dz;
+
+                const chunkKey =
+                    getChunkKey(
+                        chunkX,
+                        chunkZ
+                    );
+
+                if (
+                    scene.userData
+                        .loadedTerrainChunks
+                        .has(chunkKey) ||
+                    scene.userData
+                        .generatingTerrainChunks
+                        .has(chunkKey)
+                ) {
+                    continue;
+                }
+
+                const distance =
+                    dx * dx +
+                    dz * dz;
+
+                const forward =
+                    dx *
+                        directionX +
+                    dz *
+                        directionZ;
+
+                desired.push({
+                    x:
+                        chunkX,
+                    z:
+                        chunkZ,
+                    distance,
+                    priority:
+                        distance -
+                        forward *
+                            0.90
+                });
+            }
+        }
+
+        desired.sort(
+            (a, b) =>
+                a.priority -
+                b.priority
+        );
+
+        scene.userData
+            .chunkLoadQueue =
+            desired;
+
+        const unloadRadius =
+            radius +
+            UNLOAD_PADDING;
+
+        const chunksToUnload =
+            [];
+
+        for (
+            const chunkKey of
+            scene.userData
+                .loadedTerrainChunks
+        ) {
+            const [
+                chunkX,
+                chunkZ
+            ] =
+                chunkKey
+                    .split(',')
+                    .map(Number);
+
+            const dx =
+                chunkX -
+                centerX;
+
+            const dz =
+                chunkZ -
+                centerZ;
+
+            if (
+                dx * dx +
+                    dz * dz >
+                unloadRadius *
+                    unloadRadius
+            ) {
+                chunksToUnload.push({
+                    x:
+                        chunkX,
+                    z:
+                        chunkZ
+                });
+            }
+        }
+
+        if (
+            chunksToUnload.length >
+            0
+        ) {
+            const affectedChunks =
+                new Map();
+
+            for (
+                const chunk of
+                chunksToUnload
+            ) {
+                for (
+                    const [
+                        offsetX,
+                        offsetZ
+                    ] of [
+                        [1, 0],
+                        [-1, 0],
+                        [0, 1],
+                        [0, -1]
+                    ]
+                ) {
+                    const x =
+                        chunk.x +
+                        offsetX;
+
+                    const z =
+                        chunk.z +
+                        offsetZ;
+
+                    affectedChunks.set(
+                        getChunkKey(
+                            x,
+                            z
+                        ),
+                        {
+                            x,
+                            z
+                        }
+                    );
+                }
+
+                unloadChunk(
+                    scene,
+                    blocks,
+                    chunk.x,
+                    chunk.z,
+                    false
+                );
+            }
+
+            rebuildNeighborsAfterBatchUnload(
+                scene,
+                affectedChunks
+            );
+        }
+    }
+
+    const queue =
+        scene.userData
+            .chunkLoadQueue ||
+        [];
+
+    const lastMovementAt =
+        Number(
+            scene.userData
+                .lastWorldStreamMovementAt
+        ) ||
+        now;
+
+    const idleLongEnough =
+        now -
+            lastMovementAt >=
+        STREAMING_IDLE_AFTER_MS;
+
+    const frameBudget =
+        idleLongEnough
+            ? STREAMING_FRAME_BUDGET_IDLE_MS
+            : STREAMING_FRAME_BUDGET_MOVING_MS;
+
+    const deadline =
+        now +
+        frameBudget;
+
+    let steps = 0;
+
+    while (
+        steps <
+            MAX_STREAM_STEPS_PER_FRAME
+    ) {
+        let job =
+            scene.userData
+                .activeChunkGenerationJob;
+
+        if (!job) {
+            let chunk =
+                null;
+
+            while (
+                queue.length >
+                0 &&
+                !chunk
+            ) {
+                const candidate =
+                    queue.shift();
+
+                const key =
+                    getChunkKey(
+                        candidate.x,
+                        candidate.z
+                    );
+
+                if (
+                    scene.userData
+                        .loadedTerrainChunks
+                        .has(key) ||
+                    scene.userData
+                        .generatingTerrainChunks
+                        .has(key)
+                ) {
+                    continue;
+                }
+
+                chunk =
+                    candidate;
+            }
+
+            if (!chunk) {
+                break;
+            }
+
+            job =
+                createChunkGenerationJob(
+                    scene,
+                    blocks,
+                    chunk.x,
+                    chunk.z
+                );
+
+            scene.userData
+                .activeChunkGenerationJob =
+                job;
+
+            if (!job) {
+                continue;
+            }
+        }
+
+        if (
+            steps > 0 &&
+            hasPendingUserInput()
+        ) {
+            break;
+        }
+
+        const finished =
+            processChunkGenerationJob(
+                job
+            );
+
+        steps++;
+
+        if (finished) {
+            scene.userData
+                .activeChunkGenerationJob =
+                null;
+        }
+
+        const currentTime =
+            globalThis.performance
+                ?.now
+                ?.() ??
+            Date.now();
+
+        if (
+            currentTime >=
+            deadline
+        ) {
+            break;
+        }
+    }
+}
+
+export function getVisibleBlockRenderMeshes(
+    scene
+) {
+    return (
+        scene.userData
+            .blockRenderMeshes ||
+        []
+    ).filter(
+        mesh =>
+            mesh.visible !==
+                false &&
+            mesh.parent
+                ?.visible !==
+                false
+    );
+}
+
+function findSpawn(scene) {
+    let best = null;
+
+    for (
+        let radius = 0;
+        radius <= 96;
+        radius += 4
+    ) {
+        for (
+            let x = -radius;
+            x <= radius;
+            x += 2
+        ) {
+            for (
+                const z of
+                [
+                    -radius,
+                    radius
+                ]
+            ) {
+                const profile =
+                    getTerrainProfileCached(
+                        scene,
+                        x,
+                        z
+                    );
+
+                if (
+                    !profile.isOcean &&
+                    profile.biome.id !==
+                        'mountains' &&
+                    profile.height >=
+                        SEA_LEVEL +
+                            1 &&
+                    profile.height <=
+                        88
+                ) {
+                    best = {
+                        x,
+                        z,
+                        profile
+                    };
+
+                    break;
+                }
+            }
+
+            if (best) {
+                break;
+            }
+        }
+
+        if (best) {
+            break;
+        }
+
+        for (
+            let z = -radius;
+            z <= radius;
+            z += 2
+        ) {
+            for (
+                const x of
+                [
+                    -radius,
+                    radius
+                ]
+            ) {
+                const profile =
+                    getTerrainProfileCached(
+                        scene,
+                        x,
+                        z
+                    );
+
+                if (
+                    !profile.isOcean &&
+                    profile.biome.id !==
+                        'mountains' &&
+                    profile.height >=
+                        SEA_LEVEL +
+                            1 &&
+                    profile.height <=
+                        88
+                ) {
+                    best = {
+                        x,
+                        z,
+                        profile
+                    };
+
+                    break;
+                }
+            }
+
+            if (best) {
+                break;
+            }
+        }
+
+        if (best) {
+            break;
+        }
+    }
+
+    best ??= {
+        x: 0,
+        z: 0,
+
+        profile:
+            getTerrainProfileCached(
+                scene,
+                0,
+                0
+            )
+    };
+
+    scene.userData
+        .spawnPoint =
+        new THREE.Vector3(
+            best.x,
+            best.profile.height +
+                0.51,
+            best.z
+        );
+}
+
+export function generateTerrain(
+    scene,
+    geometry
+) {
+    const blocks = [];
+
+    scene.userData.blockMap =
+        new Map();
+
+    scene.userData.blockGeometry =
+        geometry;
+
+    scene.userData.blockChunks =
+        new Map();
+
+    scene.userData.blockChunkMeshes =
+        new Map();
+
+    scene.userData.blockRenderMeshes =
+        [];
+
+    scene.userData.loadedTerrainChunks =
+        new Set();
+
+    scene.userData.generatingTerrainChunks =
+        new Set();
+
+    scene.userData.activeChunkGenerationJob =
+        null;
+
+    scene.userData.chunkLoadQueue =
+        [];
+
+    scene.userData.worldEditsByChunk =
+        scene.userData.initialWorldEdits instanceof Map
+            ? scene.userData.initialWorldEdits
+            : new Map();
+
+    scene.userData.terrainProfileCache =
+        new Map();
+
+    scene.userData.worldSeed =
+        getWorldSeed();
+
+    ensureWorldStores(scene);
+
+    findSpawn(scene);
+
+    const spawnChunk =
+        getChunkCoordinates(
+            scene.userData
+                .spawnPoint.x,
+
+            scene.userData
+                .spawnPoint.z
+        );
+
+    generateChunk(
+        scene,
+        blocks,
+        spawnChunk.x,
+        spawnChunk.z
+    );
+
+    scene.userData
+        .blockRenderCenter =
+        scene.userData
+            .spawnPoint
+            .clone();
+
+    rebuildBlockRendering(
+        scene
+    );
+
+    console.info(
+        `[World] seed=${scene.userData.worldSeed} spawn=${scene.userData.spawnPoint.x},${scene.userData.spawnPoint.y.toFixed(1)},${scene.userData.spawnPoint.z}`
+    );
+
+    return blocks;
+}
+
+export {
+    BIOMES,
+    SEA_LEVEL
+};

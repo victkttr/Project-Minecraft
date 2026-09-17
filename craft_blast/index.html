@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Craft Blast</title>
+    <link rel="icon" type="image/png" href="/assets/img/icon_128x128.png">
+    <link rel="stylesheet" href="/ui/theme.css">
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <!-- PERSONALIZAÇÃO DE FUNDO:
+         troque o src abaixo ou altere MEDIA_CONFIG em script.js -->
+    <video class="background-video" id="background-video" autoplay muted loop playsinline>
+        <source id="background-video-source" src="/assets/video/sunset_shader.mp4" type="video/mp4">
+    </video>
+    <audio id="bgm-audio" loop preload="auto"></audio>
+    <div class="background-overlay"></div>
+
+    <div class="screen title-screen active" id="title-screen">
+        <section class="title-panel">
+            <img class="title-logo" src="./assets/craft-blast-logo.webp" alt="Craft Blast">
+            <p class="title-kicker">UM MINIGAME DO PROJECT MINECRAFT</p>
+            <p class="title-copy">Combine minérios, crie poderes e avance por missões sem perder sua pontuação.</p>
+            <div class="title-buttons">
+                <button class="soft-button primary" id="start-button" type="button">JOGAR</button>
+                <button class="soft-button" id="rules-button" type="button">COMO JOGAR</button>
+                <a class="soft-button" href="../menu/index.html">HUB</a>
+            </div>
+            <div class="rules-strip" id="rules-strip" aria-hidden="true">
+                <div><img src="/assets/item/diamond.png" alt=""><span><b>3 iguais</b> coletam minério</span></div>
+                <div><img src="/assets/item/trident.png" alt=""><span><b>4 iguais</b> criam Tridente</span></div>
+                <div><img src="/textures/block/tnt_side.png" alt=""><span><b>5 iguais</b> criam TNT</span></div>
+                <div><img src="/assets/item/nether_star.png" alt=""><span><b>T / L</b> cria Estrela do Nether</span></div>
+                <div><img src="/assets/item/firework_rocket.png" alt=""><span><b>6+</b> cria Foguete</span></div>
+            </div>
+        </section>
+    </div>
+
+    <div class="screen game-screen" id="game-screen">
+        <aside class="side-hud" aria-label="Informações da partida">
+            <div class="score-line">
+                <strong id="score-value">0</strong>
+                <span class="heart-life" title="Vidas">♥ <b>5</b></span>
+            </div>
+
+            <div class="mascot-frame">
+                <div class="mascot-wrap">
+                    <canvas class="avatar-canvas" id="avatar-canvas" aria-label="Seu personagem Minecraft"></canvas>
+                </div>
+            </div>
+
+            <div class="moves-number" id="moves-value">32</div>
+            <span class="moves-label">MOVIMENTOS</span>
+
+            <div class="mission-label">
+                <span id="mission-label">MISSÃO 1</span>
+            </div>
+
+            <div class="objective-tray" id="objective-list" aria-label="Objetivos da missão"></div>
+
+            <div class="star-track" aria-label="Progresso da missão">
+                <div class="star-line"></div>
+                <span class="mission-star" data-star="0">★</span>
+                <span class="mission-star" data-star="1">★</span>
+                <span class="mission-star" data-star="2">★</span>
+            </div>
+
+            <div class="booster-grid" aria-label="Poderes do Craft Blast">
+                <button class="booster-button" type="button" data-booster="shuffle" title="Embaralhar a grade">
+                    <img src="/assets/item/ender_pearl.png" alt="Embaralhar">
+                    <span data-booster-count="shuffle">3</span>
+                </button>
+                <button class="booster-button" type="button" data-booster="row" title="Usar Tridente horizontal/vertical">
+                    <img src="/assets/item/trident.png" alt="Tridente">
+                    <span data-booster-count="row">0</span>
+                </button>
+                <button class="booster-button" type="button" data-booster="bomb" title="Usar TNT 3x3">
+                    <img src="/textures/block/tnt_side.png" alt="TNT">
+                    <span data-booster-count="bomb">0</span>
+                </button>
+                <button class="booster-button" type="button" data-booster="cross" title="Usar Estrela do Nether em cruz">
+                    <img src="/assets/item/nether_star.png" alt="Estrela do Nether">
+                    <span data-booster-count="cross">0</span>
+                </button>
+                <button class="booster-button" type="button" data-booster="color" title="Usar Foguete para limpar um tipo">
+                    <img src="/assets/item/firework_rocket.png" alt="Foguete">
+                    <span data-booster-count="color">0</span>
+                </button>
+            </div>
+
+            <div class="hud-footer-actions">
+                <button class="round-menu-button" id="sound-button" type="button" aria-label="Som ligado">♪</button>
+                <button class="round-menu-button" id="restart-button" type="button" title="Reiniciar">↻</button>
+                <a class="round-menu-button" href="../menu/index.html" title="Voltar ao hub">⌂</a>
+            </div>
+        </aside>
+
+        <main class="playfield" id="game-stage">
+            <div class="mission-chip" id="mission-chip">CRAFT BLAST • MISSÃO 1</div>
+
+            <section class="board-wrap" id="board-frame">
+                <div class="board-grid" id="board" aria-label="Grade do Craft Blast"></div>
+                <div class="board-message" id="board-message"></div>
+            </section>
+
+            <div class="combo-pill" id="combo-pill">COMBO <strong id="combo-value">x1</strong></div>
+            <button class="help-fab" id="help-button" type="button" title="Como jogar">?</button>
+            <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
+        </main>
+    </div>
+
+    <div class="tutorial-overlay hidden" id="tutorial-overlay">
+        <section class="tutorial-card">
+            <button class="tutorial-close" id="tutorial-close-button" type="button" aria-label="Fechar tutorial">×</button>
+            <span>COMO JOGAR</span>
+            <h2>Dicas do Craft Blast</h2>
+            <ul>
+                <li>Troque peças vizinhas para combinar <b>3 ou mais minérios</b>.</li>
+                <li><b>4 iguais</b> criam um <b>Tridente</b>; <b>5 iguais</b> criam <b>TNT</b>.</li>
+                <li>Combinações em <b>T/L</b> criam <b>Estrela do Nether</b> e <b>6 ou mais</b> geram <b>Foguete</b>.</li>
+                <li>Ao concluir uma missão, você ganha <b>pontos</b>, <b>movimentos restaurados</b> e um <b>especial extra</b>.</li>
+                <li>Clique em um especial do painel esquerdo e depois em uma peça para usar.</li>
+            </ul>
+        </section>
+    </div>
+
+    <div class="result-overlay hidden" id="result-overlay">
+        <section class="result-card">
+            <span>FIM DA PARTIDA</span>
+            <h2 id="result-title">Boa partida!</h2>
+            <p id="result-text">Seus movimentos acabaram.</p>
+            <div class="result-score">
+                <div><span>PONTOS</span><strong id="final-score">0</strong></div>
+                <div><span>MISSÕES</span><strong id="final-missions">0</strong></div>
+            </div>
+            <div class="title-buttons">
+                <button class="soft-button primary" id="play-again-button" type="button">JOGAR DE NOVO</button>
+                <button class="soft-button" id="back-title-button" type="button">TELA INICIAL</button>
+            </div>
+        </section>
+    </div>
+
+    <script type="module" src="./script.js"></script>
+</body>
+</html>

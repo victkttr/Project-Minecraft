@@ -1,0 +1,686 @@
+import {
+    SOUND_REGISTRY
+} from './sound_registry.js';
+
+import {
+    getBlockSoundType,
+    getBlockFallbackSoundType
+} from '../blocks/block_properties.js';
+
+const audioCache =
+    new Map();
+
+let masterVolume = 1;
+let musicVolume = 0.35;
+let soundVolume = 1;
+
+let soundEnabled = true;
+let musicEnabled = true;
+
+let currentMusic = null;
+let currentMusicPath = null;
+
+let weatherState = 'clear';
+let currentWeatherAudio = null;
+let currentWeatherPath = null;
+let weatherRetryArmed = false;
+let thunderCooldown = 0;
+
+const lastPlayed =
+    new Map();
+
+function getRandomSound(
+    sounds
+) {
+    if (
+        !Array.isArray(sounds)
+    ) {
+        return null;
+    }
+
+    if (
+        sounds.length === 0
+    ) {
+        return null;
+    }
+
+    if (
+        sounds.length === 1
+    ) {
+        return sounds[0];
+    }
+
+    const last =
+        lastPlayed.get(
+            sounds
+        );
+
+    let sound;
+
+    do {
+        sound =
+            sounds[
+                Math.floor(
+                    Math.random() *
+                    sounds.length
+                )
+            ];
+    }
+    while (
+        sound === last
+    );
+
+    lastPlayed.set(
+        sounds,
+        sound
+    );
+
+    return sound;
+}
+
+function getAudio(
+    path
+) {
+    if (
+        audioCache.has(path)
+    ) {
+        return audioCache.get(
+            path
+        );
+    }
+
+    const audio =
+        new Audio();
+
+    audio.src = path;
+    audio.preload = 'auto';
+
+    audioCache.set(
+        path,
+        audio
+    );
+
+    return audio;
+}
+
+function clamp(
+    value
+) {
+    return Math.max(
+        0,
+        Math.min(
+            1,
+            value
+        )
+    );
+}
+
+function playAudio(
+    path,
+    volume = 1,
+    pitch = 1
+) {
+    if (
+        !soundEnabled ||
+        !path
+    ) {
+        return null;
+    }
+
+    const source =
+        getAudio(path);
+
+    const audio =
+        source.cloneNode();
+
+    audio.volume =
+        clamp(
+            volume *
+            soundVolume *
+            masterVolume
+        );
+
+    audio.playbackRate =
+        pitch;
+
+    audio.currentTime = 0;
+
+    audio
+        .play()
+        .catch(
+            error => {
+                console.warn(
+                    'Não foi possível reproduzir o som:',
+                    path,
+                    error
+                );
+            }
+        );
+
+    return audio;
+}
+
+function resolvePath(
+    category,
+    name
+) {
+    const categoryData =
+        SOUND_REGISTRY[
+            category
+        ];
+
+    if (!categoryData) {
+        console.warn(
+            `Categoria de som não encontrada: ${category}`
+        );
+
+        return null;
+    }
+
+    const parts =
+        name.split('.');
+
+    let current =
+        categoryData;
+
+    for (
+        const part of
+        parts
+    ) {
+        if (
+            !current ||
+            !current[part]
+        ) {
+            console.warn(
+                `Som não encontrado: ${category}.${name}`
+            );
+
+            return null;
+        }
+
+        current =
+            current[part];
+    }
+
+    if (
+        Array.isArray(
+            current
+        )
+    ) {
+        return getRandomSound(
+            current
+        );
+    }
+
+    return null;
+}
+
+export function playSound(
+    category,
+    name,
+    options = {}
+) {
+    const path =
+        resolvePath(
+            category,
+            name
+        );
+
+    if (!path) {
+        return null;
+    }
+
+    return playAudio(
+        path,
+        options.volume ?? 1,
+        options.pitch ?? 1
+    );
+}
+
+export function playBlockSound(
+    blockType,
+    action,
+    options = {}
+) {
+    const soundType =
+        getBlockSoundType(
+            blockType
+        );
+
+    if (!soundType) {
+        return null;
+    }
+
+    const block =
+        SOUND_REGISTRY.blocks[
+            soundType
+        ];
+
+    if (!block) {
+        console.warn(
+            `Material de bloco sem som: ${blockType} -> ${soundType}`
+        );
+
+        return null;
+    }
+
+    let sounds = block[action];
+
+    if ((!Array.isArray(sounds) || sounds.length === 0) && action === 'place') {
+        sounds = block.break;
+    }
+
+    if (!Array.isArray(sounds) || sounds.length === 0) {
+        const fallbackType = getBlockFallbackSoundType(blockType);
+        const fallback = fallbackType ? SOUND_REGISTRY.blocks[fallbackType] : null;
+        sounds = fallback?.[action] || (action === 'place' ? fallback?.break : null);
+    }
+
+    if (!Array.isArray(sounds) || sounds.length === 0) return null;
+
+    const path = getRandomSound(sounds);
+
+    return playAudio(
+        path,
+        options.volume ?? 1,
+        options.pitch ?? 1
+    );
+}
+
+function updateWeatherVolume() {
+    if (!currentWeatherAudio) return;
+    currentWeatherAudio.volume = clamp(0.52 * soundVolume * masterVolume);
+}
+
+function stopWeatherAudio() {
+    if (currentWeatherAudio) {
+        currentWeatherAudio.pause();
+        currentWeatherAudio.currentTime = 0;
+    }
+    currentWeatherAudio = null;
+    currentWeatherPath = null;
+}
+
+function armWeatherRetry() {
+    if (weatherRetryArmed) return;
+    weatherRetryArmed = true;
+
+    const retry = () => {
+        weatherRetryArmed = false;
+        if (weatherState === 'rain' || weatherState === 'thunder') {
+            ensureRainAudio(true);
+        }
+    };
+
+    window.addEventListener('pointerdown', retry, { once: true, capture: true });
+    window.addEventListener('keydown', retry, { once: true, capture: true });
+}
+
+function ensureRainAudio(forceResume = false) {
+    if (!soundEnabled || (weatherState !== 'rain' && weatherState !== 'thunder')) {
+        stopWeatherAudio();
+        return;
+    }
+
+    if (currentWeatherAudio && !currentWeatherAudio.ended) {
+        updateWeatherVolume();
+        if (forceResume && currentWeatherAudio.paused) {
+            currentWeatherAudio.play().catch(() => armWeatherRetry());
+        }
+        return;
+    }
+
+    const path = getRandomSound(SOUND_REGISTRY.weather?.rain || []);
+    if (!path) return;
+
+    const audio = new Audio(path);
+    audio.preload = 'auto';
+    audio.loop = false;
+    currentWeatherAudio = audio;
+    currentWeatherPath = path;
+    updateWeatherVolume();
+
+    audio.addEventListener('ended', () => {
+        if (currentWeatherAudio !== audio) return;
+        currentWeatherAudio = null;
+        currentWeatherPath = null;
+        if (weatherState === 'rain' || weatherState === 'thunder') {
+            ensureRainAudio();
+        }
+    });
+
+    audio.play().catch(() => armWeatherRetry());
+}
+
+export function updateWeatherAudio(weather, delta = 0) {
+    const next = weather === 'thunder' ? 'thunder' : weather === 'rain' ? 'rain' : 'clear';
+    const changed = next !== weatherState;
+    weatherState = next;
+
+    if (next === 'clear') {
+        stopWeatherAudio();
+        thunderCooldown = 0;
+        return;
+    }
+
+    ensureRainAudio();
+
+    if (next === 'thunder') {
+        thunderCooldown -= Math.max(0, Number(delta) || 0);
+        if (changed || thunderCooldown <= 0) {
+            const thunder = getRandomSound(SOUND_REGISTRY.weather?.thunder || []);
+            if (thunder) playAudio(thunder, 0.9, 1);
+            thunderCooldown = 8 + Math.random() * 14;
+        }
+    }
+    else {
+        thunderCooldown = 0;
+    }
+}
+
+export function stopWeatherAudioSystem() {
+    weatherState = 'clear';
+    stopWeatherAudio();
+    thunderCooldown = 0;
+}
+
+export function playMusic(
+    name = 'game',
+    options = {}
+) {
+    if (!musicEnabled) {
+        return null;
+    }
+
+    const music =
+        SOUND_REGISTRY.music[
+            name
+        ];
+
+    if (!music) {
+        console.warn(
+            `Playlist de música não encontrada: ${name}`
+        );
+
+        return null;
+    }
+
+    const path =
+        options.path ||
+        getRandomSound(
+            music
+        );
+
+    if (!path) {
+        return null;
+    }
+
+    if (
+        currentMusic &&
+        currentMusicPath ===
+            path &&
+        !currentMusic.paused
+    ) {
+        return currentMusic;
+    }
+
+    stopMusic();
+
+    const audio =
+        new Audio(path);
+
+    audio.preload =
+        'auto';
+
+    audio.loop =
+        options.loop ??
+        false;
+
+    audio.volume =
+        clamp(
+            (
+                options.volume ??
+                1
+            ) *
+            musicVolume *
+            masterVolume
+        );
+
+    currentMusic =
+        audio;
+
+    currentMusicPath =
+        path;
+
+    audio.addEventListener(
+        'ended',
+        () => {
+            if (
+                currentMusic !==
+                audio
+            ) {
+                return;
+            }
+
+            currentMusic = null;
+            currentMusicPath = null;
+
+            if (
+                options.loop !==
+                    true &&
+                musicEnabled
+            ) {
+                playMusic(
+                    name,
+                    options
+                );
+            }
+        }
+    );
+
+    audio
+        .play()
+        .catch(
+            error => {
+                console.warn(
+                    'A música aguardará uma interação do jogador:',
+                    error
+                );
+            }
+        );
+
+    return audio;
+}
+
+export function playGameMusic(
+    options = {}
+) {
+    return playMusic(
+        'game',
+        {
+            volume:
+                options.volume ??
+                1,
+
+            loop:
+                options.loop ??
+                false,
+
+            path:
+                options.path
+        }
+    );
+}
+
+export function stopMusic() {
+    if (!currentMusic) {
+        return;
+    }
+
+    currentMusic.pause();
+
+    currentMusic.currentTime =
+        0;
+
+    currentMusic = null;
+    currentMusicPath = null;
+}
+
+export function pauseMusic() {
+    if (
+        currentMusic &&
+        !currentMusic.paused
+    ) {
+        currentMusic.pause();
+    }
+}
+
+export function resumeMusic() {
+    if (
+        currentMusic &&
+        currentMusic.paused
+    ) {
+        currentMusic
+            .play()
+            .catch(
+                () => {}
+            );
+    }
+}
+
+export function setMasterVolume(
+    volume
+) {
+    masterVolume =
+        clamp(volume);
+
+    updateMusicVolume();
+    updateWeatherVolume();
+}
+
+export function getMasterVolume() {
+    return masterVolume;
+}
+
+export function setSoundVolume(
+    volume
+) {
+    soundVolume =
+        clamp(volume);
+
+    updateWeatherVolume();
+}
+
+export function getSoundVolume() {
+    return soundVolume;
+}
+
+export function setMusicVolume(
+    volume
+) {
+    musicVolume =
+        clamp(volume);
+
+    updateMusicVolume();
+}
+
+export function getMusicVolume() {
+    return musicVolume;
+}
+
+function updateMusicVolume() {
+    if (!currentMusic) {
+        return;
+    }
+
+    currentMusic.volume =
+        clamp(
+            musicVolume *
+            masterVolume
+        );
+}
+
+export function setSoundEnabled(
+    enabled
+) {
+    soundEnabled =
+        Boolean(enabled);
+
+    if (!soundEnabled) {
+        stopWeatherAudio();
+    }
+    else if (weatherState === 'rain' || weatherState === 'thunder') {
+        ensureRainAudio(true);
+    }
+}
+
+export function isSoundEnabled() {
+    return soundEnabled;
+}
+
+export function setMusicEnabled(
+    enabled
+) {
+    musicEnabled =
+        Boolean(enabled);
+
+    if (!musicEnabled) {
+        stopMusic();
+    }
+}
+
+export function isMusicEnabled() {
+    return musicEnabled;
+}
+
+export function preloadSound(
+    path
+) {
+    if (!path) {
+        return;
+    }
+
+    const audio =
+        getAudio(path);
+
+    audio.load();
+}
+
+export function preloadSounds(
+    sounds
+) {
+    if (
+        !Array.isArray(
+            sounds
+        )
+    ) {
+        return;
+    }
+
+    for (
+        const sound of
+        sounds
+    ) {
+        preloadSound(
+            sound
+        );
+    }
+}
+
+export function stopAllSounds() {
+    for (
+        const audio of
+        audioCache.values()
+    ) {
+        audio.pause();
+
+        audio.currentTime =
+            0;
+    }
+
+    stopMusic();
+}
+
+export function getCurrentMusic() {
+    return currentMusic;
+}

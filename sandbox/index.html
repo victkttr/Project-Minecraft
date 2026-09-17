@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sandbox • Project Minecraft</title>
+    <link rel="icon" type="image/png" href="/assets/img/icon_128x128.png">
+    <link rel="stylesheet" href="/ui/theme.css">
+    <link rel="stylesheet" href="./style.css">
+    <script src="/ui/page_loader.js"></script>
+</head>
+<body>
+    <video class="background-video" autoplay muted loop playsinline>
+        <source src="../assets/video/sunset_shader.mp4" type="video/mp4">
+    </video>
+    <div class="background-overlay"></div>
+
+    <main class="sandbox-page">
+        <header class="sandbox-header">
+            <button class="back-button" id="back-button" type="button">← VOLTAR</button>
+            <div class="header-center">
+                <span class="pm-eyebrow">PROJECT MINECRAFT</span>
+                <h1 class="pm-title" id="page-title">SANDBOX</h1>
+            </div>
+            <div class="header-spacer"></div>
+        </header>
+
+        <section class="sandbox-content">
+            <div class="screen active" id="mode-screen">
+                <div class="screen-heading">
+                    <span class="pm-eyebrow">ESCOLHA COMO JOGAR</span>
+                    <h2>SANDBOX</h2>
+                    <p>Seus mundos ficam salvos neste dispositivo e podem ser abertos sozinho ou hospedados no multiplayer.</p>
+                </div>
+
+                <div class="mode-grid">
+                    <button class="mode-card" id="singleplayer-card" type="button">
+                        <span class="mode-number">01</span>
+                        <div class="mode-visual single-visual"><img src="../assets/img/sandbox/singleplayer.jpg" alt="" draggable="false"></div>
+                        <div class="mode-copy">
+                            <small>MUNDOS LOCAIS</small>
+                            <strong>SINGLEPLAYER</strong>
+                            <p>Continue seus saves ou crie um novo mundo Sandbox.</p>
+                            <span class="mode-action">ABRIR ›</span>
+                        </div>
+                    </button>
+
+                    <button class="mode-card" id="multiplayer-card" type="button">
+                        <span class="mode-number">02</span>
+                        <div class="mode-visual multi-visual"><img src="../assets/img/sandbox/multiplayer.jpg" alt="" draggable="false"></div>
+                        <div class="mode-copy">
+                            <small>JOGUE COM AMIGOS</small>
+                            <strong>MULTIPLAYER</strong>
+                            <p>Hospede um save ou entre com um código temporário de sala.</p>
+                            <span class="mode-action">ABRIR ›</span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <div class="screen" id="singleplayer-screen">
+                <div class="workspace-grid">
+                    <section class="world-panel pm-panel">
+                        <div class="panel-heading">
+                            <div><span class="pm-eyebrow">SEUS SAVES</span><h2>MUNDOS</h2></div>
+                            <button class="pm-button pm-button-primary" id="new-single-world" type="button">+ NOVO MUNDO</button>
+                        </div>
+                        <div class="world-list" id="single-world-list"></div>
+                    </section>
+                    <aside class="info-panel pm-panel">
+                        <span class="pm-eyebrow">SAVE LOCAL</span>
+                        <h3>SEU MUNDO, SEMPRE AQUI</h3>
+                        <p>Cada mundo agora possui save próprio: seed, modo, posição do jogador e alterações feitas nos blocos.</p>
+                        <div class="info-stat"><span>MUNDOS SALVOS</span><strong id="single-save-count">0</strong></div>
+                    </aside>
+                </div>
+            </div>
+
+            <div class="screen" id="multiplayer-screen">
+                <div class="multiplayer-choice" id="multiplayer-choice">
+                    <div class="screen-heading compact">
+                        <span class="pm-eyebrow">MULTIPLAYER</span>
+                        <h2>JOGUE COM AMIGOS</h2>
+                        <p>Crie uma partida usando um dos seus mundos ou entre em uma sala existente.</p>
+                    </div>
+                    <div class="multiplayer-actions">
+                        <button class="mode-card compact-card" id="host-choice" type="button">
+                            <span class="mode-number">01</span>
+                            <div class="mode-copy"><small>SEU MUNDO</small><strong>CRIAR PARTIDA</strong><p>Escolha um save ou crie um mundo novo e torne-se o host.</p><span class="mode-action">CRIAR ›</span></div>
+                        </button>
+                        <button class="mode-card compact-card" id="join-choice" type="button">
+                            <span class="mode-number">02</span>
+                            <div class="mode-copy"><small>CÓDIGO DE SALA</small><strong>ENTRAR NA PARTIDA</strong><p>Use um código como 7QF-K92 ou encontre uma sala LAN.</p><span class="mode-action">ENTRAR ›</span></div>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="multiplayer-pane" id="host-pane">
+                    <section class="world-panel pm-panel">
+                        <div class="panel-heading">
+                            <div><span class="pm-eyebrow">CRIAR PARTIDA</span><h2>ESCOLHA O MUNDO</h2></div>
+                            <button class="pm-button pm-button-primary" id="new-host-world" type="button">+ NOVO MUNDO</button>
+                        </div>
+                        <div class="world-list" id="host-world-list"></div>
+                    </section>
+                </div>
+
+                <div class="multiplayer-pane" id="join-pane">
+                    <div class="join-layout">
+                        <section class="join-card pm-panel">
+                            <span class="pm-eyebrow">CÓDIGO DE SALA</span>
+                            <h2>ENTRAR NA PARTIDA</h2>
+                            <p>O código muda sempre que uma nova sessão é criada.</p>
+                            <div class="room-code-row">
+                                <input class="pm-input room-code-input" id="room-code" maxlength="7" placeholder="7QF-K92" autocomplete="off" spellcheck="false">
+                                <button class="pm-button pm-button-primary" id="join-room-button" type="button">ENTRAR</button>
+                            </div>
+                            <span class="join-status" id="join-status">PRONTO PARA CONECTAR</span>
+                        </section>
+
+                        <section class="lan-card pm-panel">
+                            <div class="panel-heading lan-heading">
+                                <div><span class="pm-eyebrow">REDE LOCAL</span><h2>PARTIDAS LAN</h2></div>
+                                <button class="refresh-button" id="refresh-lan" type="button">↻</button>
+                            </div>
+                            <div class="lan-list" id="lan-list"></div>
+                        </section>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div class="sandbox-toast" id="sandbox-toast"><strong id="toast-title">PROJECT MINECRAFT</strong><span id="toast-message"></span></div>
+    <script type="module" src="./script.js"></script>
+</body>
+</html>

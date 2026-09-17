@@ -1,0 +1,964 @@
+import * as THREE from 'three';
+
+import {
+    moveWithCollision,
+    getGroundHeight,
+    checkCeilingCollision,
+    canStand,
+    hasGroundAt,
+    PLAYER_HEIGHT,
+    CROUCH_HEIGHT
+} from '../core/collision.js';
+
+import {
+    playBlockSound
+} from '../audio/sound.js';
+
+import {
+    isBlockSolid
+} from '../blocks/block_properties.js';
+
+
+const WALK_SPEED =
+    4;
+
+const RUN_SPEED =
+    8;
+
+const CROUCH_SPEED =
+    2;
+
+const GRAVITY =
+    20;
+
+const JUMP_FORCE =
+    8;
+
+
+const moveDirection =
+    new THREE.Vector3();
+
+const upAxis =
+    new THREE.Vector3(
+        0,
+        1,
+        0
+    );
+
+const movement = {
+
+    x:
+        0,
+
+    z:
+        0
+
+};
+
+function readControlFlag(
+    value
+) {
+
+    if (
+        typeof value ===
+        'function'
+    ) {
+
+        try {
+
+            return Boolean(
+                value()
+            );
+
+        }
+        catch {
+
+            return false;
+
+        }
+
+    }
+
+    return Boolean(
+        value
+    );
+
+}
+
+function getSprintRequested(
+    keys
+) {
+
+    return Boolean(
+
+        readControlFlag(
+            keys?.isSprinting
+        ) ||
+
+        keys?.sprint ||
+
+        keys?.['control'] ||
+
+        keys?.['ctrl']
+
+    );
+
+}
+
+function getCrouchRequested(
+    keys
+) {
+
+    return Boolean(
+
+        readControlFlag(
+            keys?.isCrouching
+        ) ||
+
+        keys?.crouch ||
+
+        keys?.['c']
+
+    );
+
+}
+
+function getLookPitch(
+    keys,
+    camera
+) {
+
+    if (
+        typeof keys
+            ?.getLookPitch ===
+        'function'
+    ) {
+
+        const value =
+            Number(
+                keys.getLookPitch()
+            );
+
+        if (
+            Number.isFinite(
+                value
+            )
+        ) {
+
+            return value;
+
+        }
+
+    }
+
+    const stored =
+        Number(
+            keys?.lookPitch
+        );
+
+    if (
+        Number.isFinite(
+            stored
+        )
+    ) {
+
+        return stored;
+
+    }
+
+    return (
+        Number(
+            camera
+                ?.rotation
+                ?.x
+        ) ||
+        0
+    );
+
+}
+
+function updateEyeHeight(
+    player,
+    crouching,
+    swimming,
+    delta
+) {
+
+    const target =
+        swimming
+            ? player.userData
+                .swimEyeHeight
+
+            : crouching
+                ? player.userData
+                    .crouchEyeHeight
+
+                : player.userData
+                    .normalEyeHeight;
+
+    const current =
+        Number(
+            player.userData
+                .eyeHeight
+        );
+
+    const safeCurrent =
+        Number.isFinite(
+            current
+        )
+            ? current
+            : target;
+
+    player.userData
+        .eyeHeight =
+        THREE.MathUtils.lerp(
+
+            safeCurrent,
+
+            target,
+
+            1 -
+            Math.exp(
+                -12 *
+                delta
+            )
+
+        );
+
+}
+
+function getGroundBlockType(
+    player,
+    blockMap
+) {
+
+    const halfWidth =
+        0.3;
+
+    const playerLeft =
+        player.position.x -
+        halfWidth;
+
+    const playerRight =
+        player.position.x +
+        halfWidth;
+
+    const playerFront =
+        player.position.z -
+        halfWidth;
+
+    const playerBack =
+        player.position.z +
+        halfWidth;
+
+    const centerX =
+        Math.floor(
+            player.position.x
+        );
+
+    const centerZ =
+        Math.floor(
+            player.position.z
+        );
+
+    const currentY =
+        Math.floor(
+            player.position.y
+        );
+
+    let highestGround =
+        -Infinity;
+
+    let groundBlock =
+        null;
+
+    for (
+        let x =
+            centerX -
+            1;
+
+        x <=
+            centerX +
+            1;
+
+        x++
+    ) {
+
+        for (
+            let z =
+                centerZ -
+                1;
+
+            z <=
+                centerZ +
+                1;
+
+            z++
+        ) {
+
+            for (
+                let y =
+                    currentY -
+                    2;
+
+                y <=
+                    currentY +
+                    1;
+
+                y++
+            ) {
+
+                const block =
+                    blockMap.get(
+                        `${x},${y},${z}`
+                    );
+
+                if (
+                    !block ||
+                    !isBlockSolid(
+                        block
+                            .userData
+                            ?.blockType
+                    )
+                ) {
+
+                    continue;
+
+                }
+
+                const blockLeft =
+                    block.position.x -
+                    0.5;
+
+                const blockRight =
+                    block.position.x +
+                    0.5;
+
+                const blockFront =
+                    block.position.z -
+                    0.5;
+
+                const blockBack =
+                    block.position.z +
+                    0.5;
+
+                const insideX =
+                    playerRight >
+                        blockLeft &&
+                    playerLeft <
+                        blockRight;
+
+                const insideZ =
+                    playerBack >
+                        blockFront &&
+                    playerFront <
+                        blockBack;
+
+                if (
+                    !insideX ||
+                    !insideZ
+                ) {
+
+                    continue;
+
+                }
+
+                const blockTop =
+                    block.position.y +
+                    0.5;
+
+                if (
+                    blockTop <=
+                        player.position.y +
+                        0.15 &&
+                    blockTop >
+                        highestGround
+                ) {
+
+                    highestGround =
+                        blockTop;
+
+                    groundBlock =
+                        block;
+
+                }
+
+            }
+
+        }
+
+    }
+
+    return (
+        groundBlock
+            ?.userData
+            ?.blockType ||
+        'grass_block'
+    );
+
+}
+
+export function createPlayer(
+    camera
+) {
+
+    const player =
+        new THREE.Object3D();
+
+    camera.position.set(
+        0,
+        1.6,
+        0
+    );
+
+    player.add(
+        camera
+    );
+
+    player.position.set(
+        0,
+        5,
+        5
+    );
+
+    player.userData
+        .velocityY =
+        0;
+
+    player.userData
+        .isGrounded =
+        true;
+
+    player.userData
+        .wasGrounded =
+        true;
+
+    player.userData
+        .isCrouching =
+        false;
+
+    player.userData
+        .isMoving =
+        false;
+
+    player.userData
+        .isSprinting =
+        false;
+
+    player.userData
+        .creativeFlying =
+        false;
+
+    player.userData
+        .isInWater =
+        false;
+
+    player.userData
+        .isUnderwater =
+        false;
+
+    player.userData
+        .isSwimming =
+        false;
+
+    player.userData
+        .waterSubmergedAmount =
+        0;
+
+    player.userData
+        .normalEyeHeight =
+        1.6;
+
+    player.userData
+        .crouchEyeHeight =
+        1.25;
+
+    player.userData
+        .swimEyeHeight =
+        0.40;
+
+    player.userData
+        .eyeHeight =
+        1.6;
+
+    player.userData
+        .stepTimer =
+        0;
+
+    player.userData
+        .waterSwimTimer =
+        0;
+
+    player.userData
+        .waterVelocity =
+        new THREE.Vector3();
+
+    return player;
+
+}
+
+export function updatePlayer(
+    player,
+    camera,
+    keys,
+    delta,
+    paused,
+    blocks,
+    blockMap
+) {
+
+    void blocks;
+
+    if (
+        paused ||
+        !blockMap
+    ) {
+
+        return;
+
+    }
+
+    const dt =
+        Math.min(
+            Math.max(
+                Number(delta) || 0,
+                0
+            ),
+            0.05
+        );
+
+    let velocityY =
+        Number(
+            player.userData.velocityY
+        ) || 0;
+
+    let grounded =
+        Boolean(
+            player.userData.isGrounded
+        );
+
+    let crouching =
+        Boolean(
+            player.userData.isCrouching
+        );
+
+    const wasGrounded =
+        Boolean(
+            player.userData.wasGrounded
+        );
+
+    const crouchRequested =
+        getCrouchRequested(keys);
+
+    const sprintRequested =
+        getSprintRequested(keys);
+
+    const jumping =
+        Boolean(keys?.[' ']);
+
+    const creative =
+        player.userData.gameMode ===
+        'creative';
+
+    if (
+        creative &&
+        keys?.toggleFlight
+    ) {
+
+        player.userData.creativeFlying =
+            !Boolean(
+                player.userData.creativeFlying
+            );
+
+        keys.toggleFlight =
+            false;
+
+        velocityY =
+            0;
+
+        grounded =
+            false;
+
+    }
+    else if (
+        keys?.toggleFlight
+    ) {
+
+        keys.toggleFlight =
+            false;
+
+    }
+
+    if (!creative) {
+        player.userData.creativeFlying = false;
+    }
+
+    let forward = 0;
+    let strafe = 0;
+
+    if (keys['w']) forward += 1;
+    if (keys['s']) forward -= 1;
+    if (keys['d']) strafe += 1;
+    if (keys['a']) strafe -= 1;
+
+    moveDirection.set(
+        strafe,
+        0,
+        -forward
+    );
+
+    const hasMoveInput =
+        moveDirection.lengthSq() >
+        0.0001;
+
+    if (
+        moveDirection.lengthSq() >
+        1
+    ) {
+
+        moveDirection.normalize();
+
+    }
+
+    moveDirection.applyAxisAngle(
+        upAxis,
+        player.rotation.y
+    );
+
+    if (
+        creative &&
+        player.userData.creativeFlying
+    ) {
+
+        const creativeSpeed =
+            sprintRequested
+                ? 12
+                : 8;
+
+        movement.x =
+            moveDirection.x *
+            creativeSpeed *
+            dt;
+
+        movement.z =
+            moveDirection.z *
+            creativeSpeed *
+            dt;
+
+        moveWithCollision(
+            player,
+            movement,
+            blockMap,
+            PLAYER_HEIGHT
+        );
+
+        let vertical = 0;
+
+        if (jumping) {
+            vertical += creativeSpeed * dt;
+        }
+
+        if (crouchRequested) {
+            vertical -= creativeSpeed * dt;
+        }
+
+        if (vertical > 0) {
+            const oldY = player.position.y;
+            const proposedY = oldY + vertical;
+            const ceiling = checkCeilingCollision(
+                player,
+                blockMap,
+                oldY,
+                proposedY,
+                PLAYER_HEIGHT
+            );
+
+            player.position.y =
+                ceiling === null
+                    ? proposedY
+                    : ceiling - PLAYER_HEIGHT - 0.001;
+        }
+        else if (vertical < 0) {
+            const proposedY =
+                player.position.y + vertical;
+            const ground =
+                getGroundHeight(
+                    player,
+                    blockMap
+                );
+
+            player.position.y =
+                ground !== -Infinity &&
+                proposedY < ground
+                    ? ground
+                    : proposedY;
+        }
+
+        player.userData.velocityY = 0;
+        player.userData.isGrounded = false;
+        player.userData.wasGrounded = false;
+        player.userData.isCrouching = false;
+        player.userData.isMoving = hasMoveInput || vertical !== 0;
+        player.userData.isSprinting = sprintRequested && forward > 0;
+        player.userData.isInWater = false;
+        player.userData.isUnderwater = false;
+        player.userData.isSwimming = false;
+        player.userData.waterSubmergedAmount = 0;
+
+        updateEyeHeight(
+            player,
+            false,
+            false,
+            dt
+        );
+
+        return;
+
+    }
+
+    let sprinting =
+        sprintRequested &&
+        forward > 0 &&
+        !crouchRequested;
+
+    if (
+        crouching &&
+        !crouchRequested
+    ) {
+
+        if (
+            canStand(
+                player,
+                blockMap,
+                PLAYER_HEIGHT
+            )
+        ) {
+
+            crouching = false;
+
+        }
+
+    }
+    else if (crouchRequested) {
+        crouching = true;
+    }
+
+    if (crouching) {
+        sprinting = false;
+    }
+
+    updateEyeHeight(
+        player,
+        crouching,
+        false,
+        dt
+    );
+
+    const collisionHeight =
+        crouching
+            ? CROUCH_HEIGHT
+            : PLAYER_HEIGHT;
+
+    let speed = WALK_SPEED;
+
+    if (crouching) {
+        speed = CROUCH_SPEED;
+    }
+    else if (sprinting) {
+        speed = RUN_SPEED;
+    }
+
+    let movementX =
+        moveDirection.x * speed * dt;
+
+    let movementZ =
+        moveDirection.z * speed * dt;
+
+    if (
+        crouching &&
+        grounded &&
+        (
+            movementX !== 0 ||
+            movementZ !== 0
+        )
+    ) {
+
+        const hasGround =
+            hasGroundAt(
+                player,
+                blockMap,
+                player.position.x + movementX,
+                player.position.z + movementZ
+            );
+
+        if (!hasGround) {
+            movementX = 0;
+            movementZ = 0;
+        }
+
+    }
+
+    movement.x = movementX;
+    movement.z = movementZ;
+
+    moveWithCollision(
+        player,
+        movement,
+        blockMap,
+        collisionHeight
+    );
+
+    if (
+        jumping &&
+        grounded &&
+        !crouching
+    ) {
+
+        velocityY = JUMP_FORCE;
+        grounded = false;
+
+        playBlockSound(
+            getGroundBlockType(
+                player,
+                blockMap
+            ),
+            'step',
+            {
+                volume: 0.45,
+                pitch: 1.08
+            }
+        );
+
+    }
+
+    const oldY =
+        player.position.y;
+
+    velocityY -=
+        GRAVITY * dt;
+
+    const proposedY =
+        oldY + velocityY * dt;
+
+    if (velocityY > 0) {
+
+        const ceiling =
+            checkCeilingCollision(
+                player,
+                blockMap,
+                oldY,
+                proposedY,
+                collisionHeight
+            );
+
+        if (ceiling !== null) {
+            player.position.y = ceiling - collisionHeight - 0.001;
+            velocityY = 0;
+        }
+        else {
+            player.position.y = proposedY;
+        }
+
+    }
+    else {
+        player.position.y = proposedY;
+    }
+
+    const groundHeight =
+        getGroundHeight(
+            player,
+            blockMap
+        );
+
+    if (
+        groundHeight !== -Infinity &&
+        player.position.y <= groundHeight
+    ) {
+
+        player.position.y = groundHeight;
+
+        if (velocityY < 0) {
+            velocityY = 0;
+        }
+
+        grounded = true;
+
+    }
+    else {
+        grounded = false;
+    }
+
+    if (
+        !wasGrounded &&
+        grounded
+    ) {
+
+        playBlockSound(
+            getGroundBlockType(
+                player,
+                blockMap
+            ),
+            'step',
+            {
+                volume: 0.85,
+                pitch: 0.9
+            }
+        );
+
+    }
+
+    if (
+        grounded &&
+        hasMoveInput
+    ) {
+
+        const stepInterval =
+            crouching
+                ? 0.55
+                : sprinting
+                    ? 0.28
+                    : 0.42;
+
+        player.userData.stepTimer -= dt;
+
+        if (
+            player.userData.stepTimer <=
+            0
+        ) {
+
+            playBlockSound(
+                getGroundBlockType(
+                    player,
+                    blockMap
+                ),
+                'step',
+                {
+                    volume:
+                        crouching
+                            ? 0.45
+                            : 0.7
+                }
+            );
+
+            player.userData.stepTimer =
+                stepInterval;
+
+        }
+
+    }
+    else {
+        player.userData.stepTimer = 0;
+    }
+
+    player.userData.velocityY = velocityY;
+    player.userData.isGrounded = grounded;
+    player.userData.wasGrounded = grounded;
+    player.userData.isCrouching = crouching;
+    player.userData.isMoving = hasMoveInput;
+    player.userData.isSprinting = sprinting;
+    player.userData.isInWater = false;
+    player.userData.isUnderwater = false;
+    player.userData.isSwimming = false;
+    player.userData.waterSubmergedAmount = 0;
+
+}

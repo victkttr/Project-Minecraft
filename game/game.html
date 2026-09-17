@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <link
+        rel="icon"
+        type="image/png"
+        href="/assets/img/icon_128x128.png"
+    >
+
+    <title>Minecraft</title>
+
+    <link
+        rel="stylesheet"
+        href="./game.css"
+    >
+
+    <script>
+        window.PROJECT_MINECRAFT_MANUAL_LOADING = true;
+    </script>
+
+    <script src="/ui/page_loader.js"></script>
+
+    <link
+        href="https://fonts.cdnfonts.com/css/minecraftia"
+        rel="stylesheet"
+    >
+</head>
+
+<body>
+
+    <div id="hud">
+
+        <div id="crosshair">
+            <img
+                src="/textures/gui/crosshair.png"
+                alt="Mira"
+            >
+        </div>
+
+        <div
+            id="hud-compass"
+            aria-label="Bússola"
+        >
+            <canvas
+                id="hud-compass-canvas"
+                width="360"
+                height="38"
+            ></canvas>
+        </div>
+
+        <div
+            id="minimap"
+            aria-label="Minimapa"
+        >
+            <canvas
+                id="minimap-canvas"
+                width="160"
+                height="160"
+            ></canvas>
+
+            <div class="minimap-corner minimap-corner-tl"></div>
+            <div class="minimap-corner minimap-corner-tr"></div>
+            <div class="minimap-corner minimap-corner-bl"></div>
+            <div class="minimap-corner minimap-corner-br"></div>
+        </div>
+
+        <div id="status">
+
+            <div id="health">
+
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+                <img src="/textures/gui/heart_full.png" alt="">
+
+            </div>
+
+            <div id="hunger">
+
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+                <img src="/textures/gui/food_full.png" alt="">
+
+            </div>
+
+        </div>
+
+        <div id="hotbar">
+
+            <div class="hotbar-slot selected"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+            <div class="hotbar-slot"></div>
+
+        </div>
+
+    </div>
+
+    <div id="pause-menu">
+
+        <div id="pause-content">
+
+            <h1>Game Menu</h1>
+
+            <button
+                id="resume-button"
+                class="btn-minecraft"
+            >
+                Back to Game
+            </button>
+
+            <button
+                id="advancements-button"
+                class="btn-minecraft"
+            >
+                Advancements
+            </button>
+
+            <button
+                id="statistics-button"
+                class="btn-minecraft"
+            >
+                Statistics
+            </button>
+
+            <button
+                id="feedback-button"
+                class="btn-minecraft"
+            >
+                Give Feedback
+            </button>
+
+            <button
+                id="bugs-button"
+                class="btn-minecraft"
+            >
+                Report Bugs
+            </button>
+
+            <button
+                id="options-button"
+                class="btn-minecraft"
+            >
+                Options...
+            </button>
+
+            <button
+                id="lan-button"
+                class="btn-minecraft"
+            >
+                Open to LAN
+            </button>
+
+            <button
+                id="menu-button"
+                class="btn-minecraft"
+            >
+                Save and Quit to Title
+            </button>
+
+        </div>
+
+    </div>
+
+    <div
+        id="options-screen"
+        class="settings-screen"
+    >
+
+        <div class="settings-content">
+
+            <h1>Options</h1>
+
+            <div class="slider-setting">
+
+                <div class="setting-label">
+                    <span>FOV</span>
+                    <span id="fov-value">75</span>
+                </div>
+
+                <input
+                    id="fov-slider"
+                    type="range"
+                    min="30"
+                    max="120"
+                    value="75"
+                    step="1"
+                >
+
+            </div>
+
+            <div class="slider-setting">
+
+                <div class="setting-label">
+                    <span>Music Volume</span>
+                    <span id="music-value">35%</span>
+                </div>
+
+                <input
+                    id="music-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="35"
+                    step="1"
+                >
+
+            </div>
+
+            <div class="slider-setting">
+
+                <div class="setting-label">
+                    <span>Sound Volume</span>
+                    <span id="sound-value">100%</span>
+                </div>
+
+                <input
+                    id="sound-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="100"
+                    step="1"
+                >
+
+            </div>
+
+            <div class="slider-setting">
+
+                <div class="setting-label">
+                    <span>Sensitivity</span>
+                    <span id="sensitivity-value">50%</span>
+                </div>
+
+                <input
+                    id="sensitivity-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="50"
+                    step="1"
+                >
+
+            </div>
+
+            <button
+                id="video-settings-button"
+                class="btn-minecraft"
+            >
+                Video Settings...
+            </button>
+
+            <button
+                id="options-done-button"
+                class="btn-minecraft"
+            >
+                Done
+            </button>
+
+        </div>
+
+    </div>
+
+    <div
+        id="video-settings-screen"
+        class="settings-screen"
+    >
+
+        <div class="settings-content video-content">
+
+            <h1>Video Settings</h1>
+
+            <button
+                id="graphics-button"
+                class="btn-minecraft setting-button"
+            >
+                Fancy
+            </button>
+
+            <div class="slider-setting">
+
+                <div class="setting-label">
+                    <span>Render Distance</span>
+                    <span id="render-distance-value">12</span>
+                </div>
+
+                <input
+                    id="render-distance-slider"
+                    type="range"
+                    min="4"
+                    max="32"
+                    value="12"
+                    step="1"
+                >
+
+            </div>
+
+            <button
+                id="clouds-button"
+                class="btn-minecraft setting-button"
+            >
+                Clouds
+            </button>
+
+            <button
+                id="stars-button"
+                class="btn-minecraft setting-button"
+            >
+                Stars
+            </button>
+
+            <button
+                id="shadows-button"
+                class="btn-minecraft setting-button"
+            >
+                Shadows
+            </button>
+
+            <button
+                id="weather-button"
+                class="btn-minecraft setting-button"
+            >
+                Weather
+            </button>
+
+            <button
+                id="view-bobbing-button"
+                class="btn-minecraft setting-button"
+            >
+                View Bobbing
+            </button>
+
+            <button
+                id="smooth-lighting-button"
+                class="btn-minecraft setting-button"
+            >
+                Smooth Lighting
+            </button>
+
+            <button
+                id="particles-button"
+                class="btn-minecraft setting-button"
+            >
+                Particles
+            </button>
+
+            <button
+                id="vsync-button"
+                class="btn-minecraft setting-button"
+            >
+                VSync
+            </button>
+
+            <button
+                id="video-done-button"
+                class="btn-minecraft"
+            >
+                Done
+            </button>
+
+        </div>
+
+    </div>
+
+    <audio
+        id="button-hover"
+        src=""
+        preload="auto"
+    ></audio>
+
+    <audio
+        id="button-click"
+        src="/sounds/random/click.ogg"
+        preload="auto"
+    ></audio>
+
+    <audio
+        id="button-select"
+        src=""
+        preload="auto"
+    ></audio>
+
+    <audio
+        id="back-sound"
+        src=""
+        preload="auto"
+    ></audio>
+
+    <script
+        type="module"
+        src="./app.js"
+    ></script>
+
+</body>
+
+</html>
