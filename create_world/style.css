@@ -1375,3 +1375,92 @@ body {
     object-position: center;
     filter: brightness(.72) saturate(.9);
 }
+
+/* Superplano: opção compacta. Desmarcado = mundo normal. */
+.superflat-option {
+    width: 100%;
+    min-height: 68px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 13px 16px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    background: rgba(6, 10, 15, .72);
+    color: #fff;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 140ms ease, background 140ms ease;
+}
+
+.superflat-option:hover {
+    border-color: rgba(255, 255, 255, .28);
+    background: rgba(255, 255, 255, .035);
+}
+
+.superflat-checkbox {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.superflat-box {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, .28);
+    background: #252b31;
+    color: transparent;
+    font-size: 13px;
+    line-height: 1;
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.superflat-checkbox:checked + .superflat-box {
+    border-color: rgba(120, 218, 129, .78);
+    background: #4db557;
+    color: #fff;
+}
+
+.superflat-checkbox:focus-visible + .superflat-box {
+    outline: 2px solid rgba(255, 255, 255, .9);
+    outline-offset: 3px;
+}
+
+.superflat-copy {
+    min-width: 0;
+    display: grid;
+    gap: 5px;
+}
+
+.superflat-copy strong {
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+.superflat-copy small {
+    color: rgba(255, 255, 255, .56);
+    font-size: 10px;
+    line-height: 1.45;
+}
+
+@media (max-width: 620px) {
+    .superflat-option {
+        align-items: flex-start;
+        gap: 12px;
+        padding: 13px 14px;
+    }
+
+    .superflat-box {
+        margin-top: 1px;
+    }
+
+    .superflat-copy small {
+        font-size: 9px;
+    }
+}

@@ -132,6 +132,18 @@ const initialGameMode =
         ? 'creative'
         : 'survival';
 
+const requestedWorldType =
+    launchParams.get('worldType') ||
+    worldConfig.worldType;
+
+const initialWorldType =
+    requestedWorldType === 'superflat'
+        ? 'superflat'
+        : 'normal';
+
+scene.userData.worldType =
+    initialWorldType;
+
 const cheatsEnabled =
     launchParams.has('cheats')
         ? launchParams.get('cheats') === '1'

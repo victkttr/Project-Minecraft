@@ -43,6 +43,7 @@ function normalizeWorld(world) {
         worldName: String(world.worldName || 'Novo Mundo').slice(0, 40),
         seed: String(world.seed || 'default'),
         gameMode: world.gameMode === 'creative' ? 'creative' : 'survival',
+        worldType: world.worldType === 'superflat' ? 'superflat' : 'normal',
         cheatsEnabled: Boolean(world.cheatsEnabled),
         createdAt: Number(world.createdAt) || now,
         updatedAt: Number(world.updatedAt) || now,
@@ -81,6 +82,7 @@ function toMetadata(world) {
         worldName: world.worldName,
         seed: world.seed,
         gameMode: world.gameMode,
+        worldType: world.worldType,
         cheatsEnabled: Boolean(world.cheatsEnabled),
         createdAt: world.createdAt,
         updatedAt: world.updatedAt,
@@ -103,6 +105,7 @@ function syncLegacyConfig(world) {
         worldName: world.worldName,
         seed: world.seed,
         gameMode: world.gameMode,
+        worldType: world.worldType,
         cheatsEnabled: Boolean(world.cheatsEnabled),
         createdAt: world.createdAt
     };
@@ -150,6 +153,7 @@ export function createWorldSave(configuration = {}) {
         worldName: configuration.worldName,
         seed: configuration.seed,
         gameMode: configuration.gameMode,
+        worldType: configuration.worldType,
         cheatsEnabled: configuration.cheatsEnabled,
         createdAt: now,
         updatedAt: now,
@@ -298,6 +302,7 @@ export function importLegacyWorldIfNeeded() {
         worldName: legacy.worldName || localStorage.getItem(WORLD_NAME_STORAGE_KEY) || 'Mundo legado',
         seed: legacy.seed,
         gameMode: legacy.gameMode || localStorage.getItem(GAME_MODE_STORAGE_KEY),
+        worldType: legacy.worldType,
         cheatsEnabled: legacy.cheatsEnabled
     });
 }

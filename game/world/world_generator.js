@@ -47,6 +47,13 @@ import {
 
 export const CHUNK_SIZE = 16;
 
+export const SUPERFLAT_SURFACE_Y = 64;
+export const SUPERFLAT_DIRT_LAYERS = 20;
+export const SUPERFLAT_BEDROCK_Y =
+    SUPERFLAT_SURFACE_Y -
+    SUPERFLAT_DIRT_LAYERS -
+    1;
+
 const SURFACE_DEPTH = 11;
 const STREAMING_FRAME_BUDGET_MOVING_MS = 5.5;
 const STREAMING_FRAME_BUDGET_IDLE_MS = 10.0;
@@ -800,6 +807,32 @@ function ensureWorldStores(scene) {
     }
 }
 
+function isSuperflatWorld(scene) {
+    return scene?.userData?.worldType === 'superflat';
+}
+
+function createSuperflatTerrainProfile() {
+    return {
+        height: SUPERFLAT_SURFACE_Y,
+        biome: BIOMES.plains,
+        climate: {
+            temperature: 0.5,
+            humidity: 0.5,
+            continentalness: 0.5,
+            erosion: 0.5,
+            weirdness: 0.5,
+            peaks: 0
+        },
+        isOcean: false,
+        isRiver: false,
+        isBeach: false,
+        isMountain: false,
+        hasSurfaceWater: false,
+        waterLevel: null,
+        isSuperflat: true
+    };
+}
+
 function getTerrainProfileCached(scene, x, z) {
     const key = `${x},${z}`;
     const cache = scene.userData.terrainProfileCache;
@@ -808,7 +841,10 @@ function getTerrainProfileCached(scene, x, z) {
         return cache.get(key);
     }
 
-    const profile = getTerrainProfile(x, z);
+    const profile =
+        isSuperflatWorld(scene)
+            ? createSuperflatTerrainProfile()
+            : getTerrainProfile(x, z);
 
     cache.set(key, profile);
 
@@ -1316,6 +1352,25 @@ function getGeneratedGroundType(
     z
 ) {
 
+    if (profile?.isSuperflat) {
+        if (y === SUPERFLAT_SURFACE_Y) {
+            return 'grass_block';
+        }
+
+        if (
+            y < SUPERFLAT_SURFACE_Y &&
+            y > SUPERFLAT_BEDROCK_Y
+        ) {
+            return 'dirt';
+        }
+
+        if (y === SUPERFLAT_BEDROCK_Y) {
+            return 'bedrock';
+        }
+
+        return null;
+    }
+
     const top =
         profile.height;
 
@@ -1430,6 +1485,10 @@ function getColumnStartY(
     z,
     profile
 ) {
+    if (profile?.isSuperflat) {
+        return SUPERFLAT_BEDROCK_Y;
+    }
+
     let lowestNeighbor =
         profile.height;
 
@@ -4540,6 +4599,10 @@ function generateChunkSurfaceColumns(
             );
         }
 
+        if (profile.isSuperflat) {
+            continue;
+        }
+
         const safeTreeBorder =
             localX >= 4 &&
             localX <=
@@ -4831,7 +4894,9 @@ function processChunkGenerationJob(
                 CHUNK_SIZE
         ) {
             job.phase =
-                'cave-details';
+                isSuperflatWorld(scene)
+                    ? 'edits'
+                    : 'cave-details';
         }
 
         return false;
@@ -6460,7 +6525,7 @@ export function generateTerrain(
     );
 
     console.info(
-        `[World] seed=${scene.userData.worldSeed} spawn=${scene.userData.spawnPoint.x},${scene.userData.spawnPoint.y.toFixed(1)},${scene.userData.spawnPoint.z}`
+        `[World] type=${scene.userData.worldType || 'normal'} seed=${scene.userData.worldSeed} spawn=${scene.userData.spawnPoint.x},${scene.userData.spawnPoint.y.toFixed(1)},${scene.userData.spawnPoint.z}`
     );
 
     return blocks;

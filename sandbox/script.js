@@ -7,7 +7,7 @@ import {
 
 const MULTIPLAYER_SESSION_KEY = 'projectMinecraft.multiplayerSession';
 const MULTIPLAYER_SERVER_KEY = 'projectMinecraft.multiplayerServerUrl';
-const PROTOCOL_VERSION = 'pm-mp-2';
+const PROTOCOL_VERSION = 'pm-mp-3';
 
 const screens = {
     mode: document.getElementById('mode-screen'),
@@ -114,6 +114,7 @@ function worldRow(world, actionLabel, onAction, allowDelete = false) {
     meta.className = 'world-meta';
     const values = [
         String(world.gameMode || 'survival').toUpperCase(),
+        world.worldType === 'superflat' ? 'SUPERPLANO' : 'NORMAL',
         `SEED ${String(world.seed || '').slice(0, 14)}`,
         formatDate(world.lastPlayedAt || world.updatedAt)
     ];
@@ -322,7 +323,8 @@ async function joinRoom(codeValue) {
             room: code,
             seed: String(room.world?.seed || room.seed || 'default'),
             mode: room.world?.gameMode === 'creative' ? 'creative' : 'survival',
-            cheats: room.world?.cheatsEnabled ? '1' : '0'
+            cheats: room.world?.cheatsEnabled ? '1' : '0',
+            worldType: room.world?.worldType === 'superflat' ? 'superflat' : 'normal'
         });
 
         navigateWithLoader(`../game/game.html?${params.toString()}`, 'ENTRANDO NA PARTIDA');

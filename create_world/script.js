@@ -42,6 +42,11 @@ const gamemodeButtons =
         '.gamemode-card'
     );
 
+const superflatToggle =
+    document.getElementById(
+        'superflat-toggle'
+    );
+
 const randomSeedButton =
     document.getElementById(
         'random-seed-button'
@@ -67,9 +72,24 @@ const summaryMode =
         'summary-mode'
     );
 
+const summaryWorldType =
+    document.getElementById(
+        'summary-world-type'
+    );
+
+const summaryWorldImage =
+    document.getElementById(
+        'summary-world-image'
+    );
+
 const summarySeed =
     document.getElementById(
         'summary-seed'
+    );
+
+const summaryGenerationText =
+    document.getElementById(
+        'summary-generation-text'
     );
 
 const cheatsToggle =
@@ -104,6 +124,9 @@ const toastMessage =
 
 let selectedGameMode =
     'survival';
+
+let selectedWorldType =
+    'normal';
 
 let cheatsEnabled =
     false;
@@ -310,6 +333,33 @@ function updateSummary() {
 
     }
 
+    if (summaryWorldType) {
+
+        summaryWorldType.textContent =
+            selectedWorldType === 'superflat'
+                ? 'SUPERPLANO'
+                : 'NORMAL';
+
+    }
+
+    if (summaryWorldImage) {
+
+        summaryWorldImage.src =
+            selectedWorldType === 'superflat'
+                ? '../assets/img/sandbox/superflat.jpg'
+                : '../assets/img/sandbox/world-preview.jpg';
+
+    }
+
+    if (summaryGenerationText) {
+
+        summaryGenerationText.textContent =
+            selectedWorldType === 'superflat'
+                ? 'O mundo será gerado em formato superplano com grama, 20 camadas de terra e bedrock.'
+                : 'O mundo será gerado proceduralmente usando essas configurações.';
+
+    }
+
     if (summarySeed) {
 
         summarySeed.textContent =
@@ -351,6 +401,27 @@ function selectGameMode(
 
 }
 
+
+function setSuperflatEnabled(
+    enabled
+) {
+
+    selectedWorldType =
+        enabled
+            ? 'superflat'
+            : 'normal';
+
+    if (
+        superflatToggle &&
+        superflatToggle.checked !== enabled
+    ) {
+        superflatToggle.checked = enabled;
+    }
+
+    updateSummary();
+
+}
+
 function saveWorldConfiguration() {
 
     const worldName =
@@ -369,6 +440,9 @@ function saveWorldConfiguration() {
         seed,
 
         gameMode,
+
+        worldType:
+            selectedWorldType,
 
         cheatsEnabled,
 
@@ -461,6 +535,11 @@ function createWorld() {
     );
 
     params.set(
+        'worldType',
+        configuration.worldType
+    );
+
+    params.set(
         'world',
         configuration.worldId
     );
@@ -480,7 +559,7 @@ function createWorld() {
                 createdAt:
                     Date.now(),
                 protocol:
-                    'pm-mp-2'
+                    'pm-mp-3'
             })
         );
 
@@ -538,6 +617,18 @@ gamemodeButtons.forEach(
 
     }
 );
+
+superflatToggle
+    ?.addEventListener(
+        'change',
+        () => {
+
+            setSuperflatEnabled(
+                superflatToggle.checked
+            );
+
+        }
+    );
 
 cheatsToggle
     ?.addEventListener(
@@ -634,7 +725,11 @@ document.addEventListener(
             document.activeElement !==
                 seedInput &&
             document.activeElement !==
-                worldNameInput
+                worldNameInput &&
+            document.activeElement !==
+                superflatToggle &&
+            document.activeElement !==
+                cheatsToggle
         ) {
 
             createWorld();
@@ -646,6 +741,10 @@ document.addEventListener(
 
 selectGameMode(
     'survival'
+);
+
+setSuperflatEnabled(
+    false
 );
 
 updateSummary();

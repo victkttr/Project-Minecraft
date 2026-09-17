@@ -3,7 +3,7 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.MINECRAFT_MULTIPLAYER_PORT || 8787);
 const HOST = process.env.MINECRAFT_MULTIPLAYER_HOST || '0.0.0.0';
-const PROTOCOL_VERSION = 'pm-mp-2';
+const PROTOCOL_VERSION = 'pm-mp-3';
 
 const rooms = new Map();
 const clients = new Set();
@@ -262,6 +262,7 @@ function handleMessage(client, message) {
                 worldName: sanitizeText(data.world?.worldName, 40) || 'Mundo Multiplayer',
                 seed: sanitizeText(data.world?.seed, 180) || 'default',
                 gameMode: data.world?.gameMode === 'creative' ? 'creative' : 'survival',
+                worldType: data.world?.worldType === 'superflat' ? 'superflat' : 'normal',
                 cheatsEnabled: Boolean(data.world?.cheatsEnabled)
             },
             members: new Map(),

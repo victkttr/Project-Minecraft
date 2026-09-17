@@ -32,7 +32,7 @@ import {
 const MULTIPLAYER_SESSION_KEY = 'projectMinecraft.multiplayerSession';
 const MULTIPLAYER_SERVER_KEY = 'projectMinecraft.multiplayerServerUrl';
 const CLIENT_ID_KEY = 'projectMinecraft.multiplayerClientId';
-const PROTOCOL_VERSION = 'pm-mp-2';
+const PROTOCOL_VERSION = 'pm-mp-3';
 const PLAYER_STATE_INTERVAL = 0.1;
 const ENVIRONMENT_SYNC_INTERVAL = 4;
 const LATENCY_INTERVAL = 3;
@@ -222,6 +222,7 @@ export function getJoinWorldConfiguration() {
         worldName: world.worldName || 'Mundo Multiplayer',
         seed: String(world.seed),
         gameMode: world.gameMode === 'creative' ? 'creative' : 'survival',
+        worldType: world.worldType === 'superflat' ? 'superflat' : 'normal',
         cheatsEnabled: Boolean(world.cheatsEnabled)
     };
 }
@@ -851,6 +852,7 @@ export function setupMultiplayer({
                         worldName: world?.worldName || 'Mundo Multiplayer',
                         seed: world?.seed || scene.userData.worldSeed || 'default',
                         gameMode: world?.gameMode || player.userData.gameMode || 'survival',
+                        worldType: world?.worldType === 'superflat' ? 'superflat' : 'normal',
                         cheatsEnabled: Boolean(world?.cheatsEnabled)
                     }
                 });
