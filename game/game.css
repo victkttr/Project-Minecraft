@@ -2407,3 +2407,62 @@ body.multiplayer-chat-open #hud {
     .pm-chat { left: 14px; bottom: 92px; width: calc(100vw - 28px); }
     .pm-player-list { top: 18px; width: calc(100vw - 28px); }
 }
+
+/* Ajustes para HUD jogável em telas estreitas sem alterar o layout desktop. */
+@media (max-width: 420px) {
+    #status {
+        top: 8px;
+        left: 8px;
+        max-width: 48vw;
+    }
+
+    #health img {
+        width: 14px;
+        height: 14px;
+    }
+
+    #hunger img {
+        width: 11px;
+        height: 11px;
+    }
+
+    #hud-compass,
+    #hud-compass-canvas {
+        width: min(220px, 58vw);
+    }
+
+    #minimap,
+    #minimap-canvas {
+        width: 92px;
+        height: 92px;
+    }
+
+    #minimap {
+        top: 8px;
+        right: 8px;
+    }
+
+    #hotbar {
+        width: 315px;
+        height: 35px;
+        bottom: max(7px, env(safe-area-inset-bottom));
+        grid-template-columns: repeat(9, 35px);
+    }
+
+    .hotbar-slot {
+        width: 35px;
+        height: 35px;
+    }
+
+    #hotbar .mc-item-icon {
+        left: 5px;
+        top: 5px;
+        width: 25px;
+        height: 25px;
+    }
+
+    .pm-chat {
+        left: 8px;
+        width: calc(100vw - 16px);
+    }
+}

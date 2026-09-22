@@ -284,6 +284,11 @@ if (
 
 }
 
+if (scene.userData.spawnPoint?.isVector3) {
+    player.userData.spawnPoint =
+        scene.userData.spawnPoint.clone();
+}
+
 if (activeWorld?.id) {
     touchWorld(activeWorld.id);
 }
@@ -615,6 +620,16 @@ function applyPerformanceSettings() {
             fast
                 ? 512
                 : 1024
+        );
+
+        // Point lights são um dos custos mais altos à noite em GPUs fracas.
+        // No modo Fast mantemos as três fontes locais mais próximas; no Fancy
+        // o limite original continua disponível.
+        lighting.localLights?.forEach(
+            (light, index) => {
+                light.visible =
+                    !fast || index < 3;
+            }
         );
 
         renderer

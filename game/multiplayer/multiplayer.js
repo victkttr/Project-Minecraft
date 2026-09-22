@@ -80,9 +80,9 @@ function getServerWebSocketUrl() {
             .replace(/^http:/i, 'ws:')
             .replace(/\/$/, '');
     }
+
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = location.hostname || 'localhost';
-    return `${protocol}//${host}:8787`;
+    return `${protocol}//${location.host}/multiplayer-ws`;
 }
 
 function createNameSprite(name) {
@@ -883,12 +883,21 @@ export function setupMultiplayer({
 
     function submitChat(text) {
         const value = String(text || '').trim();
-        if (!value) return;
+        if (!value) return true;
         if (value.startsWith('/')) {
             handleCommand(value);
-            return;
+            return true;
         }
-        send({ type: 'chat', text: value });
+
+        if (!connected || !send({ type: 'chat', text: value })) {
+            addChatLine(
+                'Mensagem não enviada: conexão multiplayer indisponível.',
+                'error'
+            );
+            return false;
+        }
+
+        return true;
     }
 
     function sendMiningIntent(intent) {
@@ -1046,7 +1055,17 @@ export function setupMultiplayer({
 
     ui.chatForm.addEventListener('submit', event => {
         event.preventDefault();
-        submitChat(ui.chatInput.value);
+
+        const sent =
+            submitChat(
+                ui.chatInput.value
+            );
+
+        if (!sent) {
+            ui.chatInput.focus();
+            return;
+        }
+
         ui.chatInput.value = '';
         closeChat({ restorePointer: true });
     });

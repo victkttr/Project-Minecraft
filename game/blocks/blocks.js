@@ -106,8 +106,105 @@ export function setupBlockSystem(
             origin: aimOrigin,
             direction: aimDirection,
             rayDistance: MAX_REACH,
-            validatePlayerReach: false
+            validatePlayerReach: true
         };
+    }
+
+    function getVoxelTargetFallback(
+        origin,
+        direction
+    ) {
+        const blockMap =
+            scene.userData.blockMap;
+
+        if (!blockMap) return null;
+
+        // O mundo usa blocos centrados em coordenadas inteiras. O deslocamento
+        // de 0.5 converte essas células para a grade clássica de voxel e evita
+        // que o alcance dependa de quais chunks já possuem mesh renderizada.
+        const ox = origin.x + 0.5;
+        const oy = origin.y + 0.5;
+        const oz = origin.z + 0.5;
+
+        let x = Math.floor(ox);
+        let y = Math.floor(oy);
+        let z = Math.floor(oz);
+
+        const stepX = Math.sign(direction.x);
+        const stepY = Math.sign(direction.y);
+        const stepZ = Math.sign(direction.z);
+
+        const deltaX = stepX ? Math.abs(1 / direction.x) : Infinity;
+        const deltaY = stepY ? Math.abs(1 / direction.y) : Infinity;
+        const deltaZ = stepZ ? Math.abs(1 / direction.z) : Infinity;
+
+        let maxX = stepX > 0
+            ? ((x + 1) - ox) / direction.x
+            : stepX < 0
+                ? (ox - x) / -direction.x
+                : Infinity;
+
+        let maxY = stepY > 0
+            ? ((y + 1) - oy) / direction.y
+            : stepY < 0
+                ? (oy - y) / -direction.y
+                : Infinity;
+
+        let maxZ = stepZ > 0
+            ? ((z + 1) - oz) / direction.z
+            : stepZ < 0
+                ? (oz - z) / -direction.z
+                : Infinity;
+
+        let distance = 0;
+        const worldNormal = new THREE.Vector3();
+
+        while (distance <= MAX_REACH + 0.001) {
+            const blockKey =
+                getBlockKey(x, y, z);
+
+            const block =
+                blockMap.get(blockKey);
+
+            if (
+                block &&
+                !isBlockLiquid(
+                    block.userData?.blockType
+                )
+            ) {
+                return {
+                    block,
+                    blockKey,
+                    distance,
+                    point: origin.clone().addScaledVector(
+                        direction,
+                        distance
+                    ),
+                    worldNormal: worldNormal.clone()
+                };
+            }
+
+            if (maxX <= maxY && maxX <= maxZ) {
+                x += stepX;
+                distance = maxX;
+                maxX += deltaX;
+                worldNormal.set(-stepX, 0, 0);
+            }
+            else if (maxY <= maxZ) {
+                y += stepY;
+                distance = maxY;
+                maxY += deltaY;
+                worldNormal.set(0, -stepY, 0);
+            }
+            else {
+                z += stepZ;
+                distance = maxZ;
+                maxZ += deltaZ;
+                worldNormal.set(0, 0, -stepZ);
+            }
+        }
+
+        return null;
     }
 
     function getTargetBlock() {
@@ -123,7 +220,6 @@ export function setupBlockSystem(
 
         const renderMeshes = getVisibleBlockRenderMeshes(scene);
         const intersections = raycaster.intersectObjects(renderMeshes, false);
-        if (!intersections.length) return null;
 
         const blockMap = scene.userData.blockMap;
         for (const hit of intersections) {
@@ -148,6 +244,24 @@ export function setupBlockSystem(
             if (!block || isBlockLiquid(block.userData?.blockType)) continue;
             return { ...hit, block, blockKey, renderObject: hit.object };
         }
+
+        getPlayerEyePosition(playerEyePosition);
+
+        const fallback =
+            getVoxelTargetFallback(
+                origin,
+                direction
+            );
+
+        if (
+            fallback &&
+            playerEyePosition.distanceTo(
+                fallback.point
+            ) <= MAX_REACH + 0.001
+        ) {
+            return fallback;
+        }
+
         return null;
     }
 
@@ -245,7 +359,7 @@ export function setupBlockSystem(
     function placeBlock() {
         if (interactionBlocked()) return;
         const hit = getTargetBlock();
-        if (!hit || !hit.face) return;
+        if (!hit || (!hit.face && !hit.worldNormal)) return;
 
         if (inventory?.openBlock?.(hit.block, hit.blockKey)) return;
 
@@ -253,8 +367,16 @@ export function setupBlockSystem(
         const blockType = selected?.type;
         if (!blockType || !isPlaceableBlock(blockType)) return;
 
-        const normal = hit.face.normal.clone();
-        normal.transformDirection(hit.renderObject.matrixWorld);
+        const normal = hit.worldNormal
+            ? hit.worldNormal.clone()
+            : hit.face.normal.clone();
+
+        if (!hit.worldNormal) {
+            normal.transformDirection(
+                hit.renderObject.matrixWorld
+            );
+        }
+
         const position = hit.block.position.clone().add(normal.multiplyScalar(BLOCK_SIZE));
         position.set(Math.round(position.x), Math.round(position.y), Math.round(position.z));
 

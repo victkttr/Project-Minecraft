@@ -8,6 +8,17 @@ import {
 
 const root = import.meta.dirname;
 
+const multiplayerPort =
+    Number(
+        process.env.MINECRAFT_MULTIPLAYER_PORT
+    ) || 8787;
+
+const multiplayerHttpTarget =
+    `http://127.0.0.1:${multiplayerPort}`;
+
+const multiplayerWsTarget =
+    `ws://127.0.0.1:${multiplayerPort}`;
+
 /*
  * O jogo usa muitos arquivos através de URLs como:
  *
@@ -58,6 +69,31 @@ function copyStaticFolders() {
 }
 
 export default defineConfig({
+    server: {
+        proxy: {
+            '/multiplayer-api': {
+                target: multiplayerHttpTarget,
+                changeOrigin: true,
+                rewrite: path =>
+                    path.replace(
+                        /^\/multiplayer-api/,
+                        ''
+                    ) || '/'
+            },
+
+            '/multiplayer-ws': {
+                target: multiplayerWsTarget,
+                changeOrigin: true,
+                ws: true,
+                rewrite: path =>
+                    path.replace(
+                        /^\/multiplayer-ws/,
+                        '/'
+                    )
+            }
+        }
+    },
+
     input: {
         main: resolve(root, 'index.html'),
 

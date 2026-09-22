@@ -58,6 +58,7 @@ const SURFACE_DEPTH = 11;
 const STREAMING_FRAME_BUDGET_MOVING_MS = 5.5;
 const STREAMING_FRAME_BUDGET_IDLE_MS = 10.0;
 const STREAMING_IDLE_AFTER_MS = 180;
+const STREAMING_LOOKAHEAD_BLOCKS = CHUNK_SIZE * 1.35;
 const MAX_STREAM_STEPS_PER_FRAME = 28;
 const SURFACE_COLUMNS_PER_STEP = 8;
 const CAVE_DETAIL_COLUMNS_PER_STEP = 4;
@@ -5664,12 +5665,29 @@ export function removeRuntimeBlock(
             z
         );
 
+    const currentBlock =
+        scene.userData
+            .blockMap
+            .get(key);
+
+    // Um hit antigo pode sobreviver alguns frames enquanto o chunk é
+    // reconstruído ou sincronizado no multiplayer. Nunca remova o bloco que
+    // passou a ocupar a mesma coordenada usando a referência antiga; isso
+    // também evita drops duplicados em ações repetidas sobre o mesmo alvo.
+    if (currentBlock !== block) {
+        return false;
+    }
+
     if (
         !scene.userData
             .blockMap
             .delete(key)
     ) {
         return false;
+    }
+
+    if (block.userData) {
+        block.userData.removed = true;
     }
 
     rememberEdit(
@@ -5957,6 +5975,50 @@ export function updateWorldStreaming(
             CHUNK_SIZE
         );
 
+    const directionX =
+        Number(
+            scene.userData
+                .streamDirectionX
+        ) ||
+        0;
+
+    const directionZ =
+        Number(
+            scene.userData
+                .streamDirectionZ
+        ) ||
+        0;
+
+    const hasStreamDirection =
+        directionX * directionX +
+            directionZ * directionZ >
+        0.04;
+
+    // Gera o mundo um pouco à frente do jogador, em vez de esperar ele
+    // atravessar a borda do chunk atual. Isso distribui o custo ao longo
+    // da caminhada e evita o vazio/engasgo no último chunk renderizado.
+    const generationCenterX =
+        Math.floor(
+            (
+                playerPosition.x +
+                (hasStreamDirection
+                    ? directionX * STREAMING_LOOKAHEAD_BLOCKS
+                    : 0)
+            ) /
+            CHUNK_SIZE
+        );
+
+    const generationCenterZ =
+        Math.floor(
+            (
+                playerPosition.z +
+                (hasStreamDirection
+                    ? directionZ * STREAMING_LOOKAHEAD_BLOCKS
+                    : 0)
+            ) /
+            CHUNK_SIZE
+        );
+
     const radius =
         THREE.MathUtils.clamp(
             Math.ceil(
@@ -5973,7 +6035,7 @@ export function updateWorldStreaming(
         );
 
     const stateKey =
-        `${centerX},${centerZ},${radius}`;
+        `${centerX},${centerZ},${generationCenterX},${generationCenterZ},${radius}`;
 
     if (
         scene.userData
@@ -5985,20 +6047,6 @@ export function updateWorldStreaming(
             stateKey;
 
         const desired = [];
-
-        const directionX =
-            Number(
-                scene.userData
-                    .streamDirectionX
-            ) ||
-            0;
-
-        const directionZ =
-            Number(
-                scene.userData
-                    .streamDirectionZ
-            ) ||
-            0;
 
         for (
             let dx = -radius;
@@ -6022,11 +6070,11 @@ export function updateWorldStreaming(
                 }
 
                 const chunkX =
-                    centerX +
+                    generationCenterX +
                     dx;
 
                 const chunkZ =
-                    centerZ +
+                    generationCenterZ +
                     dz;
 
                 const chunkKey =

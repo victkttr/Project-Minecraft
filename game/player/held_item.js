@@ -125,26 +125,32 @@ function createBlockObject(
             })
         );
 
+    const isSlab =
+        /(^|_)slab$/i.test(
+            String(type || '')
+        );
+
     const mesh =
         new THREE.Mesh(
             new THREE.BoxGeometry(
                 0.34,
-                0.34,
+                isSlab ? 0.17 : 0.34,
                 0.34
             ),
             materials
         );
 
     mesh.position.set(
-        0.01,
-        -0.78,
-        -0.02
+        firstPerson ? 0.02 : 0.01,
+        (firstPerson ? -0.82 : -0.74) -
+            (isSlab ? 0.05 : 0),
+        firstPerson ? -0.04 : -0.02
     );
 
     mesh.rotation.set(
-        0.16,
-        -0.48,
-        0.18
+        firstPerson ? 0.20 : 0.10,
+        firstPerson ? -0.52 : -0.35,
+        firstPerson ? 0.20 : 0.16
     );
 
     mesh.castShadow =
@@ -178,18 +184,29 @@ function createItemObject(
             toneMapped: false
         });
 
+    const itemType =
+        String(type || '');
+
     const isSword =
-        String(type).endsWith(
+        itemType.endsWith(
             '_sword'
         );
 
+    const isTool =
+        /_(pickaxe|axe|shovel|hoe)$/i.test(
+            itemType
+        );
+
+    const isLongItem =
+        isSword || isTool;
+
     const width =
-        isSword
+        isLongItem
             ? 0.52
             : 0.38;
 
     const height =
-        isSword
+        isLongItem
             ? 0.52
             : 0.38;
 
@@ -203,15 +220,25 @@ function createItemObject(
         );
 
     mesh.position.set(
-        isSword ? 0.03 : 0,
-        isSword ? -0.88 : -0.80,
-        -0.035
+        isLongItem
+            ? (firstPerson ? 0.04 : 0.025)
+            : 0,
+        isLongItem
+            ? (firstPerson ? -0.90 : -0.78)
+            : (firstPerson ? -0.82 : -0.74),
+        firstPerson ? -0.05 : -0.035
     );
 
     mesh.rotation.set(
-        0,
-        isSword ? -0.12 : 0,
-        isSword ? -0.62 : -0.18
+        isTool && !isSword
+            ? -0.08
+            : 0,
+        isLongItem
+            ? (firstPerson ? -0.14 : -0.10)
+            : 0,
+        isLongItem
+            ? (firstPerson ? -0.70 : -0.76)
+            : (firstPerson ? -0.20 : -0.28)
     );
 
     mesh.castShadow =

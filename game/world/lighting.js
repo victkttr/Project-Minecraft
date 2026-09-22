@@ -107,6 +107,36 @@ const COLORS = {
             0x101c2c
         ),
 
+    skyLightDay:
+        new THREE.Color(
+            0xbfdfff
+        ),
+
+    skyLightNight:
+        new THREE.Color(
+            0x526f9d
+        ),
+
+    groundLightDay:
+        new THREE.Color(
+            0x4c4734
+        ),
+
+    groundLightNight:
+        new THREE.Color(
+            0x111827
+        ),
+
+    groundSkyDay:
+        new THREE.Color(
+            0x718591
+        ),
+
+    groundSkyNight:
+        new THREE.Color(
+            0x101b27
+        ),
+
     sunDay:
         new THREE.Color(
             0xfff0d4
@@ -3497,13 +3527,16 @@ function updateSkyPalette(
     uniforms
         .uGround
         .value
-        .setHex(
-
-            daylight >
-                0.3
-                ? 0x718591
-                : 0x101b27
-
+        .copy(
+            COLORS.groundSkyNight
+        )
+        .lerp(
+            COLORS.groundSkyDay,
+            smoothstep(
+                0.02,
+                0.92,
+                daylight
+            )
         );
 
     uniforms
@@ -4750,6 +4783,20 @@ export function updateLighting(
 
         );
 
+    const skyExposureEase =
+        Math.sqrt(
+            clamp01(
+                lighting.skyExposure
+            )
+        );
+
+    const daylightEase =
+        smoothstep(
+            0.02,
+            0.98,
+            daylight
+        );
+
     lighting.sun
         .color
         .copy(
@@ -4799,66 +4846,72 @@ export function updateLighting(
         (
             0.08 +
             night *
-                0.42
+                0.54
         ) *
-        skylight;
+        THREE.MathUtils.lerp(
+            0.55,
+            1,
+            skyExposureEase
+        );
 
     lighting.hemisphere
         .color
-        .setHex(
-
-            daylight >
-                0.35
-                ? 0xbfdfff
-                : 0x31496f
-
+        .copy(
+            COLORS.skyLightNight
+        )
+        .lerp(
+            COLORS.skyLightDay,
+            daylightEase
         );
 
     lighting.hemisphere
         .groundColor
-        .setHex(
+        .copy(
+            COLORS.groundLightNight
+        )
+        .lerp(
+            COLORS.groundLightDay,
+            daylightEase
+        );
 
-            daylight >
-                0.35
-                ? 0x4c4734
-                : 0x080b10
-
+    // A luz ambiente agora separa céu aberto de cavernas. À noite o luar
+    // mantém o terreno externo legível, mas locais sem acesso ao céu
+    // continuam escuros e dependentes de tochas/lanternas.
+    const skyAmbientFactor =
+        THREE.MathUtils.lerp(
+            0.12,
+            1,
+            skyExposureEase
         );
 
     lighting.hemisphere.intensity =
-        THREE.MathUtils.lerp(
-
-            0.24,
-
-            1.38,
-
-            daylight
-
+        (
+            THREE.MathUtils.lerp(
+                0.34,
+                1.38,
+                daylightEase
+            ) +
+            night *
+                skyExposureEase *
+                0.10
         ) *
-        THREE.MathUtils.lerp(
-            0.72,
-            1,
-            lighting.skyExposure
-        );
+        skyAmbientFactor;
 
     lighting.ambient.intensity =
-        THREE.MathUtils.lerp(
-
-            0.12,
-
-            0.30,
-
-            daylight
-
+        (
+            THREE.MathUtils.lerp(
+                0.075,
+                0.30,
+                daylightEase
+            ) +
+            night *
+                skyExposureEase *
+                0.105
         ) *
         THREE.MathUtils.lerp(
-
-            0.76,
-
+            0.28,
             1,
-
-            lighting.skyExposure
-
+            skyExposureEase
         );
 
     lighting.sunDisk.visible =
@@ -5063,15 +5116,15 @@ export function updateLighting(
     ) {
 
         const targetExposure =
-            THREE.MathUtils.lerp(
-
-                0.98,
-
-                1.07,
-
-                daylight
-
-            );
+            1.0 +
+            daylightEase *
+                0.07 +
+            night *
+                THREE.MathUtils.lerp(
+                    0.01,
+                    0.15,
+                    skyExposureEase
+                );
 
         lighting.renderer
             .toneMappingExposure =

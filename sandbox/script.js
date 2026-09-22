@@ -174,7 +174,18 @@ function launchSingleplayer(world) {
     navigateWithLoader(`../game/game.html?world=${encodeURIComponent(world.id)}`, 'CARREGANDO MUNDO');
 }
 
-function launchHost(world) {
+async function launchHost(world) {
+    try {
+        await fetchRooms();
+    }
+    catch {
+        showToast(
+            'SERVIDOR MULTIPLAYER OFFLINE',
+            'Inicie o projeto pelo comando de desenvolvimento para abrir o servidor da partida.'
+        );
+        return;
+    }
+
     setActiveWorld(world.id);
     sessionStorage.setItem(MULTIPLAYER_SESSION_KEY, JSON.stringify({
         mode: 'host',
@@ -210,10 +221,11 @@ function getServerBaseUrl() {
     if (custom) {
         return custom.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/$/, '');
     }
-    const secure = location.protocol === 'https:';
-    const protocol = secure ? 'https:' : 'http:';
-    const host = location.hostname || 'localhost';
-    return `${protocol}//${host}:8787`;
+
+    // O Vite encaminha esta rota para o relay local na porta configurada
+    // pelo servidor. Assim a UI não depende de acessar :8787 diretamente,
+    // evitando mixed-content e problemas de porta no navegador.
+    return `${location.origin}/multiplayer-api`;
 }
 
 async function fetchRooms() {

@@ -13,6 +13,38 @@ const BASE_SENSITIVITY =
 const SENSITIVITY_RANGE =
     0.003;
 
+const GAMEPLAY_KEY_CODES =
+    new Set([
+        'KeyW',
+        'KeyA',
+        'KeyS',
+        'KeyD',
+        'KeyC',
+        'Space',
+        'ShiftLeft',
+        'ShiftRight',
+        'ControlLeft',
+        'ControlRight',
+        'ArrowLeft',
+        'ArrowRight'
+    ]);
+
+const GAMEPLAY_LOCK_CODES =
+    [
+        'KeyW',
+        'KeyA',
+        'KeyS',
+        'KeyD',
+        'KeyC',
+        'Space',
+        'ShiftLeft',
+        'ShiftRight',
+        'ControlLeft',
+        'ControlRight',
+        'ArrowLeft',
+        'ArrowRight'
+    ];
+
 function clamp(
     value,
     min,
@@ -130,6 +162,76 @@ export function setupControls(
 
     function hasGameFocus() {
         return document.pointerLockElement === renderer.domElement;
+    }
+
+    function isEditableTarget(target) {
+        return Boolean(
+            target &&
+            (
+                target.tagName === 'INPUT' ||
+                target.tagName === 'TEXTAREA' ||
+                target.tagName === 'SELECT' ||
+                target.isContentEditable
+            )
+        );
+    }
+
+    function preventBrowserGameplayShortcut(event) {
+        if (
+            paused() ||
+            !hasGameFocus() ||
+            isEditableTarget(event.target)
+        ) {
+            return;
+        }
+
+        const modifiedMovementKey =
+            (event.ctrlKey || event.metaKey || event.altKey) &&
+            (
+                event.code === 'KeyW' ||
+                event.code === 'KeyA' ||
+                event.code === 'KeyS' ||
+                event.code === 'KeyD'
+            );
+
+        if (
+            GAMEPLAY_KEY_CODES.has(event.code) ||
+            modifiedMovementKey
+        ) {
+            // Evita seleção da página, salvar, favoritos, rolagem e outros
+            // atalhos do navegador enquanto o mouse está capturado pelo jogo.
+            // Ctrl+W pode continuar reservado pelo navegador em alguns ambientes;
+            // Keyboard Lock abaixo cobre os navegadores que permitem capturá-lo.
+            event.preventDefault();
+        }
+    }
+
+    async function lockGameplayKeyboard() {
+        const keyboard =
+            globalThis.navigator?.keyboard;
+
+        if (!keyboard?.lock) {
+            return;
+        }
+
+        try {
+            await keyboard.lock(
+                GAMEPLAY_LOCK_CODES
+            );
+        }
+        catch {
+            // Keyboard Lock depende do navegador/contexto (ex.: fullscreen/PWA).
+            // O preventDefault em captura continua protegendo os atalhos comuns.
+        }
+    }
+
+    function unlockGameplayKeyboard() {
+        try {
+            globalThis.navigator
+                ?.keyboard
+                ?.unlock?.();
+        }
+        catch {}
     }
 
     function syncMovementStates() {
@@ -325,16 +427,6 @@ export function setupControls(
         }
 
         if (
-            event.code ===
-                'KeyW' &&
-            controlHeld
-        ) {
-
-            event.preventDefault();
-
-        }
-
-        if (
             key !== 'shift' &&
             key !== 'control'
         ) {
@@ -460,6 +552,18 @@ export function setupControls(
 
     window.addEventListener(
         'keydown',
+        preventBrowserGameplayShortcut,
+        true
+    );
+
+    window.addEventListener(
+        'keyup',
+        preventBrowserGameplayShortcut,
+        true
+    );
+
+    window.addEventListener(
+        'keydown',
         onKeyDown
     );
 
@@ -486,7 +590,13 @@ export function setupControls(
     document.addEventListener(
         'pointerlockchange',
         () => {
-            if (!hasGameFocus()) resetKeys();
+            if (hasGameFocus()) {
+                lockGameplayKeyboard();
+                return;
+            }
+
+            unlockGameplayKeyboard();
+            resetKeys();
         }
     );
 

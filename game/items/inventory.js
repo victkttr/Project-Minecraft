@@ -297,26 +297,52 @@ async function buildBlockIconData(type) {
         context.clearRect(0, 0, 32, 32);
         context.imageSmoothingEnabled = false;
 
-        const leftFace = [
-            [2, 9],
-            [16, 16],
-            [16, 30],
-            [2, 23]
-        ];
+        const isSlab =
+            /(^|_)slab$/i.test(
+                String(type || '')
+            );
 
-        const rightFace = [
-            [16, 16],
-            [30, 9],
-            [30, 23],
-            [16, 30]
-        ];
+        const leftFace = isSlab
+            ? [
+                [2, 16],
+                [16, 23],
+                [16, 30],
+                [2, 23]
+            ]
+            : [
+                [2, 9],
+                [16, 16],
+                [16, 30],
+                [2, 23]
+            ];
 
-        const topFace = [
-            [16, 2],
-            [30, 9],
-            [16, 16],
-            [2, 9]
-        ];
+        const rightFace = isSlab
+            ? [
+                [16, 23],
+                [30, 16],
+                [30, 23],
+                [16, 30]
+            ]
+            : [
+                [16, 16],
+                [30, 9],
+                [30, 23],
+                [16, 30]
+            ];
+
+        const topFace = isSlab
+            ? [
+                [16, 9],
+                [30, 16],
+                [16, 23],
+                [2, 16]
+            ]
+            : [
+                [16, 2],
+                [30, 9],
+                [16, 16],
+                [2, 9]
+            ];
 
         drawAffineFace(
             context,

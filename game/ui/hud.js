@@ -628,6 +628,98 @@ export function setupHUD({
             'hud-compass-canvas'
         );
 
+    const healthContainer =
+        document.getElementById(
+            'health'
+        );
+
+    const healthIcons =
+        healthContainer
+            ? Array.from(
+                healthContainer.querySelectorAll(
+                    'img'
+                )
+            )
+            : [];
+
+    let lastHealth = -1;
+    let lastMaxHealth = -1;
+
+    function syncHealthHud() {
+
+        if (!healthIcons.length) {
+            return;
+        }
+
+        const maxHealth =
+            Math.max(
+                1,
+                Number(
+                    player.userData.maxHealth
+                ) || 20
+            );
+
+        const health =
+            THREE.MathUtils.clamp(
+                Number(
+                    player.userData.health
+                ) || 0,
+                0,
+                maxHealth
+            );
+
+        if (
+            health === lastHealth &&
+            maxHealth === lastMaxHealth
+        ) {
+            return;
+        }
+
+        lastHealth = health;
+        lastMaxHealth = maxHealth;
+
+        const healthPerIcon =
+            maxHealth / healthIcons.length;
+
+        healthIcons.forEach(
+            (icon, index) => {
+
+                const remaining =
+                    health -
+                    index * healthPerIcon;
+
+                if (remaining <= 0) {
+                    icon.src =
+                        '/textures/gui/heart_empty.png';
+                    icon.style.opacity = '1';
+                }
+                else if (
+                    remaining <
+                    healthPerIcon
+                ) {
+                    icon.src =
+                        '/textures/gui/heart_full.png';
+                    icon.style.opacity = '0.55';
+                }
+                else {
+                    icon.src =
+                        '/textures/gui/heart_full.png';
+                    icon.style.opacity = '1';
+                }
+
+            }
+        );
+
+        healthContainer.title =
+            `${Math.ceil(health)}/${Math.ceil(maxHealth)} de vida`;
+
+        healthContainer.setAttribute(
+            'aria-label',
+            healthContainer.title
+        );
+
+    }
+
     if (
         !scene ||
         !player ||
@@ -1283,12 +1375,16 @@ export function setupHUD({
         player.position.z
     );
 
+    syncHealthHud();
+
     function update(
         delta,
         paused = false
     ) {
 
         void delta;
+
+        syncHealthHud();
 
         camera.getWorldDirection(
             tempDirection

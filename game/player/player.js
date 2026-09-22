@@ -34,6 +34,12 @@ const GRAVITY =
 const JUMP_FORCE =
     8;
 
+const MAX_HEALTH =
+    20;
+
+const SAFE_FALL_DISTANCE =
+    3;
+
 
 const moveDirection =
     new THREE.Vector3();
@@ -54,6 +60,143 @@ const movement = {
         0
 
 };
+
+function respawnPlayer(
+    player
+) {
+
+    const spawnPoint =
+        player.userData
+            .spawnPoint;
+
+    if (
+        spawnPoint?.isVector3
+    ) {
+
+        player.position.copy(
+            spawnPoint
+        );
+
+    }
+
+    player.userData.health =
+        Number(
+            player.userData.maxHealth
+        ) ||
+        MAX_HEALTH;
+
+    player.userData.velocityY =
+        0;
+
+    player.userData.isGrounded =
+        false;
+
+    player.userData.wasGrounded =
+        false;
+
+    player.userData.fallPeakY =
+        player.position.y;
+
+    window.dispatchEvent(
+        new CustomEvent(
+            'project-minecraft-player-respawn',
+            {
+                detail: {
+                    health:
+                        player.userData.health
+                }
+            }
+        )
+    );
+
+}
+
+function applyFallDamage(
+    player,
+    fallDistance
+) {
+
+    if (
+        player.userData.gameMode ===
+            'creative' ||
+        fallDistance <=
+            SAFE_FALL_DISTANCE
+    ) {
+
+        return false;
+
+    }
+
+    const damage =
+        Math.max(
+            0,
+            Math.floor(
+                fallDistance -
+                SAFE_FALL_DISTANCE
+            )
+        );
+
+    if (damage <= 0) {
+        return false;
+    }
+
+    const maxHealth =
+        Number(
+            player.userData.maxHealth
+        ) ||
+        MAX_HEALTH;
+
+    const currentHealth =
+        Number.isFinite(
+            Number(
+                player.userData.health
+            )
+        )
+            ? Number(
+                player.userData.health
+            )
+            : maxHealth;
+
+    player.userData.health =
+        Math.max(
+            0,
+            currentHealth -
+                damage
+        );
+
+    window.dispatchEvent(
+        new CustomEvent(
+            'project-minecraft-player-damage',
+            {
+                detail: {
+                    cause:
+                        'fall',
+                    damage,
+                    fallDistance,
+                    health:
+                        player.userData.health,
+                    maxHealth
+                }
+            }
+        )
+    );
+
+    if (
+        player.userData.health <=
+        0
+    ) {
+
+        respawnPlayer(
+            player
+        );
+
+        return true;
+
+    }
+
+    return false;
+
+}
 
 function readControlFlag(
     value
@@ -426,6 +569,18 @@ export function createPlayer(
         0;
 
     player.userData
+        .maxHealth =
+        MAX_HEALTH;
+
+    player.userData
+        .health =
+        MAX_HEALTH;
+
+    player.userData
+        .fallPeakY =
+        player.position.y;
+
+    player.userData
         .isGrounded =
         true;
 
@@ -704,6 +859,7 @@ export function updatePlayer(
         player.userData.isUnderwater = false;
         player.userData.isSwimming = false;
         player.userData.waterSubmergedAmount = 0;
+        player.userData.fallPeakY = player.position.y;
 
         updateEyeHeight(
             player,
@@ -888,10 +1044,60 @@ export function updatePlayer(
         grounded = false;
     }
 
+    if (!grounded) {
+
+        const previousPeak =
+            Number(
+                player.userData.fallPeakY
+            );
+
+        const startingPeak =
+            Number.isFinite(previousPeak) &&
+            !wasGrounded
+                ? previousPeak
+                : oldY;
+
+        player.userData.fallPeakY =
+            Math.max(
+                startingPeak,
+                oldY,
+                player.position.y
+            );
+
+    }
+
     if (
         !wasGrounded &&
         grounded
     ) {
+
+        const fallPeakY =
+            Number(
+                player.userData.fallPeakY
+            );
+
+        const fallDistance =
+            Number.isFinite(fallPeakY)
+                ? Math.max(
+                    0,
+                    fallPeakY -
+                        player.position.y
+                )
+                : 0;
+
+        player.userData.fallPeakY =
+            player.position.y;
+
+        if (
+            applyFallDamage(
+                player,
+                fallDistance
+            )
+        ) {
+
+            return;
+
+        }
 
         playBlockSound(
             getGroundBlockType(
@@ -905,6 +1111,11 @@ export function updatePlayer(
             }
         );
 
+    }
+
+    if (grounded) {
+        player.userData.fallPeakY =
+            player.position.y;
     }
 
     if (
