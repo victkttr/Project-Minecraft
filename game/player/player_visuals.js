@@ -346,7 +346,16 @@ if (
             0,
 
         movementDirectionZ:
-            -1
+            -1,
+
+        actionSequence:
+            0,
+
+        lastAction:
+            null,
+
+        lastActionAt:
+            -Infinity
 
     };
 
@@ -899,6 +908,38 @@ if (
 
     }
 
+    function triggerAnimationAction(
+        action
+    ) {
+
+        if (
+            action !== 'mine' &&
+            action !== 'attack' &&
+            action !== 'place'
+        ) {
+
+            return;
+
+        }
+
+        animation.trigger(
+            action
+        );
+
+        state.actionSequence =
+            (
+                state.actionSequence +
+                1
+            ) >>> 0;
+
+        state.lastAction =
+            action;
+
+        state.lastActionAt =
+            performance.now();
+
+    }
+
     function hasPointerLock() {
 
         return (
@@ -939,7 +980,7 @@ if (
                     ? 0.42
                     : 0.255;
 
-            animation.trigger(
+            triggerAnimationAction(
                 heldType.endsWith('_sword')
                     ? 'attack'
                     : 'mine'
@@ -956,7 +997,7 @@ if (
                 0
         ) {
 
-            animation.trigger(
+            triggerAnimationAction(
                 'place'
             );
 
@@ -1067,7 +1108,7 @@ if (
                     ? 0.42
                     : 0.255;
 
-            animation.trigger(
+            triggerAnimationAction(
                 heldType.endsWith('_sword')
                     ? 'attack'
                     : 'mine'
@@ -1239,7 +1280,46 @@ if (
                     state.underwater,
 
                 velocityY:
-                    state.velocityY
+                    state.velocityY,
+
+                velocityX:
+                    state.velocityX,
+
+                velocityZ:
+                    state.velocityZ,
+
+                forward:
+                    getForwardInput(),
+
+                strafe:
+                    getStrafeInput(),
+
+                bodyYaw:
+                    state.bodyWorldYaw,
+
+                headYaw:
+                    getHeadYaw(
+                        cameraSystem.getMode()
+                    ),
+
+                action:
+                    state.lastAction,
+
+                actionSequence:
+                    state.actionSequence,
+
+                actionAge:
+                    Number.isFinite(
+                        state.lastActionAt
+                    )
+                        ? Math.max(
+                            0,
+                            (
+                                performance.now() -
+                                state.lastActionAt
+                            ) / 1000
+                        )
+                        : 999
 
             };
 
@@ -1247,7 +1327,7 @@ if (
 
         triggerMine() {
 
-            animation.trigger(
+            triggerAnimationAction(
                 'mine'
             );
 
@@ -1255,7 +1335,7 @@ if (
 
         triggerPlace() {
 
-            animation.trigger(
+            triggerAnimationAction(
                 'place'
             );
 

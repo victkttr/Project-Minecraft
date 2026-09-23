@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 import {
     createPlayerModel,
-    disposePlayerModel
+    disposePlayerModel,
+    setPlayerModelSkin
 } from '../player/player_model.js';
 
 import {
@@ -144,11 +145,27 @@ function normalizePlayerState(state) {
         ? state.motion
         : {};
     if (![p.x, p.y, p.z].every(Number.isFinite)) return null;
+
+    const yaw = Number.isFinite(r.y) ? r.y : 0;
+    const bodyYawProvided = Number.isFinite(r.bodyY) || Number.isFinite(motion.bodyYaw);
+    const bodyYaw = Number.isFinite(r.bodyY)
+        ? r.bodyY
+        : (Number.isFinite(motion.bodyYaw) ? motion.bodyYaw : yaw);
+    const headYawProvided = Number.isFinite(r.headY) || Number.isFinite(motion.headYaw);
+    const headYaw = Number.isFinite(r.headY)
+        ? r.headY
+        : (Number.isFinite(motion.headYaw) ? motion.headYaw : 0);
+    const directionProvided = Number.isFinite(motion.forward) || Number.isFinite(motion.strafe);
+
     return {
         position: new THREE.Vector3(p.x, p.y, p.z),
-        yaw: Number.isFinite(r.y) ? r.y : 0,
+        yaw,
         pitch: Number.isFinite(r.x) ? r.x : 0,
-        skin: typeof state.skin === 'string' ? state.skin : null,
+        bodyYaw,
+        bodyYawProvided,
+        headYaw,
+        headYawProvided,
+        skin: typeof state.skin === 'string' && state.skin ? state.skin : null,
         motion: {
             moving: Boolean(motion.moving),
             sprinting: Boolean(motion.sprinting),
@@ -157,10 +174,20 @@ function normalizePlayerState(state) {
             swimming: Boolean(motion.swimming),
             underwater: Boolean(motion.underwater),
             velocityY: Number(motion.velocityY) || 0,
+            velocityX: Number(motion.velocityX) || 0,
+            velocityZ: Number(motion.velocityZ) || 0,
             moveSpeed: Math.max(0, Number(motion.moveSpeed) || 0),
             rawSpeed: Math.max(0, Number(motion.rawSpeed) || 0),
             forward: Number(motion.forward) || 0,
-            strafe: Number(motion.strafe) || 0
+            strafe: Number(motion.strafe) || 0,
+            directionProvided,
+            action: ['mine', 'attack', 'place'].includes(motion.action)
+                ? motion.action
+                : null,
+            actionSequence: Number.isFinite(motion.actionSequence)
+                ? Number(motion.actionSequence)
+                : null,
+            actionAge: Math.max(0, Number(motion.actionAge) || 0)
         }
     };
 }
@@ -265,6 +292,8 @@ export function setupMultiplayer({
     const playerName = getPlayerName();
     const playerSkin = getSavedPlayerSkin();
     const remotePlayers = new Map();
+    const remotePlayerPromises = new Map();
+    const cancelledRemotePlayers = new Set();
     const miningClaims = new Map();
 
     // O HUD consulta este mapa em tempo real para desenhar os outros jogadores
@@ -427,57 +456,105 @@ export function setupMultiplayer({
 
     async function ensureRemotePlayer(id, name, skin = null) {
         if (id === clientId) return null;
-        if (remotePlayers.has(id)) return remotePlayers.get(id);
 
-        const group = new THREE.Group();
-        group.name = `remote-player-${id}`;
-        group.userData.targetPosition = new THREE.Vector3();
-        group.userData.predictedPosition = new THREE.Vector3();
-        group.userData.velocity = new THREE.Vector3();
-        group.userData.targetYaw = 0;
-        group.userData.targetPitch = 0;
-        group.userData.motion = {
-            moving: false,
-            sprinting: false,
-            crouching: false,
-            grounded: true,
-            swimming: false,
-            underwater: false,
-            velocityY: 0,
-            moveSpeed: 0,
-            rawSpeed: 0,
-            forward: 0,
-            strafe: 0
-        };
-        group.userData.initialized = false;
-        group.userData.lastPacketAt = 0;
-        scene.add(group);
+        const existing = remotePlayers.get(id);
+        if (existing) return existing;
 
-        const model = await createPlayerModel({
-            name: `remote-model-${id}`,
-            skin,
-            scale: 1,
-            castShadow: true,
-            receiveShadow: true,
-            watchSkinChanges: false
-        });
-        model.rotation.y = Math.PI;
-        group.add(model);
+        const pending = remotePlayerPromises.get(id);
+        if (pending) return pending;
 
-        const animation = createPlayerAnimationController({
-            worldModel: model,
-            handModel: null
-        });
+        cancelledRemotePlayers.delete(id);
 
-        const tag = createNameSprite(name);
-        group.add(tag);
+        const promise = (async () => {
+            const group = new THREE.Group();
+            group.name = `remote-player-${id}`;
+            group.userData.targetPosition = new THREE.Vector3();
+            group.userData.predictedPosition = new THREE.Vector3();
+            group.userData.velocity = new THREE.Vector3();
+            group.userData.targetYaw = 0;
+            group.userData.targetPitch = 0;
+            group.userData.currentPitch = 0;
+            group.userData.targetHeadYaw = 0;
+            group.userData.currentHeadYaw = 0;
+            group.userData.lastActionSequence = null;
+            group.userData.motion = {
+                moving: false,
+                sprinting: false,
+                crouching: false,
+                grounded: true,
+                swimming: false,
+                underwater: false,
+                velocityY: 0,
+                velocityX: 0,
+                velocityZ: 0,
+                moveSpeed: 0,
+                rawSpeed: 0,
+                forward: 0,
+                strafe: 0,
+                directionProvided: false,
+                action: null,
+                actionSequence: null,
+                actionAge: 0
+            };
+            group.userData.initialized = false;
+            group.userData.lastPacketAt = 0;
 
-        const entry = { id, name, group, model, tag, animation };
-        remotePlayers.set(id, entry);
-        return entry;
+            // Uma skin ausente deve usar a skin padrão, nunca a skin salva
+            // deste navegador (que pertence ao jogador local).
+            const model = await createPlayerModel({
+                name: `remote-model-${id}`,
+                skin: skin || '',
+                scale: 1,
+                castShadow: true,
+                receiveShadow: true,
+                watchSkinChanges: false
+            });
+
+            if (disposed || cancelledRemotePlayers.has(id)) {
+                disposePlayerModel(model);
+                return null;
+            }
+
+            model.rotation.y = Math.PI;
+            group.add(model);
+
+            const animation = createPlayerAnimationController({
+                worldModel: model,
+                handModel: null
+            });
+
+            const tag = createNameSprite(name);
+            group.add(tag);
+
+            const entry = {
+                id,
+                name,
+                group,
+                model,
+                tag,
+                animation,
+                skin: skin || null
+            };
+
+            remotePlayers.set(id, entry);
+            scene.add(group);
+            return entry;
+        })();
+
+        remotePlayerPromises.set(id, promise);
+
+        try {
+            return await promise;
+        }
+        finally {
+            if (remotePlayerPromises.get(id) === promise) {
+                remotePlayerPromises.delete(id);
+            }
+        }
     }
 
     function removeRemotePlayer(id) {
+        cancelledRemotePlayers.add(id);
         const entry = remotePlayers.get(id);
         if (!entry) return;
         scene.remove(entry.group);
@@ -500,8 +577,15 @@ export function setupMultiplayer({
         if (id === clientId) return;
         const state = normalizePlayerState(rawState);
         if (!state) return;
+
         ensureRemotePlayer(id, name, state.skin).then(entry => {
-            if (!entry || disposed) return;
+            if (!entry || disposed || cancelledRemotePlayers.has(id)) return;
+
+            if (state.skin && state.skin !== entry.skin) {
+                entry.skin = state.skin;
+                setPlayerModelSkin(entry.model, state.skin).catch(() => {});
+            }
+
             const now = performance.now();
             const group = entry.group;
             const previousTarget = group.userData.targetPosition;
@@ -523,14 +607,57 @@ export function setupMultiplayer({
             }
 
             previousTarget.copy(state.position);
-            group.userData.targetYaw = state.yaw;
+
+            const horizontalSpeed = Math.hypot(
+                group.userData.velocity.x,
+                group.userData.velocity.z
+            );
+
+            let bodyYaw = state.bodyYaw;
+
+            // Compatibilidade com clientes antigos: se eles ainda não enviarem
+            // o yaw do corpo, usa a direção real do deslocamento enquanto andam.
+            if (!state.bodyYawProvided && horizontalSpeed > 0.12) {
+                bodyYaw = Math.atan2(
+                    -group.userData.velocity.x,
+                    -group.userData.velocity.z
+                );
+            }
+
+            const headYaw = state.headYawProvided
+                ? state.headYaw
+                : THREE.MathUtils.clamp(
+                    normalizeAngle(state.yaw - bodyYaw),
+                    -0.90,
+                    0.90
+                );
+
+            group.userData.targetYaw = bodyYaw;
             group.userData.targetPitch = state.pitch;
+            group.userData.targetHeadYaw = headYaw;
             group.userData.motion = state.motion;
             group.userData.lastPacketAt = now;
 
+            const sequence = state.motion.actionSequence;
+            if (
+                Number.isFinite(sequence) &&
+                sequence !== group.userData.lastActionSequence
+            ) {
+                group.userData.lastActionSequence = sequence;
+
+                if (
+                    state.motion.action &&
+                    state.motion.actionAge <= 0.75
+                ) {
+                    entry.animation?.trigger?.(state.motion.action);
+                }
+            }
+
             if (!group.userData.initialized) {
                 group.position.copy(state.position);
-                group.rotation.y = state.yaw;
+                group.rotation.y = bodyYaw;
+                group.userData.currentPitch = state.pitch;
+                group.userData.currentHeadYaw = headYaw;
                 group.userData.initialized = true;
             }
         });
@@ -736,7 +863,11 @@ export function setupMultiplayer({
         }
 
         if (data.type === 'system') {
-            if (data.event === 'player_joined') addChatLine(`${data.player?.name || 'Player'} entrou na partida.`, 'system');
+            if (data.event === 'player_joined') {
+                addChatLine(`${data.player?.name || 'Player'} entrou na partida.`, 'system');
+                // Reenvia a skin no próximo estado para quem acabou de entrar.
+                firstStateSent = false;
+            }
             if (data.event === 'player_left') {
                 addChatLine(`${data.player?.name || 'Player'} saiu da partida.`, 'system');
                 removeRemotePlayer(data.player?.id);
@@ -969,12 +1100,30 @@ export function setupMultiplayer({
                 rotationAlpha
             );
 
+            const lookAlpha = 1 - Math.exp(-18 * safeDelta);
+            group.userData.currentPitch = lerpAngle(
+                group.userData.currentPitch,
+                group.userData.targetPitch,
+                lookAlpha
+            );
+            group.userData.currentHeadYaw = lerpAngle(
+                group.userData.currentHeadYaw,
+                group.userData.targetHeadYaw,
+                lookAlpha
+            );
+
             const motion = group.userData.motion || {};
             const horizontalSpeed = Math.hypot(
                 group.userData.velocity.x,
                 group.userData.velocity.z
             );
             const moving = Boolean(motion.moving) || horizontalSpeed > 0.12;
+            const forward = motion.directionProvided
+                ? Number(motion.forward) || 0
+                : (moving ? 1 : 0);
+            const strafe = motion.directionProvided
+                ? Number(motion.strafe) || 0
+                : 0;
 
             entry.animation?.update?.({
                 delta: safeDelta,
@@ -988,10 +1137,10 @@ export function setupMultiplayer({
                 velocityY: Number(motion.velocityY) || group.userData.velocity.y || 0,
                 moveSpeed: Math.max(Number(motion.moveSpeed) || 0, horizontalSpeed),
                 rawMoveSpeed: Math.max(Number(motion.rawSpeed) || 0, horizontalSpeed),
-                lookPitch: group.userData.targetPitch || 0,
-                headYaw: 0,
-                forward: Number(motion.forward) || (moving ? 1 : 0),
-                strafe: Number(motion.strafe) || 0
+                lookPitch: group.userData.currentPitch || 0,
+                headYaw: group.userData.currentHeadYaw || 0,
+                forward,
+                strafe
             });
         }
 
@@ -1017,7 +1166,13 @@ export function setupMultiplayer({
                         ? Number(getLookPitch()) || 0
                         : player.rotation.x,
                     y: player.rotation.y,
-                    z: player.rotation.z
+                    z: player.rotation.z,
+                    bodyY: Number.isFinite(motion.bodyYaw)
+                        ? motion.bodyYaw
+                        : player.rotation.y,
+                    headY: Number.isFinite(motion.headYaw)
+                        ? motion.headYaw
+                        : 0
                 },
                 motion: {
                     moving: Boolean(motion.moving ?? player.userData.isMoving),
@@ -1027,8 +1182,23 @@ export function setupMultiplayer({
                     swimming: Boolean(motion.swimming ?? player.userData.isSwimming),
                     underwater: Boolean(motion.underwater ?? player.userData.isUnderwater),
                     velocityY: Number(motion.velocityY ?? player.userData.velocityY) || 0,
+                    velocityX: Number(motion.velocityX) || 0,
+                    velocityZ: Number(motion.velocityZ) || 0,
                     moveSpeed: Number(motion.speed) || 0,
-                    rawSpeed: Number(motion.rawSpeed) || 0
+                    rawSpeed: Number(motion.rawSpeed) || 0,
+                    forward: Number(motion.forward) || 0,
+                    strafe: Number(motion.strafe) || 0,
+                    bodyYaw: Number.isFinite(motion.bodyYaw)
+                        ? motion.bodyYaw
+                        : player.rotation.y,
+                    headYaw: Number.isFinite(motion.headYaw)
+                        ? motion.headYaw
+                        : 0,
+                    action: motion.action || null,
+                    actionSequence: Number.isFinite(motion.actionSequence)
+                        ? motion.actionSequence
+                        : null,
+                    actionAge: Number(motion.actionAge) || 0
                 }
             };
             if (!firstStateSent) {
