@@ -212,7 +212,7 @@ function createUi() {
             <div class="pm-chat-log" id="pm-chat-log"></div>
             <form class="pm-chat-form" id="pm-chat-form">
                 <span>&gt;</span>
-                <input id="pm-chat-input" maxlength="180" autocomplete="off" spellcheck="false" aria-label="Chat multiplayer">
+                <input id="pm-chat-input" maxlength="256" autocomplete="off" spellcheck="false" aria-label="Chat e comandos">
             </form>
         </div>
         <div class="pm-player-list" id="pm-player-list" aria-hidden="true">
@@ -280,7 +280,8 @@ export function setupMultiplayer({
     world,
     onWorldDirty = null,
     getPlayerMotion = null,
-    getLookPitch = null
+    getLookPitch = null,
+    onCommand = null
 } = {}) {
     const launch = getMultiplayerLaunchSession();
     if (!launch || (launch.mode !== 'host' && launch.mode !== 'join')) {
@@ -346,6 +347,12 @@ export function setupMultiplayer({
         ui.chat._fadeTimer = setTimeout(() => {
             if (!document.body.classList.contains('multiplayer-chat-open')) ui.chat.classList.remove('has-message');
         }, 7000);
+    }
+
+    function clearChat() {
+        ui.chatLog?.replaceChildren();
+        ui.chat?.classList.remove('has-message');
+        clearTimeout(ui.chat?._fadeTimer);
     }
 
     function showRoomToast(message = null) {
@@ -786,6 +793,17 @@ export function setupMultiplayer({
         const [commandRaw, ...args] = input.slice(1).trim().split(/\s+/);
         const command = String(commandRaw || '').toLowerCase();
 
+        if (command === 'help' || command === '?') {
+            onCommand?.(input);
+            addChatLine(
+                isHost()
+                    ? 'Multiplayer: /players, /pvp on|off, /kick <jogador>, /ban <jogador>.'
+                    : 'Multiplayer: /players. Comandos de host: /pvp, /kick e /ban.',
+                'info'
+            );
+            return true;
+        }
+
         if (command === 'players') {
             addChatLine(`Jogadores: ${roomPlayers.map(entry => entry.name).join(', ') || playerName}`, 'system');
             return true;
@@ -811,24 +829,41 @@ export function setupMultiplayer({
             return true;
         }
 
-        addChatLine('Comando desconhecido. Use /players, /kick, /ban ou /pvp.', 'error');
+        if (typeof onCommand === 'function' && onCommand(input) === true) {
+            return true;
+        }
+
+        addChatLine('Comando desconhecido. Use /help para ver os comandos disponíveis.', 'error');
         return true;
     }
 
-    function openChat() {
-        document.body.classList.add('multiplayer-chat-open');
+    function openChat(initialValue = '') {
+        document.body.classList.add('multiplayer-chat-open', 'game-chat-open');
         ui.chat.classList.add('open', 'has-message');
-        ui.chatInput.value = '';
+        ui.chatInput.value = String(initialValue || '');
+        window.dispatchEvent(new CustomEvent('project-minecraft-input-reset'));
         document.exitPointerLock?.();
-        setTimeout(() => ui.chatInput.focus(), 0);
+        requestAnimationFrame(() => {
+            ui.chatInput.focus();
+            const end = ui.chatInput.value.length;
+            ui.chatInput.setSelectionRange(end, end);
+        });
     }
 
     function closeChat({ restorePointer = true } = {}) {
-        document.body.classList.remove('multiplayer-chat-open');
+        document.body.classList.remove('multiplayer-chat-open', 'game-chat-open');
         ui.chat.classList.remove('open');
         ui.chatInput.blur();
-        if (restorePointer && !document.body.classList.contains('pause-open')) {
-            renderer?.domElement?.requestPointerLock?.();
+        window.dispatchEvent(new CustomEvent('project-minecraft-input-reset'));
+        if (
+            restorePointer &&
+            !document.body.classList.contains('pause-open') &&
+            !document.body.classList.contains('inventory-open')
+        ) {
+            try {
+                renderer?.domElement?.requestPointerLock?.();
+            }
+            catch {}
         }
     }
 
@@ -1263,19 +1298,40 @@ export function setupMultiplayer({
     });
 
     window.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !event.repeat) {
-            if (document.body.classList.contains('multiplayer-chat-open')) return;
-            if (document.body.classList.contains('pause-open') || document.body.classList.contains('inventory-open')) return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            openChat();
-            return;
-        }
+        const chatOpen = document.body.classList.contains('multiplayer-chat-open');
 
-        if (event.key === 'Escape' && document.body.classList.contains('multiplayer-chat-open')) {
+        if (event.key === 'Escape' && chatOpen) {
             event.preventDefault();
             event.stopImmediatePropagation();
             closeChat({ restorePointer: true });
+            return;
+        }
+
+        if (chatOpen) {
+            return;
+        }
+
+        if (
+            !event.repeat &&
+            !document.body.classList.contains('pause-open') &&
+            !document.body.classList.contains('inventory-open') &&
+            (event.key === 'Enter' || event.key === 't' || event.key === 'T')
+        ) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            openChat('');
+            return;
+        }
+
+        if (
+            event.key === '/' &&
+            !event.repeat &&
+            !document.body.classList.contains('pause-open') &&
+            !document.body.classList.contains('inventory-open')
+        ) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            openChat('/');
             return;
         }
 
@@ -1302,7 +1358,13 @@ export function setupMultiplayer({
         dispose,
         sendBlockAction,
         sendMiningIntent,
+        submitChat,
+        addLine: addChatLine,
+        clear: clearChat,
+        open: openChat,
+        close: closeChat,
         isChatOpen: () => document.body.classList.contains('multiplayer-chat-open'),
+        isOpen: () => document.body.classList.contains('multiplayer-chat-open'),
         isHost,
         getRoomCode: () => roomCode,
         getPvpEnabled: () => pvpEnabled,

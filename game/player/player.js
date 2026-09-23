@@ -131,6 +131,83 @@ function respawnPlayer(
 
 }
 
+export function applyPlayerDamage(
+    player,
+    amount,
+    cause = 'generic',
+    details = {}
+) {
+
+    if (
+        !player ||
+        player.userData.gameMode === 'creative'
+    ) {
+        return false;
+    }
+
+    const damage =
+        Math.max(
+            0,
+            Math.floor(
+                Number(amount) || 0
+            )
+        );
+
+    if (damage <= 0) {
+        return false;
+    }
+
+    const maxHealth =
+        Number(
+            player.userData.maxHealth
+        ) ||
+        MAX_HEALTH;
+
+    const currentHealth =
+        Number.isFinite(
+            Number(
+                player.userData.health
+            )
+        )
+            ? Number(
+                player.userData.health
+            )
+            : maxHealth;
+
+    player.userData.health =
+        Math.max(
+            0,
+            currentHealth - damage
+        );
+
+    window.dispatchEvent(
+        new CustomEvent(
+            'project-minecraft-player-damage',
+            {
+                detail: {
+                    cause,
+                    damage,
+                    health:
+                        player.userData.health,
+                    maxHealth,
+                    ...details
+                }
+            }
+        )
+    );
+
+    if (
+        player.userData.health <=
+        0
+    ) {
+        respawnPlayer(player);
+        return true;
+    }
+
+    return false;
+
+}
+
 function applyFallDamage(
     player,
     fallDistance

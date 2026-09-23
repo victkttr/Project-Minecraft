@@ -6,6 +6,8 @@ import {
 
 let cheatContext = null;
 let cheatsEnabled = true;
+let outputSink = null;
+let standaloneConsoleEnabled = true;
 
 let root = null;
 let consolePanel = null;
@@ -1066,6 +1068,15 @@ function print(
     type = 'success'
 ) {
 
+    if (typeof outputSink === 'function') {
+        outputSink(String(message), type);
+        return;
+    }
+
+    if (!standaloneConsoleEnabled) {
+        return;
+    }
+
     ensureUI();
 
     const line =
@@ -1149,6 +1160,10 @@ function showFloatingMessage(
 function openConsole(
     initialValue = ''
 ) {
+
+    if (!standaloneConsoleEnabled) {
+        return;
+    }
 
     if (!cheatsEnabled) {
         console.info('[Cheats] Desativados para este mundo.');
@@ -2339,6 +2354,10 @@ export function executeCheatCommand(
 
             }
 
+            cheatContext
+                ?.onClear
+                ?.();
+
             return true;
 
         default:
@@ -2353,7 +2372,10 @@ export function executeCheatCommand(
                 'info'
             );
 
-            return false;
+            // O comando já foi consumido e a mensagem de erro já foi
+            // enviada ao chat. Retornar true evita uma segunda mensagem de
+            // "comando desconhecido" pelo roteador do multiplayer.
+            return true;
 
     }
 
@@ -2588,10 +2610,15 @@ export function setupCheats({
     blocks,
     lighting,
     enabled = true,
-    onGameModeChange = null
+    onGameModeChange = null,
+    onOutput = null,
+    onClear = null,
+    useConsole = true
 } = {}) {
 
     cheatsEnabled = Boolean(enabled);
+    outputSink = typeof onOutput === 'function' ? onOutput : null;
+    standaloneConsoleEnabled = useConsole !== false;
 
     cheatContext = {
 
@@ -2624,11 +2651,14 @@ export function setupCheats({
         onGameModeChange:
             typeof onGameModeChange === 'function'
                 ? onGameModeChange
+                : null,
+
+        onClear:
+            typeof onClear === 'function'
+                ? onClear
                 : null
 
     };
-
-    ensureUI();
 
     if (
         keyboardHandler
@@ -2640,16 +2670,28 @@ export function setupCheats({
             true
         );
 
+        keyboardHandler = null;
+
     }
 
-    keyboardHandler =
-        handleGlobalKeyDown;
-
-    window.addEventListener(
-        'keydown',
-        keyboardHandler,
-        true
-    );
+    if (standaloneConsoleEnabled) {
+        ensureUI();
+        keyboardHandler = handleGlobalKeyDown;
+        window.addEventListener(
+            'keydown',
+            keyboardHandler,
+            true
+        );
+    }
+    else {
+        closeConsole();
+        root?.remove();
+        root = null;
+        consolePanel = null;
+        outputElement = null;
+        inputElement = null;
+        hintElement = null;
+    }
 
     window.executeCheat =
         command =>

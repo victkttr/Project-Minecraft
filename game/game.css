@@ -1832,7 +1832,8 @@ body.creative-mode #status {
 
 
 /* Multiplayer Sandbox */
-#pm-multiplayer-ui {
+#pm-multiplayer-ui,
+#pm-game-chat-ui {
     position: fixed;
     inset: 0;
     z-index: 1250;
@@ -1915,8 +1916,17 @@ body.creative-mode #status {
     text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
 }
 
-.pm-chat-line.system {
+.pm-chat-line.system,
+.pm-chat-line.success {
     color: #a8dbaa;
+}
+
+.pm-chat-line.command {
+    color: #d7d7d7;
+}
+
+.pm-chat-line.info {
+    color: #9ec7ff;
 }
 
 .pm-chat-line.error {
@@ -2219,7 +2229,8 @@ body.creative-mode #status {
     cursor: default;
 }
 
-body.multiplayer-chat-open #hud {
+body.multiplayer-chat-open #hud,
+body.game-chat-open #hud {
     opacity: .45;
 }
 

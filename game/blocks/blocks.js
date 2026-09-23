@@ -21,12 +21,36 @@ import {
     getBlockSelectionBounds
 } from './block_models.js';
 import { isPlaceableBlock } from '../items/inventory.js';
+import { getBlockMaterials } from './block_textures.js';
+import { applyPlayerDamage } from '../player/player.js';
 
 const BLOCK_SIZE = 1;
 const MAX_REACH = 5;
 const raycaster = new THREE.Raycaster();
 raycaster.near = 0;
 raycaster.far = MAX_REACH;
+
+const BREAK_REPEAT_DELAY = 0.20;
+const PLACE_REPEAT_DELAY = 0.20;
+const RETRY_INTERACTION_DELAY = 0.055;
+const TNT_FUSE_SECONDS = 4;
+const TNT_EXPLOSION_POWER = 4;
+const TNT_ENTITY_HALF_SIZE = 0.47;
+const TNT_GRAVITY = 16;
+
+const EXPLOSION_PROOF_BLOCKS = new Set([
+    'bedrock',
+    'obsidian',
+    'crying_obsidian',
+    'end_portal',
+    'end_portal_frame',
+    'end_gateway',
+    'command_block',
+    'chain_command_block',
+    'repeating_command_block',
+    'structure_block',
+    'jigsaw'
+]);
 
 const aimOrigin = new THREE.Vector3();
 const aimDirection = new THREE.Vector3();
@@ -64,7 +88,13 @@ export function setupBlockSystem(
         : null;
     let mining = null;
     let leftMouseDown = false;
+    let rightMouseDown = false;
+    let breakRepeatCooldown = 0;
+    let placeRepeatCooldown = 0;
     let currentTarget = null;
+    const primedTnts = [];
+    const explosionEffects = [];
+    const tntGeometry = new THREE.BoxGeometry(0.98, 0.98, 0.98);
 
     const selectionGeometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.012, 1.012, 1.012));
     const selectionMaterial = new THREE.LineBasicMaterial({ color: 0x050505, transparent: true, opacity: 0.95, depthTest: true });
@@ -80,7 +110,16 @@ export function setupBlockSystem(
     const miningFill = miningBar.querySelector('span');
 
     function interactionBlocked() {
-        return inventory?.isOpen?.() || document.body.classList.contains('pause-open');
+        return (
+            inventory?.isOpen?.() ||
+            document.body.classList.contains('pause-open') ||
+            document.body.classList.contains('game-chat-open') ||
+            document.body.classList.contains('multiplayer-chat-open')
+        );
+    }
+
+    function hasGameplayPointer() {
+        return document.pointerLockElement === renderer.domElement;
     }
 
     function getPlayerEyePosition(target) {
@@ -285,7 +324,7 @@ export function setupBlockSystem(
         }
     }
 
-    function removeBlock(hit, shouldDrop = true, emitAction = true) {
+    function removeBlock(hit, shouldDrop = true, emitAction = true, { sound = true } = {}) {
         if (!hit?.block) return false;
         const block = hit.block;
         const blockType = block.userData.blockType;
@@ -294,7 +333,9 @@ export function setupBlockSystem(
         const z = block.position.z;
 
         if (!removeRuntimeBlock(scene, blocks, block)) return false;
-        playBlockSound(blockType, 'break', { volume: 0.8 });
+        if (sound) {
+            playBlockSound(blockType, 'break', { volume: 0.8 });
+        }
         updateNeighbors(block);
         rebuildAffectedBlockChunks(scene, x, z);
 
@@ -305,6 +346,7 @@ export function setupBlockSystem(
             }
         }
         scene.userData.requestShadowUpdate?.();
+        scene.userData.requestLocalLightRefresh?.();
 
         if (emitAction && onBlockAction) {
             onBlockAction({
@@ -319,10 +361,427 @@ export function setupBlockSystem(
         return true;
     }
 
+    function isExplosionProof(blockType) {
+        const type = String(blockType || '').toLowerCase();
+        return (
+            EXPLOSION_PROOF_BLOCKS.has(type) ||
+            type.includes('command_block')
+        );
+    }
+
+    function coordinateHash(x, y, z) {
+        const value = Math.sin(
+            x * 12.9898 +
+            y * 78.233 +
+            z * 37.719
+        ) * 43758.5453;
+        return value - Math.floor(value);
+    }
+
+    function createPrimedTntMesh(position) {
+        const materials =
+            getBlockMaterials('tnt')
+                .map(material => material.clone());
+
+        for (const material of materials) {
+            material.transparent = false;
+            material.opacity = 1;
+            material.emissive = new THREE.Color(0x000000);
+            material.emissiveIntensity = 0;
+        }
+
+        const mesh = new THREE.Mesh(
+            tntGeometry,
+            materials
+        );
+
+        mesh.position.copy(position);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.isPrimedTnt = true;
+        scene.add(mesh);
+        return mesh;
+    }
+
+    function disposePrimedTnt(tnt) {
+        if (!tnt) return;
+        tnt.mesh?.removeFromParent();
+        const materials = Array.isArray(tnt.mesh?.material)
+            ? tnt.mesh.material
+            : [tnt.mesh?.material];
+        for (const material of materials) {
+            material?.dispose?.();
+        }
+    }
+
+    function tntCollidesAt(x, y, z) {
+        const blockMap = scene.userData.blockMap;
+        if (!blockMap) return false;
+
+        const minX = Math.floor(x - TNT_ENTITY_HALF_SIZE + 0.5);
+        const maxX = Math.floor(x + TNT_ENTITY_HALF_SIZE + 0.5);
+        const minY = Math.floor(y - TNT_ENTITY_HALF_SIZE + 0.5);
+        const maxY = Math.floor(y + TNT_ENTITY_HALF_SIZE + 0.5);
+        const minZ = Math.floor(z - TNT_ENTITY_HALF_SIZE + 0.5);
+        const maxZ = Math.floor(z + TNT_ENTITY_HALF_SIZE + 0.5);
+
+        for (let bx = minX; bx <= maxX; bx++) {
+            for (let by = minY; by <= maxY; by++) {
+                for (let bz = minZ; bz <= maxZ; bz++) {
+                    const block = blockMap.get(getBlockKey(bx, by, bz));
+                    const type = block?.userData?.blockType;
+                    if (!block || !isBlockSolid(type)) continue;
+
+                    const bounds = getBlockCollisionBounds(type);
+                    const blockMinX = bx + bounds.minX;
+                    const blockMaxX = bx + bounds.maxX;
+                    const blockMinY = by + bounds.minY;
+                    const blockMaxY = by + bounds.maxY;
+                    const blockMinZ = bz + bounds.minZ;
+                    const blockMaxZ = bz + bounds.maxZ;
+
+                    if (
+                        x + TNT_ENTITY_HALF_SIZE > blockMinX &&
+                        x - TNT_ENTITY_HALF_SIZE < blockMaxX &&
+                        y + TNT_ENTITY_HALF_SIZE > blockMinY &&
+                        y - TNT_ENTITY_HALF_SIZE < blockMaxY &&
+                        z + TNT_ENTITY_HALF_SIZE > blockMinZ &&
+                        z - TNT_ENTITY_HALF_SIZE < blockMaxZ
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    function primeTntBlock(
+        block,
+        fuse = TNT_FUSE_SECONDS,
+        emitAction = true,
+        initialVelocity = null
+    ) {
+        if (!block || block.userData?.blockType !== 'tnt') return false;
+
+        const position = block.position.clone();
+        const key = getBlockKey(position.x, position.y, position.z);
+
+        if (!removeBlock(
+            { block, blockKey: key },
+            false,
+            emitAction,
+            { sound: false }
+        )) {
+            return false;
+        }
+
+        const angle = coordinateHash(
+            position.x,
+            position.y,
+            position.z
+        ) * Math.PI * 2;
+
+        const velocity = initialVelocity?.isVector3
+            ? initialVelocity.clone()
+            : new THREE.Vector3(
+                Math.cos(angle) * 0.38,
+                3.9,
+                Math.sin(angle) * 0.38
+            );
+
+        primedTnts.push({
+            mesh: createPrimedTntMesh(position),
+            velocity,
+            fuse: Math.max(0.05, Number(fuse) || TNT_FUSE_SECONDS),
+            totalFuse: Math.max(0.05, Number(fuse) || TNT_FUSE_SECONDS)
+        });
+
+        return true;
+    }
+
+    function createExplosionFlash(position) {
+        const light = new THREE.PointLight(
+            0xffb35a,
+            18,
+            12,
+            1.08
+        );
+        light.position.copy(position);
+        scene.add(light);
+        explosionEffects.push({
+            light,
+            remaining: 0.18,
+            duration: 0.18
+        });
+    }
+
+    function applyExplosionToPlayer(position) {
+        if (!player || player.userData.gameMode === 'creative') return;
+
+        const center = position.clone();
+        center.y += 0.15;
+
+        const playerCenter = player.position.clone();
+        playerCenter.y += 0.9;
+
+        const maxDistance = TNT_EXPLOSION_POWER * 2;
+        const distance = playerCenter.distanceTo(center);
+        if (distance >= maxDistance) return;
+
+        const impact = THREE.MathUtils.clamp(
+            1 - distance / maxDistance,
+            0,
+            1
+        );
+
+        const damage = Math.floor(
+            ((impact * impact + impact) / 2) *
+            7 * maxDistance +
+            1
+        );
+
+        const killed = applyPlayerDamage(
+            player,
+            damage,
+            'explosion',
+            {
+                explosionPower: TNT_EXPLOSION_POWER,
+                distance
+            }
+        );
+
+        if (!killed) {
+            player.userData.velocityY = Math.max(
+                Number(player.userData.velocityY) || 0,
+                impact * 6.5
+            );
+        }
+    }
+
+    function explodeTnt(tnt) {
+        const center = tnt.mesh.position.clone();
+        disposePrimedTnt(tnt);
+        createExplosionFlash(center);
+        applyExplosionToPlayer(center);
+
+        const blockMap = scene.userData.blockMap;
+        if (!blockMap) return;
+
+        const radius = TNT_EXPLOSION_POWER;
+        const minX = Math.floor(center.x - radius);
+        const maxX = Math.ceil(center.x + radius);
+        const minY = Math.floor(center.y - radius);
+        const maxY = Math.ceil(center.y + radius);
+        const minZ = Math.floor(center.z - radius);
+        const maxZ = Math.ceil(center.z + radius);
+        const changed = [];
+        const rebuildChunks = new Map();
+
+        for (let x = minX; x <= maxX; x++) {
+            for (let y = minY; y <= maxY; y++) {
+                for (let z = minZ; z <= maxZ; z++) {
+                    const block = blockMap.get(getBlockKey(x, y, z));
+                    if (!block) continue;
+
+                    const type = block.userData?.blockType;
+                    if (!type || isBlockLiquid(type) || isExplosionProof(type)) {
+                        continue;
+                    }
+
+                    const distance = center.distanceTo(block.position);
+                    const noisyRadius =
+                        radius - 0.35 +
+                        coordinateHash(x, y, z) * 0.75;
+
+                    if (distance > noisyRadius) continue;
+
+                    if (type === 'tnt') {
+                        const chainFuse =
+                            0.5 +
+                            coordinateHash(z, x, y) * 1.0;
+
+                        const away = block.position.clone()
+                            .sub(center)
+                            .normalize()
+                            .multiplyScalar(1.4);
+                        away.y = Math.max(2.2, Math.abs(away.y) + 2.2);
+
+                        primeTntBlock(
+                            block,
+                            chainFuse,
+                            true,
+                            away
+                        );
+                        continue;
+                    }
+
+                    const previousType = type;
+                    const bx = block.position.x;
+                    const by = block.position.y;
+                    const bz = block.position.z;
+
+                    if (!removeRuntimeBlock(scene, blocks, block)) {
+                        continue;
+                    }
+
+                    changed.push({ x: bx, y: by, z: bz });
+                    rebuildChunks.set(
+                        `${Math.floor(bx / 16)},${Math.floor(bz / 16)}`,
+                        { x: bx, z: bz }
+                    );
+
+                    onBlockAction?.({
+                        type: 'remove',
+                        x: bx,
+                        y: by,
+                        z: bz,
+                        previousType
+                    });
+                }
+            }
+        }
+
+        for (const changedBlock of changed) {
+            const positions = [
+                [changedBlock.x + 1, changedBlock.y, changedBlock.z],
+                [changedBlock.x - 1, changedBlock.y, changedBlock.z],
+                [changedBlock.x, changedBlock.y + 1, changedBlock.z],
+                [changedBlock.x, changedBlock.y - 1, changedBlock.z],
+                [changedBlock.x, changedBlock.y, changedBlock.z + 1],
+                [changedBlock.x, changedBlock.y, changedBlock.z - 1]
+            ];
+
+            for (const [nx, ny, nz] of positions) {
+                const neighbor = blockMap.get(getBlockKey(nx, ny, nz));
+                if (neighbor) updateBlockVisibility(neighbor, blockMap);
+            }
+        }
+
+        for (const chunk of rebuildChunks.values()) {
+            rebuildAffectedBlockChunks(scene, chunk.x, chunk.z);
+        }
+
+        scene.userData.requestShadowUpdate?.();
+        scene.userData.requestLocalLightRefresh?.();
+    }
+
+    function updateExplosionEffects(delta) {
+        for (let index = explosionEffects.length - 1; index >= 0; index--) {
+            const effect = explosionEffects[index];
+            effect.remaining -= delta;
+            const ratio = THREE.MathUtils.clamp(
+                effect.remaining / effect.duration,
+                0,
+                1
+            );
+            effect.light.intensity = 18 * ratio;
+            if (effect.remaining <= 0) {
+                effect.light.removeFromParent();
+                explosionEffects.splice(index, 1);
+            }
+        }
+    }
+
+    function updatePrimedTnts(delta) {
+        const dt = Math.max(0, Number(delta) || 0);
+        updateExplosionEffects(dt);
+        if (dt <= 0) return;
+
+        for (let index = primedTnts.length - 1; index >= 0; index--) {
+            const tnt = primedTnts[index];
+            const mesh = tnt.mesh;
+
+            tnt.fuse -= dt;
+            tnt.velocity.y -= TNT_GRAVITY * dt;
+
+            const nextX = mesh.position.x + tnt.velocity.x * dt;
+            if (!tntCollidesAt(nextX, mesh.position.y, mesh.position.z)) {
+                mesh.position.x = nextX;
+            }
+            else {
+                tnt.velocity.x *= -0.42;
+            }
+
+            const nextZ = mesh.position.z + tnt.velocity.z * dt;
+            if (!tntCollidesAt(mesh.position.x, mesh.position.y, nextZ)) {
+                mesh.position.z = nextZ;
+            }
+            else {
+                tnt.velocity.z *= -0.42;
+            }
+
+            const nextY = mesh.position.y + tnt.velocity.y * dt;
+            if (!tntCollidesAt(mesh.position.x, nextY, mesh.position.z)) {
+                mesh.position.y = nextY;
+            }
+            else if (tnt.velocity.y < 0) {
+                tnt.velocity.y = Math.abs(tnt.velocity.y) * 0.30;
+                tnt.velocity.x *= 0.72;
+                tnt.velocity.z *= 0.72;
+
+                if (tnt.velocity.y < 0.35) {
+                    tnt.velocity.y = 0;
+                }
+            }
+            else {
+                tnt.velocity.y *= -0.30;
+            }
+
+            const progress = 1 - tnt.fuse / tnt.totalFuse;
+            const flashRate = progress > 0.78 ? 16 : 7;
+            const flashing =
+                Math.floor(progress * flashRate * 4) % 2 === 0;
+
+            const scale = flashing && progress > 0.55
+                ? 1 + progress * 0.055
+                : 1;
+            mesh.scale.setScalar(scale);
+
+            const materials = Array.isArray(mesh.material)
+                ? mesh.material
+                : [mesh.material];
+            for (const material of materials) {
+                if (!material?.emissive) continue;
+                material.emissive.setHex(flashing ? 0xffffff : 0x000000);
+                material.emissiveIntensity = flashing ? 0.55 : 0;
+            }
+
+            if (tnt.fuse <= 0) {
+                primedTnts.splice(index, 1);
+                explodeTnt(tnt);
+            }
+        }
+    }
+
+    function tryActivateBlock(hit) {
+        const blockType = hit?.block?.userData?.blockType;
+        if (blockType !== 'tnt') return false;
+
+        const held = inventory?.getSelectedStack?.()?.type || null;
+        if (held !== 'flint_and_steel' && held !== 'fire_charge') {
+            return false;
+        }
+
+        if (
+            held === 'fire_charge' &&
+            !inventory?.consumeSelected?.(1)
+        ) {
+            return false;
+        }
+
+        return primeTntBlock(
+            hit.block,
+            TNT_FUSE_SECONDS,
+            true
+        );
+    }
+
     function startMining() {
-        if (interactionBlocked()) return;
+        if (interactionBlocked() || !hasGameplayPointer()) return false;
         const hit = getTargetBlock();
-        if (!hit) return;
+        if (!hit) return false;
 
         onMiningIntent?.({
             type: 'start',
@@ -333,9 +792,13 @@ export function setupBlockSystem(
         });
 
         if (inventory?.getGameMode?.() === 'creative') {
-            removeBlock(hit, false);
-            return;
+            const removed = removeBlock(hit, false);
+            if (removed) {
+                breakRepeatCooldown = BREAK_REPEAT_DELAY;
+            }
+            return removed;
         }
+
         const held = inventory?.getSelectedStack?.()?.type || null;
         mining = {
             key: hit.blockKey,
@@ -348,6 +811,7 @@ export function setupBlockSystem(
         };
         miningBar.classList.add('active');
         if (miningFill) miningFill.style.width = '0%';
+        return true;
     }
 
     function stopMining(notify = true) {
@@ -366,15 +830,20 @@ export function setupBlockSystem(
     }
 
     function placeBlock() {
-        if (interactionBlocked()) return;
+        if (interactionBlocked() || !hasGameplayPointer()) return false;
         const hit = getTargetBlock();
-        if (!hit || (!hit.face && !hit.worldNormal)) return;
+        if (!hit || (!hit.face && !hit.worldNormal)) return false;
 
-        if (inventory?.openBlock?.(hit.block, hit.blockKey)) return;
+        if (tryActivateBlock(hit)) return true;
+
+        if (inventory?.openBlock?.(hit.block, hit.blockKey)) {
+            rightMouseDown = false;
+            return true;
+        }
 
         const selected = inventory?.getSelectedStack?.();
         const blockType = selected?.type;
-        if (!blockType || !isPlaceableBlock(blockType)) return;
+        if (!blockType || !isPlaceableBlock(blockType)) return false;
 
         const normal = hit.worldNormal
             ? hit.worldNormal.clone()
@@ -389,8 +858,8 @@ export function setupBlockSystem(
         const position = hit.block.position.clone().add(normal.multiplyScalar(BLOCK_SIZE));
         position.set(Math.round(position.x), Math.round(position.y), Math.round(position.z));
 
-        if (playerIntersectsBlock(position, blockType) || blockExistsAt(position)) return;
-        if (!inventory?.consumeSelected?.(1)) return;
+        if (playerIntersectsBlock(position, blockType) || blockExistsAt(position)) return false;
+        if (!inventory?.consumeSelected?.(1)) return false;
 
         const blockMap = scene.userData.blockMap;
         const replacedLiquid =
@@ -405,7 +874,7 @@ export function setupBlockSystem(
         const newBlock = addRuntimeBlock(scene, blocks, blockType, position.x, position.y, position.z);
         if (!newBlock) {
             inventory?.addItem?.(blockType, 1);
-            return;
+            return false;
         }
 
         updateBlockVisibility(newBlock, blockMap);
@@ -413,6 +882,7 @@ export function setupBlockSystem(
         rebuildAffectedBlockChunks(scene, position.x, position.z);
         playBlockSound(blockType, 'place', { volume: 0.8 });
         scene.userData.requestShadowUpdate?.();
+        scene.userData.requestLocalLightRefresh?.();
 
         onBlockAction?.({
             type: 'place',
@@ -421,6 +891,8 @@ export function setupBlockSystem(
             z: position.z,
             blockType
         });
+
+        return true;
     }
 
     function getBlockStateAt(x, y, z) {
@@ -454,6 +926,7 @@ export function setupBlockSystem(
         rebuildAffectedBlockChunks(scene, x, z);
         if (sound) playBlockSound(blockType, 'place', { volume: 0.45 });
         scene.userData.requestShadowUpdate?.();
+        scene.userData.requestLocalLightRefresh?.();
         return true;
     }
 
@@ -518,7 +991,23 @@ export function setupBlockSystem(
     }
 
     function update(delta) {
-        if (interactionBlocked()) {
+        const dt = Math.max(0, Number(delta) || 0);
+
+        updatePrimedTnts(dt);
+
+        breakRepeatCooldown = Math.max(
+            0,
+            breakRepeatCooldown - dt
+        );
+        placeRepeatCooldown = Math.max(
+            0,
+            placeRepeatCooldown - dt
+        );
+
+        if (
+            interactionBlocked() ||
+            !hasGameplayPointer()
+        ) {
             selection.visible = false;
             stopMining();
             return;
@@ -542,49 +1031,120 @@ export function setupBlockSystem(
                 Math.max(0.02, bounds.maxY - bounds.minY),
                 Math.max(0.02, bounds.maxZ - bounds.minZ)
             );
-        } else {
+        }
+        else {
             selection.visible = false;
         }
 
-        if (!leftMouseDown || !mining) return;
-        if (!currentTarget || currentTarget.blockKey !== mining.key) {
+        if (leftMouseDown) {
+            if (!mining) {
+                if (
+                    breakRepeatCooldown <= 0 &&
+                    currentTarget
+                ) {
+                    startMining();
+                }
+            }
+            else if (
+                !currentTarget ||
+                currentTarget.blockKey !== mining.key
+            ) {
+                stopMining();
+                breakRepeatCooldown = 0;
+                if (currentTarget) startMining();
+            }
+            else if (!Number.isFinite(mining.duration)) {
+                if (miningFill) miningFill.style.width = '0%';
+            }
+            else {
+                mining.elapsed += dt;
+                const progress = Math.min(
+                    1,
+                    mining.elapsed / Math.max(0.01, mining.duration)
+                );
+
+                if (miningFill) {
+                    miningFill.style.width = `${progress * 100}%`;
+                }
+
+                if (progress >= 1) {
+                    const hit = currentTarget;
+                    stopMining(false);
+                    if (removeBlock(hit, true)) {
+                        breakRepeatCooldown = BREAK_REPEAT_DELAY;
+                    }
+                }
+            }
+        }
+        else if (mining) {
             stopMining();
-            if (leftMouseDown && currentTarget) startMining();
-            return;
         }
 
-        if (!Number.isFinite(mining.duration)) {
-            miningFill.style.width = '0%';
-            return;
-        }
-
-        mining.elapsed += delta;
-        const progress = Math.min(1, mining.elapsed / Math.max(0.01, mining.duration));
-        if (miningFill) miningFill.style.width = `${progress * 100}%`;
-        if (progress >= 1) {
-            const hit = currentTarget;
-            stopMining(false);
-            removeBlock(hit, true);
-            if (leftMouseDown) startMining();
+        if (
+            rightMouseDown &&
+            placeRepeatCooldown <= 0
+        ) {
+            const placedOrUsed = placeBlock();
+            placeRepeatCooldown = placedOrUsed
+                ? PLACE_REPEAT_DELAY
+                : RETRY_INTERACTION_DELAY;
         }
     }
 
-    renderer.domElement.addEventListener('mousedown', event => {
-        if (interactionBlocked()) return;
+    function resetInteractionInput() {
+        leftMouseDown = false;
+        rightMouseDown = false;
+        breakRepeatCooldown = 0;
+        placeRepeatCooldown = 0;
+        stopMining();
+    }
+
+    function onMouseDown(event) {
+        if (
+            interactionBlocked() ||
+            !hasGameplayPointer()
+        ) {
+            return;
+        }
+
         if (event.button === 0) {
             leftMouseDown = true;
+            breakRepeatCooldown = 0;
             startMining();
-        } else if (event.button === 2) {
-            placeBlock();
+            return;
         }
-    });
 
-    window.addEventListener('mouseup', event => {
+        if (event.button === 2) {
+            rightMouseDown = true;
+            placeRepeatCooldown = 0;
+            const placedOrUsed = placeBlock();
+            placeRepeatCooldown = placedOrUsed
+                ? PLACE_REPEAT_DELAY
+                : RETRY_INTERACTION_DELAY;
+        }
+    }
+
+    function onMouseUp(event) {
         if (event.button === 0) {
             leftMouseDown = false;
             stopMining();
         }
-    });
+        else if (event.button === 2) {
+            rightMouseDown = false;
+        }
+    }
+
+    function onPointerLockChange() {
+        if (!hasGameplayPointer()) {
+            resetInteractionInput();
+        }
+    }
+
+    renderer.domElement.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('blur', resetInteractionInput);
+    window.addEventListener('project-minecraft-input-reset', resetInteractionInput);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
 
     renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
 

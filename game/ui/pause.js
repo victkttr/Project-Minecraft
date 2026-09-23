@@ -24,6 +24,68 @@ let camera =
 let lighting =
     null;
 
+let pointerLockListenerInstalled =
+    false;
+
+let gameplayPointerWasLocked =
+    false;
+
+function pointerUnlockBelongsToUi() {
+
+    return Boolean(
+        document.body.classList.contains('pause-open') ||
+        document.body.classList.contains('inventory-open') ||
+        document.body.classList.contains('game-chat-open') ||
+        document.body.classList.contains('multiplayer-chat-open') ||
+        document.querySelector('.pm-network-modal.visible')
+    );
+
+}
+
+function handleGameplayPointerLockChange() {
+
+    if (!renderer?.domElement) {
+        return;
+    }
+
+    const locked =
+        document.pointerLockElement ===
+        renderer.domElement;
+
+    if (locked) {
+        gameplayPointerWasLocked = true;
+        return;
+    }
+
+    if (!gameplayPointerWasLocked) {
+        return;
+    }
+
+    gameplayPointerWasLocked = false;
+
+    if (
+        paused ||
+        pointerUnlockBelongsToUi()
+    ) {
+        return;
+    }
+
+    // Alguns navegadores consomem o primeiro Escape apenas para liberar o
+    // Pointer Lock e não entregam o keydown à página. Tratar a perda do lock
+    // como pausa mantém um único Escape, igual ao comportamento esperado.
+    queueMicrotask(() => {
+        if (
+            !paused &&
+            renderer?.domElement &&
+            document.pointerLockElement !== renderer.domElement &&
+            !pointerUnlockBelongsToUi()
+        ) {
+            openPauseMenu();
+        }
+    });
+
+}
+
 const pauseMenu =
     document.getElementById(
         'pause-menu'
@@ -1903,6 +1965,17 @@ window.addEventListener(
 
         }
 
+        // Chat/comandos têm prioridade sobre o menu de pausa. Escape fecha
+        // o campo ativo; somente um Escape em gameplay abre o pause.
+        if (
+            document.body.classList.contains('game-chat-open') ||
+            document.body.classList.contains('multiplayer-chat-open')
+        ) {
+
+            return;
+
+        }
+
         if (
             videoScreen.style.display ===
             'flex'
@@ -1985,6 +2058,18 @@ export function setupPause(
 
     lighting =
         gameLighting;
+
+    if (!pointerLockListenerInstalled) {
+        document.addEventListener(
+            'pointerlockchange',
+            handleGameplayPointerLockChange
+        );
+        pointerLockListenerInstalled = true;
+    }
+
+    gameplayPointerWasLocked =
+        document.pointerLockElement ===
+        renderer?.domElement;
 
     // O Sandbox sempre inicia com o enquadramento definido pelo projeto.
     // O jogador ainda pode alterar o FOV durante a sessão pelo menu de vídeo.

@@ -44,16 +44,16 @@ const SKY_EXPOSURE_REFRESH =
     0.18;
 
 const LOCAL_LIGHT_REFRESH =
-    0.45;
+    0.28;
 
 const LOCAL_LIGHT_RADIUS =
-    13;
+    17;
 
 const LOCAL_LIGHT_VERTICAL_RADIUS =
-    8;
+    11;
 
 const MAX_LOCAL_LIGHTS =
-    6;
+    8;
 
 const COLORS = {
 
@@ -2829,9 +2829,9 @@ function createLocalLightPool(
 
                 0,
 
-                12,
+                17,
 
-                2
+                1.15
 
             );
 
@@ -2865,174 +2865,306 @@ function getLocalLightDefinition(
             ''
         ).toLowerCase();
 
-    if (
-        type.includes(
-            'soul_lantern'
-        ) ||
-        type.includes(
-            'soul_torch'
-        )
+    // O renderer usa PointLight (queda euclidiana), enquanto o Minecraft
+    // propaga block-light em passos pela grade. Mantemos os níveis vanilla
+    // como fonte de verdade e os convertemos para alcance/intensidade visual.
+    function fromLevel(
+        level,
+        color,
+        intensityScale = 1
     ) {
+
+        const safeLevel =
+            THREE.MathUtils.clamp(
+                Number(level) || 0,
+                1,
+                15
+            );
 
         return {
 
-            color:
-                0x63d8ff,
+            color,
 
             intensity:
-                3.5,
+                (
+                    1.15 +
+                    safeLevel * 0.34
+                ) *
+                intensityScale,
 
+            // Um bloco com nível N ilumina positivamente até N - 1 blocos
+            // no vanilla. Um pequeno excedente compensa a queda suave do
+            // PointLight sem transformar cavernas inteiras em luz ambiente.
             distance:
-                16
+                safeLevel +
+                0.75,
+
+            decay:
+                1.03
 
         };
 
     }
 
     if (
-        type.includes(
-            'lantern'
-        )
+        type === 'redstone_torch_off'
     ) {
 
-        return {
-
-            color:
-                0xffa045,
-
-            intensity:
-                4.25,
-
-            distance:
-                18
-
-        };
+        return null;
 
     }
 
     if (
-        type.includes(
-            'torch'
-        )
+        type === 'soul_torch' ||
+        type === 'soul_lantern' ||
+        type === 'soul_campfire_fire' ||
+        type === 'soul_campfire_log_lit'
     ) {
 
-        return {
-
-            color:
-                0xff9138,
-
-            intensity:
-                3.0,
-
-            distance:
-                14
-
-        };
+        return fromLevel(
+            10,
+            0x67dce7,
+            1.02
+        );
 
     }
 
     if (
-        type.includes(
-            'campfire'
-        )
+        type === 'redstone_torch'
     ) {
 
-        return {
-
-            color:
-                0xff7025,
-
-            intensity:
-                4.1,
-
-            distance:
-                18
-
-        };
+        return fromLevel(
+            7,
+            0xe36b55,
+            0.96
+        );
 
     }
 
     if (
-        type ===
-            'glowstone' ||
-        type ===
-            'shroomlight'
+        type === 'copper_torch'
     ) {
 
-        return {
-
-            color:
-                0xffc56d,
-
-            intensity:
-                2.65,
-
-            distance:
-                13
-
-        };
+        return fromLevel(
+            14,
+            0xa8c796,
+            1.04
+        );
 
     }
 
     if (
-        type ===
-        'sea_lantern'
+        type === 'torch'
     ) {
 
-        return {
-
-            color:
-                0xa8efff,
-
-            intensity:
-                2.4,
-
-            distance:
-                13
-
-        };
+        return fromLevel(
+            14,
+            0xffa347,
+            1.06
+        );
 
     }
 
     if (
-        type.includes(
-            'lava'
-        )
+        type === 'copper_lantern' ||
+        type === 'exposed_copper_lantern' ||
+        type === 'weathered_copper_lantern' ||
+        type === 'oxidized_copper_lantern'
     ) {
 
-        return {
-
-            color:
-                0xff5717,
-
-            intensity:
-                2.25,
-
-            distance:
-                10
-
-        };
+        return fromLevel(
+            15,
+            0xa3c28c,
+            1.05
+        );
 
     }
 
     if (
-        type.includes(
-            'candle'
-        )
+        type === 'lantern' ||
+        type === 'jack_o_lantern'
     ) {
 
-        return {
+        return fromLevel(
+            15,
+            0xffa64c,
+            1.08
+        );
 
-            color:
-                0xffbb69,
+    }
 
-            intensity:
-                1.2,
+    if (
+        type === 'sea_lantern'
+    ) {
 
-            distance:
-                7
+        return fromLevel(
+            15,
+            0xdcefe7,
+            1.03
+        );
 
-        };
+    }
+
+    if (
+        type === 'campfire_fire' ||
+        type === 'campfire_log_lit'
+    ) {
+
+        return fromLevel(
+            15,
+            0xff8c38,
+            1.10
+        );
+
+    }
+
+    if (
+        type === 'glowstone' ||
+        type === 'shroomlight' ||
+        type === 'beacon' ||
+        type.endsWith('_froglight') ||
+        type === 'redstone_lamp_on'
+    ) {
+
+        return fromLevel(
+            15,
+            type.endsWith('_froglight')
+                ? 0xffe7c2
+                : 0xffc978,
+            1.04
+        );
+
+    }
+
+    if (
+        type === 'lava_flow' ||
+        type === 'lava_still'
+    ) {
+
+        return fromLevel(
+            15,
+            0xff6428,
+            1.06
+        );
+
+    }
+
+    if (
+        type === 'end_rod' ||
+        type === 'cave_vines_lit' ||
+        type === 'cave_vines_plant_lit'
+    ) {
+
+        return fromLevel(
+            14,
+            0xffefd2,
+            1.0
+        );
+
+    }
+
+    if (
+        type === 'furnace_front_on' ||
+        type === 'blast_furnace_front_on' ||
+        type === 'smoker_front_on'
+    ) {
+
+        return fromLevel(
+            13,
+            0xff9b45,
+            1.02
+        );
+
+    }
+
+    if (
+        type === 'copper_bulb_lit' ||
+        type === 'copper_bulb_lit_powered'
+    ) {
+
+        return fromLevel(
+            15,
+            0xffb55f,
+            1.04
+        );
+
+    }
+
+    if (
+        type === 'exposed_copper_bulb_lit' ||
+        type === 'exposed_copper_bulb_lit_powered'
+    ) {
+
+        return fromLevel(
+            12,
+            0xffb56d,
+            1.02
+        );
+
+    }
+
+    if (
+        type === 'weathered_copper_bulb_lit' ||
+        type === 'weathered_copper_bulb_lit_powered'
+    ) {
+
+        return fromLevel(
+            8,
+            0xe0bb79,
+            1.0
+        );
+
+    }
+
+    if (
+        type === 'oxidized_copper_bulb_lit' ||
+        type === 'oxidized_copper_bulb_lit_powered'
+    ) {
+
+        return fromLevel(
+            4,
+            0xa7c897,
+            0.96
+        );
+
+    }
+
+    if (
+        type === 'crying_obsidian'
+    ) {
+
+        return fromLevel(
+            10,
+            0x9e5cff,
+            0.86
+        );
+
+    }
+
+    if (
+        type === 'magma'
+    ) {
+
+        return fromLevel(
+            3,
+            0xff6b2c,
+            0.88
+        );
+
+    }
+
+    if (
+        type === 'candle_lit' ||
+        type.endsWith('_candle_lit')
+    ) {
+
+        // O registry representa uma vela por bloco; no Minecraft uma vela
+        // acesa emite nível 3 (grupos de velas aumentam o nível).
+        return fromLevel(
+            3,
+            0xffc67a,
+            0.94
+        );
 
     }
 
@@ -3268,6 +3400,12 @@ function refreshLocalLights(
         light.distance =
             source.definition
                 .distance;
+
+        light.decay =
+            Number(
+                source.definition
+                    .decay
+            ) || 1.1;
 
         light.position.set(
 
@@ -3945,6 +4083,16 @@ export function createLighting(
 
     scene.userData.lighting =
         lighting;
+
+    scene.userData.requestLocalLightRefresh =
+        () => {
+            lighting.localLightTimer =
+                LOCAL_LIGHT_REFRESH;
+            lighting.localLightScanKey =
+                null;
+            lighting.localLightSameCellSkips =
+                0;
+        };
 
     return lighting;
 

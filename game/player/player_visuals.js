@@ -31,6 +31,12 @@ const SPRINT_SPEED_THRESHOLD =
 const TELEPORT_SPEED_THRESHOLD =
     30;
 
+const VIEWMODEL_FOV =
+    70;
+
+const PLACE_ACTION_REPEAT =
+    0.20;
+
 function normalizeAngle(
     angle
 ) {
@@ -216,9 +222,56 @@ if (
         handModel
     );
 
-    camera.layers.enable(
+    // A mão usa uma câmera própria com FOV fixo. Assim o FOV do mundo pode
+    // variar (configuração, sprint, água etc.) sem alterar o tamanho aparente
+    // do braço/item nem empurrá-los para fora da tela.
+    const viewmodelCamera =
+        new THREE.PerspectiveCamera(
+            VIEWMODEL_FOV,
+            camera.aspect,
+            0.005,
+            16
+        );
+
+    viewmodelCamera.rotation.order =
+        'YXZ';
+
+    viewmodelCamera.layers.set(
         2
     );
+
+    camera.add(
+        viewmodelCamera
+    );
+
+    camera.layers.disable(
+        2
+    );
+
+    const viewmodelAmbient =
+        new THREE.AmbientLight(
+            0xffffff,
+            1.2
+        );
+
+    viewmodelAmbient.layers.set(2);
+    camera.add(viewmodelAmbient);
+
+    const viewmodelLight =
+        new THREE.PointLight(
+            0xffffff,
+            5.2,
+            8,
+            1.35
+        );
+
+    viewmodelLight.position.set(
+        -1.4,
+        1.6,
+        2.6
+    );
+    viewmodelLight.layers.set(2);
+    camera.add(viewmodelLight);
 
     handModel.traverse(
         object => {
@@ -305,6 +358,9 @@ if (
 
         placeCooldown:
             0,
+
+        placing:
+            false,
 
         motionInitialized:
             false,
@@ -992,17 +1048,23 @@ if (
 
         if (
             event.button ===
-                2 &&
-            state.placeCooldown <=
-                0
+            2
         ) {
 
-            triggerAnimationAction(
-                'place'
-            );
+            state.placing =
+                true;
 
-            state.placeCooldown =
-                0.11;
+            if (
+                state.placeCooldown <=
+                0
+            ) {
+                triggerAnimationAction(
+                    'place'
+                );
+
+                state.placeCooldown =
+                    PLACE_ACTION_REPEAT;
+            }
 
         }
 
@@ -1013,19 +1075,20 @@ if (
     ) {
 
         if (
-            event.button !==
+            event.button ===
             0
         ) {
-
+            state.mining = false;
+            state.miningTimer = 0;
             return;
-
         }
 
-        state.mining =
-            false;
-
-        state.miningTimer =
-            0;
+        if (
+            event.button ===
+            2
+        ) {
+            state.placing = false;
+        }
 
     }
 
@@ -1035,6 +1098,12 @@ if (
             false;
 
         state.miningTimer =
+            0;
+
+        state.placing =
+            false;
+
+        state.placeCooldown =
             0;
 
     }
@@ -1069,22 +1138,36 @@ if (
         }
 
         if (
-            !state.mining
+            !hasPointerLock()
         ) {
+
+            state.mining = false;
+            state.miningTimer = 0;
+            state.placing = false;
+            state.placeCooldown = 0;
 
             return;
 
         }
 
         if (
-            !hasPointerLock()
+            state.placing &&
+            state.placeCooldown <=
+            0
         ) {
 
-            state.mining =
-                false;
+            triggerAnimationAction(
+                'place'
+            );
 
-            state.miningTimer =
-                0;
+            state.placeCooldown =
+                PLACE_ACTION_REPEAT;
+
+        }
+
+        if (
+            !state.mining
+        ) {
 
             return;
 
@@ -1249,6 +1332,8 @@ if (
 
         handModel,
 
+        viewmodelCamera,
+
         animation,
 
         getMotionState() {
@@ -1343,6 +1428,14 @@ if (
 
         update,
 
+        updateViewmodelAspect(aspect) {
+            const nextAspect = Number(aspect);
+            if (!Number.isFinite(nextAspect) || nextAspect <= 0) return;
+            viewmodelCamera.aspect = nextAspect;
+            viewmodelCamera.fov = VIEWMODEL_FOV;
+            viewmodelCamera.updateProjectionMatrix();
+        },
+
         dispose() {
 
             window.removeEventListener(
@@ -1359,6 +1452,10 @@ if (
                 'blur',
                 onWindowBlur
             );
+
+            viewmodelCamera.removeFromParent();
+            viewmodelAmbient.removeFromParent();
+            viewmodelLight.removeFromParent();
 
             disposePlayerModel(
                 worldModel
