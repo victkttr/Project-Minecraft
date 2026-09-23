@@ -813,12 +813,15 @@ export async function listMultiplayerRooms() {
         const state = await normalizeRoomState(code);
         if (!state?.room) continue;
 
+        const hostMember = state.members.find(member => member.clientId === state.room.hostId);
+
         rooms.push({
             code: state.room.code,
             worldName: state.room.world?.worldName || 'Mundo Multiplayer',
             mode: state.room.world?.gameMode || 'survival',
             version: state.room.version,
             players: state.members.length,
+            hostName: hostMember?.name || 'Player',
             pvp: state.room.pvp,
             world: state.room.world,
             createdAt: state.room.createdAt,

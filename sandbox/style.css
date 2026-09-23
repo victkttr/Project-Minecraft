@@ -52,3 +52,7 @@ button { font-family: var(--ui-font); }
 .world-thumb {
     background: #10151b url('../assets/img/sandbox/world-save.jpg') center / cover no-repeat;
 }
+
+/* Multiplayer online room browser */
+.lan-room-copy{min-width:0}.lan-room-code{display:inline-block!important;width:max-content;margin-top:7px!important;padding:4px 7px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.055);color:rgba(255,255,255,.82)!important;font-size:8px!important;letter-spacing:1.4px;font-weight:900}.lan-room-meta{margin-top:7px!important}.lan-actions{display:flex;align-items:center;gap:8px}.lan-enter{height:31px;padding:0 11px;border:1px solid rgba(255,255,255,.28);background:#fff;color:#10161d;font-size:7px;font-weight:900;letter-spacing:.7px;cursor:pointer}.lan-enter:hover{background:rgba(255,255,255,.88)}.lan-row:focus-visible{outline:2px solid rgba(126,213,255,.9);outline-offset:2px}
+@media(max-width:620px){.lan-row{grid-template-columns:1fr}.lan-actions{justify-content:space-between}.lan-enter{min-width:94px}}

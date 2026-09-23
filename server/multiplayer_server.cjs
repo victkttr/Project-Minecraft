@@ -26,12 +26,14 @@ function sanitizeText(value, max = 160) {
 }
 
 function roomSummary(room) {
+    const hostMember = room.members.get(room.hostId);
     return {
         code: room.code,
         worldName: room.world?.worldName || 'Mundo Multiplayer',
         mode: room.world?.gameMode || 'survival',
         version: room.version,
         players: room.members.size,
+        hostName: hostMember?.name || 'Player',
         pvp: room.pvp,
         world: room.world,
         createdAt: room.createdAt,

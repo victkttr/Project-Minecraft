@@ -42,6 +42,7 @@ let currentScreen = 'mode';
 let currentMultiplayerPane = 'choice';
 let toastTimer = null;
 let discoveredRooms = [];
+let roomRefreshTimer = null;
 
 function navigateWithLoader(url, title = 'CARREGANDO') {
     if (window.ProjectMinecraftLoader?.navigate) {
@@ -80,7 +81,18 @@ function setMultiplayerPane(name) {
     multiplayerChoice.style.display = name === 'choice' ? '' : 'none';
     hostPane.classList.toggle('active', name === 'host');
     joinPane.classList.toggle('active', name === 'join');
-    if (name === 'join') refreshLanRooms();
+
+    clearInterval(roomRefreshTimer);
+    roomRefreshTimer = null;
+
+    if (name === 'join') {
+        refreshLanRooms();
+        roomRefreshTimer = setInterval(() => {
+            if (currentScreen === 'multiplayer' && currentMultiplayerPane === 'join') {
+                refreshLanRooms({ silent: true });
+            }
+        }, 8000);
+    }
 }
 
 function formatDate(timestamp) {
@@ -271,55 +283,101 @@ function renderLanRooms(rooms) {
     discoveredRooms = rooms;
 
     if (!rooms.length) {
-        lanList.appendChild(emptyState('NENHUMA PARTIDA ENCONTRADA', 'Crie uma sala multiplayer para ela aparecer aqui.'));
+        lanList.appendChild(emptyState('NENHUMA PARTIDA ONLINE', 'Crie uma sala multiplayer ou peça o código de uma partida ativa.'));
         return;
     }
 
     for (const room of rooms) {
-        const row = document.createElement('button');
-        row.type = 'button';
+        const code = normalizeRoomCode(room.code);
+        const row = document.createElement('article');
         row.className = 'lan-row';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-label', `Entrar em ${room.worldName || 'Mundo Multiplayer'}, sala ${code}`);
+
         const copy = document.createElement('div');
+        copy.className = 'lan-room-copy';
+
         const title = document.createElement('strong');
         title.textContent = room.worldName || 'Mundo Multiplayer';
+
+        const codeLine = document.createElement('span');
+        codeLine.className = 'lan-room-code';
+        codeLine.textContent = code || String(room.code || '').toUpperCase();
+
         const meta = document.createElement('span');
-        meta.textContent = `${room.players || 0} JOGADORES • ${room.directoryPing || 0} ms • ${room.version || PROTOCOL_VERSION}`;
-        copy.append(title, meta);
+        meta.className = 'lan-room-meta';
+        const hostName = room.hostName ? `HOST ${room.hostName} • ` : '';
+        meta.textContent = `${hostName}${room.players || 0} JOGADORES • ${room.directoryPing || 0} ms • ${room.version || PROTOCOL_VERSION}`;
+
+        copy.append(title, codeLine, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'lan-actions';
+
         const badge = document.createElement('span');
         badge.className = 'lan-badge';
-        badge.textContent = room.lan ? 'LAN' : 'ONLINE';
-        row.append(copy, badge);
-        row.addEventListener('click', () => {
-            roomCodeInput.value = room.code;
-            joinRoom(room.code);
+        badge.textContent = room.lan ? 'LOCAL' : 'ONLINE';
+
+        const enter = document.createElement('button');
+        enter.type = 'button';
+        enter.className = 'lan-enter';
+        enter.textContent = 'ENTRAR';
+        enter.addEventListener('click', event => {
+            event.stopPropagation();
+            roomCodeInput.value = code;
+            joinRoom(code);
         });
+
+        actions.append(badge, enter);
+        row.append(copy, actions);
+
+        const enterRoom = () => {
+            roomCodeInput.value = code;
+            joinRoom(code);
+        };
+        row.addEventListener('click', enterRoom);
+        row.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            enterRoom();
+        });
+
         lanList.appendChild(row);
     }
 }
 
-async function refreshLanRooms() {
-    joinStatus.textContent = 'PROCURANDO PARTIDAS NA REDE...';
+async function refreshLanRooms({ silent = false } = {}) {
+    if (!silent) joinStatus.textContent = 'PROCURANDO PARTIDAS ONLINE...';
     try {
         const rooms = await fetchRooms();
         renderLanRooms(rooms);
-        joinStatus.textContent = rooms.length ? `${rooms.length} PARTIDA(S) ENCONTRADA(S)` : 'SERVIDOR ONLINE • NENHUMA SALA ATIVA';
+        if (!silent) {
+            joinStatus.textContent = rooms.length
+                ? `${rooms.length} PARTIDA(S) ONLINE ENCONTRADA(S)`
+                : 'SERVIDOR ONLINE • NENHUMA SALA ATIVA';
+        }
     }
     catch {
-        renderLanRooms([]);
-        joinStatus.textContent = 'SERVIDOR MULTIPLAYER OFFLINE';
+        if (!silent || !discoveredRooms.length) renderLanRooms([]);
+        if (!silent) joinStatus.textContent = 'SERVIDOR MULTIPLAYER OFFLINE';
     }
 }
 
 function normalizeRoomCode(value) {
-    const clean = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const clean = String(value || '')
+        .toUpperCase()
+        .replace(/\s+/g, '')
+        .replace(/[^A-Z0-9]/g, '')
+        .slice(0, 7);
     return clean.length > 3 ? `${clean.slice(0, 3)}-${clean.slice(3)}` : clean;
 }
 
 async function joinRoom(codeValue) {
     const code = normalizeRoomCode(codeValue);
     roomCodeInput.value = code;
-    if (code.length !== 7) {
-        showToast('CÓDIGO INVÁLIDO', 'Digite um código no formato 7QF-K92.');
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3,4}$/.test(code)) {
+        showToast('CÓDIGO INVÁLIDO', 'Digite um código no formato TRV-J89K.');
         return;
     }
 
@@ -385,6 +443,8 @@ backButton.addEventListener('click', () => {
         return;
     }
     if (currentScreen !== 'mode') {
+        clearInterval(roomRefreshTimer);
+        roomRefreshTimer = null;
         setScreen('mode');
         return;
     }
