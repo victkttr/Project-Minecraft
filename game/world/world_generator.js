@@ -33,6 +33,12 @@ import {
 } from '../blocks/block_properties.js';
 
 import {
+    BLOCK_MODEL_KIND,
+    getBlockModelKind,
+    getTorchTextureCrop
+} from '../blocks/block_models.js';
+
+import {
     BIOMES,
     SEA_LEVEL,
     WORLD_MIN_Y,
@@ -650,85 +656,88 @@ groundCoverGeometry.translate(
     0
 );
 
-const CROSS_PLANT_BLOCKS =
-    new Set([
+const slabGeometry =
+    new THREE.BoxGeometry(
+        1,
+        0.5,
+        1
+    );
 
-        'short_grass',
-        'short_dry_grass',
+slabGeometry.translate(
+    0,
+    -0.25,
+    0
+);
 
-        'fern',
-
-        'dandelion',
-        'poppy',
-        'cornflower',
-        'azure_bluet',
-        'blue_orchid',
-        'oxeye_daisy',
-
-        'red_tulip',
-        'orange_tulip',
-        'pink_tulip',
-
-        'brown_mushroom',
-        'red_mushroom',
-
-        'dead_bush',
-
-        'cherry_sapling',
-        'wheat_stage7',
-        
-        'carrots_stage3',
-        'potatoes_stage3',
-        'beetroots_stage3',
-
-        'azalea_plant',
-
-        'cave_vines',
-        'cave_vines_lit',
-        'cave_vines_plant',
-        'cave_vines_plant_lit',
-
-        'pointed_dripstone_up_base',
-        'pointed_dripstone_up_middle',
-        'pointed_dripstone_up_frustum',
-        'pointed_dripstone_up_tip',
-        'pointed_dripstone_up_tip_merge',
-
-        'pointed_dripstone_down_base',
-        'pointed_dripstone_down_middle',
-        'pointed_dripstone_down_frustum',
-        'pointed_dripstone_down_tip',
-        'pointed_dripstone_down_tip_merge'
-
-    ]);
-
-const GROUND_COVER_BLOCKS =
-    new Set([
-
-        'pink_petals'
-
-    ]);
-
-function isCrossPlantBlock(
-    blockType
-) {
-
-    return CROSS_PLANT_BLOCKS
-        .has(
-            blockType
+function createTorchGeometry(blockType) {
+    const geometry =
+        new THREE.BoxGeometry(
+            2 / 16,
+            10 / 16,
+            2 / 16
         );
 
+    const {
+        uMin,
+        uMax,
+        vMin,
+        vMax
+    } = getTorchTextureCrop(blockType);
+
+    const uv =
+        geometry.getAttribute('uv');
+
+    for (
+        let index = 0;
+        index < uv.count;
+        index++
+    ) {
+        uv.setXY(
+            index,
+            THREE.MathUtils.lerp(
+                uMin,
+                uMax,
+                uv.getX(index)
+            ),
+            THREE.MathUtils.lerp(
+                vMin,
+                vMax,
+                uv.getY(index)
+            )
+        );
+    }
+
+    uv.needsUpdate = true;
+
+    geometry.translate(
+        0,
+        -0.5 + 5 / 16,
+        0
+    );
+
+    return geometry;
 }
 
-function isGroundCoverBlock(
-    blockType
-) {
+const torchGeometryCache =
+    new Map();
 
-    return GROUND_COVER_BLOCKS
-        .has(
+function getTorchGeometry(blockType) {
+    if (
+        !torchGeometryCache.has(
             blockType
+        )
+    ) {
+        torchGeometryCache.set(
+            blockType,
+            createTorchGeometry(
+                blockType
+            )
         );
+    }
 
+    return torchGeometryCache.get(
+        blockType
+    );
 }
 
 function prepareCutoutMaterial(
@@ -3078,48 +3087,64 @@ function rebuildChunkRender(
             entries
         ] of byType
     ) {
-const crossPlant =
-    isCrossPlantBlock(
-        blockType
-    );
+        const modelKind =
+            getBlockModelKind(
+                blockType
+            );
 
-const groundCover =
-    isGroundCoverBlock(
-        blockType
-    );
+        const crossPlant =
+            modelKind ===
+            BLOCK_MODEL_KIND.CROSS;
 
-const decorativePlant =
-    crossPlant ||
-    groundCover;
+        const groundCover =
+            modelKind ===
+            BLOCK_MODEL_KIND.GROUND_COVER;
 
-const baseRenderGeometry =
-    crossPlant
-        ? crossPlantGeometry
-        : groundCover
-            ? groundCoverGeometry
-            : geometry;
+        const torch =
+            modelKind ===
+            BLOCK_MODEL_KIND.TORCH;
 
-const resources =
-    getBlockInstancedResources(
-        blockType,
-        baseRenderGeometry
-    );
+        const slab =
+            modelKind ===
+            BLOCK_MODEL_KIND.SLAB;
 
-const liquid =
-    isBlockLiquid(
-        blockType
-    );
+        const decorativePlant =
+            crossPlant ||
+            groundCover ||
+            torch;
 
-const water =
-    isWaterRenderType(
-        blockType
-    );
+        const baseRenderGeometry =
+            crossPlant
+                ? crossPlantGeometry
+                : groundCover
+                    ? groundCoverGeometry
+                    : torch
+                        ? getTorchGeometry(blockType)
+                        : slab
+                            ? slabGeometry
+                            : geometry;
 
-let renderGeometry =
-    resources.geometry;
+        const resources =
+            getBlockInstancedResources(
+                blockType,
+                baseRenderGeometry
+            );
 
-let renderMaterial =
-    resources.material;
+        const liquid =
+            isBlockLiquid(
+                blockType
+            );
+
+        const water =
+            isWaterRenderType(
+                blockType
+            );
+
+        let renderGeometry =
+            resources.geometry;
+
+        let renderMaterial =
+            resources.material;
 
 if (
     decorativePlant

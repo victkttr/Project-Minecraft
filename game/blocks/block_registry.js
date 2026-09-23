@@ -1,4 +1,5 @@
 export const BLOCK_REGISTRY = {
+
     "acacia_door": {"bottom":"/textures/block/acacia_door_bottom.png","top":"/textures/block/acacia_door_top.png"},
     "acacia_hanging_sign": {"all":"/textures/block/acacia_hanging_sign.png"},
     "acacia_leaves": {"all":"/textures/block/acacia_leaves.png"},
@@ -800,7 +801,7 @@ export const BLOCK_REGISTRY = {
     "smoker_front_on": {"all":"/textures/block/smoker_front_on.png"},
     "smooth_basalt": {"all":"/textures/block/smooth_basalt.png"},
     "smooth_stone": {"all":"/textures/block/smooth_stone.png"},
-    "smooth_stone_slab": {"side":"/textures/block/smooth_stone_slab_side.png"},
+    "smooth_stone_slab": {"side":"/textures/block/smooth_stone_slab_side.png","top":"/textures/block/smooth_stone.png","bottom":"/textures/block/smooth_stone.png"},
     "sniffer_egg_not_cracked": {"bottom":"/textures/block/sniffer_egg_not_cracked_bottom.png","east":"/textures/block/sniffer_egg_not_cracked_east.png","north":"/textures/block/sniffer_egg_not_cracked_north.png","south":"/textures/block/sniffer_egg_not_cracked_south.png","top":"/textures/block/sniffer_egg_not_cracked_top.png","west":"/textures/block/sniffer_egg_not_cracked_west.png"},
     "sniffer_egg_slightly_cracked": {"bottom":"/textures/block/sniffer_egg_slightly_cracked_bottom.png","east":"/textures/block/sniffer_egg_slightly_cracked_east.png","north":"/textures/block/sniffer_egg_slightly_cracked_north.png","south":"/textures/block/sniffer_egg_slightly_cracked_south.png","top":"/textures/block/sniffer_egg_slightly_cracked_top.png","west":"/textures/block/sniffer_egg_slightly_cracked_west.png"},
     "sniffer_egg_very_cracked": {"bottom":"/textures/block/sniffer_egg_very_cracked_bottom.png","east":"/textures/block/sniffer_egg_very_cracked_east.png","north":"/textures/block/sniffer_egg_very_cracked_north.png","south":"/textures/block/sniffer_egg_very_cracked_south.png","top":"/textures/block/sniffer_egg_very_cracked_top.png","west":"/textures/block/sniffer_egg_very_cracked_west.png"},
@@ -999,4 +1000,5 @@ export const BLOCK_REGISTRY = {
     "yellow_stained_glass_pane": {"top":"/textures/block/yellow_stained_glass_pane_top.png"},
     "yellow_terracotta": {"all":"/textures/block/yellow_terracotta.png"},
     "yellow_wool": {"all":"/textures/block/yellow_wool.png"}
+
 };

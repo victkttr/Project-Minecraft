@@ -10,7 +10,16 @@ import {
 } from '../world/world_generator.js';
 
 import { playBlockSound } from '../audio/sound.js';
-import { isBlockLiquid, getMiningTimeSeconds, isCorrectToolForDrops } from './block_properties.js';
+import {
+    isBlockLiquid,
+    isBlockSolid,
+    getMiningTimeSeconds,
+    isCorrectToolForDrops
+} from './block_properties.js';
+import {
+    getBlockCollisionBounds,
+    getBlockSelectionBounds
+} from './block_models.js';
 import { isPlaceableBlock } from '../items/inventory.js';
 
 const BLOCK_SIZE = 1;
@@ -380,7 +389,7 @@ export function setupBlockSystem(
         const position = hit.block.position.clone().add(normal.multiplyScalar(BLOCK_SIZE));
         position.set(Math.round(position.x), Math.round(position.y), Math.round(position.z));
 
-        if (playerIntersectsBlock(position) || blockExistsAt(position)) return;
+        if (playerIntersectsBlock(position, blockType) || blockExistsAt(position)) return;
         if (!inventory?.consumeSelected?.(1)) return;
 
         const blockMap = scene.userData.blockMap;
@@ -476,7 +485,11 @@ export function setupBlockSystem(
         );
     }
 
-    function playerIntersectsBlock(position) {
+    function playerIntersectsBlock(position, blockType) {
+        if (!isBlockSolid(blockType)) {
+            return false;
+        }
+
         const playerWidth = 0.6;
         const playerHeight = player.userData.isCrouching ? 1.2 : 1.8;
         const halfWidth = playerWidth / 2;
@@ -486,13 +499,22 @@ export function setupBlockSystem(
         const playerMaxY = player.position.y + playerHeight;
         const playerMinZ = player.position.z - halfWidth;
         const playerMaxZ = player.position.z + halfWidth;
-        const blockMinX = position.x - 0.5;
-        const blockMaxX = position.x + 0.5;
-        const blockMinY = position.y - 0.5;
-        const blockMaxY = position.y + 0.5;
-        const blockMinZ = position.z - 0.5;
-        const blockMaxZ = position.z + 0.5;
-        return playerMaxX > blockMinX && playerMinX < blockMaxX && playerMaxY > blockMinY && playerMinY < blockMaxY && playerMaxZ > blockMinZ && playerMinZ < blockMaxZ;
+        const localBounds = getBlockCollisionBounds(blockType);
+        const blockMinX = position.x + localBounds.minX;
+        const blockMaxX = position.x + localBounds.maxX;
+        const blockMinY = position.y + localBounds.minY;
+        const blockMaxY = position.y + localBounds.maxY;
+        const blockMinZ = position.z + localBounds.minZ;
+        const blockMaxZ = position.z + localBounds.maxZ;
+
+        return (
+            playerMaxX > blockMinX &&
+            playerMinX < blockMaxX &&
+            playerMaxY > blockMinY &&
+            playerMinY < blockMaxY &&
+            playerMaxZ > blockMinZ &&
+            playerMinZ < blockMaxZ
+        );
     }
 
     function update(delta) {
@@ -504,8 +526,22 @@ export function setupBlockSystem(
 
         currentTarget = getTargetBlock();
         if (currentTarget?.block) {
+            const targetBlock = currentTarget.block;
+            const bounds = getBlockSelectionBounds(
+                targetBlock.userData?.blockType
+            );
+
             selection.visible = true;
-            selection.position.copy(currentTarget.block.position);
+            selection.position.set(
+                targetBlock.position.x + (bounds.minX + bounds.maxX) / 2,
+                targetBlock.position.y + (bounds.minY + bounds.maxY) / 2,
+                targetBlock.position.z + (bounds.minZ + bounds.maxZ) / 2
+            );
+            selection.scale.set(
+                Math.max(0.02, bounds.maxX - bounds.minX),
+                Math.max(0.02, bounds.maxY - bounds.minY),
+                Math.max(0.02, bounds.maxZ - bounds.minZ)
+            );
         } else {
             selection.visible = false;
         }

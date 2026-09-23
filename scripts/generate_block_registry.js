@@ -198,6 +198,30 @@ if (
     );
 }
 
+if (
+    textures.has(
+        'smooth_stone_slab'
+    ) &&
+    files.includes(
+        'smooth_stone.png'
+    )
+) {
+    const slab =
+        textures.get(
+            'smooth_stone_slab'
+        );
+
+    slab.top =
+        texturePath(
+            'smooth_stone.png'
+        );
+
+    slab.bottom =
+        texturePath(
+            'smooth_stone.png'
+        );
+}
+
 const ignoredNames = [
     'destroy_stage_0',
     'destroy_stage_1',

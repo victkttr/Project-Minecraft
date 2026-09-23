@@ -2,8 +2,7 @@ import * as THREE from 'three';
 
 import {
     moveWithCollision,
-    getGroundHeight,
-    checkCeilingCollision,
+    moveVerticallyWithCollision,
     canStand,
     hasGroundAt,
     PLAYER_HEIGHT,
@@ -17,6 +16,14 @@ import {
 import {
     isBlockSolid
 } from '../blocks/block_properties.js';
+
+import {
+    getBlockCollisionBounds
+} from '../blocks/block_models.js';
+
+import {
+    WORLD_MIN_Y
+} from '../world/biomes.js';
 
 
 const WALK_SPEED =
@@ -39,6 +46,16 @@ const MAX_HEALTH =
 
 const SAFE_FALL_DISTANCE =
     3;
+
+// Java Edition: void damage starts 64 blocks below the world's minimum Y.
+const VOID_DAMAGE_Y =
+    WORLD_MIN_Y - 64;
+
+const VOID_DAMAGE_INTERVAL =
+    0.5;
+
+const VOID_DAMAGE_AMOUNT =
+    4;
 
 
 const moveDirection =
@@ -96,6 +113,9 @@ function respawnPlayer(
 
     player.userData.fallPeakY =
         player.position.y;
+
+    player.userData.voidDamageTimer =
+        0;
 
     window.dispatchEvent(
         new CustomEvent(
@@ -193,6 +213,111 @@ function applyFallDamage(
         return true;
 
     }
+
+    return false;
+
+}
+
+function applyVoidDamage(
+    player,
+    delta
+) {
+
+    if (
+        player.position.y >=
+        VOID_DAMAGE_Y
+    ) {
+
+        player.userData.voidDamageTimer =
+            0;
+
+        return false;
+
+    }
+
+    let timer =
+        Number(
+            player.userData.voidDamageTimer
+        ) || 0;
+
+    timer +=
+        Math.max(
+            0,
+            Number(delta) || 0
+        );
+
+    const maxHealth =
+        Number(
+            player.userData.maxHealth
+        ) ||
+        MAX_HEALTH;
+
+    let health =
+        Number.isFinite(
+            Number(
+                player.userData.health
+            )
+        )
+            ? Number(
+                player.userData.health
+            )
+            : maxHealth;
+
+    while (
+        timer >=
+        VOID_DAMAGE_INTERVAL
+    ) {
+
+        timer -=
+            VOID_DAMAGE_INTERVAL;
+
+        health =
+            Math.max(
+                0,
+                health -
+                    VOID_DAMAGE_AMOUNT
+            );
+
+        player.userData.health =
+            health;
+
+        window.dispatchEvent(
+            new CustomEvent(
+                'project-minecraft-player-damage',
+                {
+                    detail: {
+                        cause:
+                            'void',
+                        damage:
+                            VOID_DAMAGE_AMOUNT,
+                        health,
+                        maxHealth,
+                        y:
+                            player.position.y,
+                        voidY:
+                            VOID_DAMAGE_Y
+                    }
+                }
+            )
+        );
+
+        if (health <= 0) {
+
+            player.userData.voidDamageTimer =
+                0;
+
+            respawnPlayer(
+                player
+            );
+
+            return true;
+
+        }
+
+    }
+
+    player.userData.voidDamageTimer =
+        timer;
 
     return false;
 
@@ -506,9 +631,15 @@ function getGroundBlockType(
 
                 }
 
+                const collisionBounds =
+                    getBlockCollisionBounds(
+                        block.userData
+                            ?.blockType
+                    );
+
                 const blockTop =
                     block.position.y +
-                    0.5;
+                    collisionBounds.maxY;
 
                 if (
                     blockTop <=
@@ -579,6 +710,10 @@ export function createPlayer(
     player.userData
         .fallPeakY =
         player.position.y;
+
+    player.userData
+        .voidDamageTimer =
+        0;
 
     player.userData
         .isGrounded =
@@ -817,36 +952,13 @@ export function updatePlayer(
             vertical -= creativeSpeed * dt;
         }
 
-        if (vertical > 0) {
-            const oldY = player.position.y;
-            const proposedY = oldY + vertical;
-            const ceiling = checkCeilingCollision(
+        if (vertical !== 0) {
+            moveVerticallyWithCollision(
                 player,
+                vertical,
                 blockMap,
-                oldY,
-                proposedY,
                 PLAYER_HEIGHT
             );
-
-            player.position.y =
-                ceiling === null
-                    ? proposedY
-                    : ceiling - PLAYER_HEIGHT - 0.001;
-        }
-        else if (vertical < 0) {
-            const proposedY =
-                player.position.y + vertical;
-            const ground =
-                getGroundHeight(
-                    player,
-                    blockMap
-                );
-
-            player.position.y =
-                ground !== -Infinity &&
-                proposedY < ground
-                    ? ground
-                    : proposedY;
         }
 
         player.userData.velocityY = 0;
@@ -867,6 +979,15 @@ export function updatePlayer(
             false,
             dt
         );
+
+        if (
+            applyVoidDamage(
+                player,
+                dt
+            )
+        ) {
+            return;
+        }
 
         return;
 
@@ -993,55 +1114,29 @@ export function updatePlayer(
     velocityY -=
         GRAVITY * dt;
 
-    const proposedY =
-        oldY + velocityY * dt;
-
-    if (velocityY > 0) {
-
-        const ceiling =
-            checkCeilingCollision(
-                player,
-                blockMap,
-                oldY,
-                proposedY,
-                collisionHeight
-            );
-
-        if (ceiling !== null) {
-            player.position.y = ceiling - collisionHeight - 0.001;
-            velocityY = 0;
-        }
-        else {
-            player.position.y = proposedY;
-        }
-
-    }
-    else {
-        player.position.y = proposedY;
-    }
-
-    const groundHeight =
-        getGroundHeight(
+    const verticalCollision =
+        moveVerticallyWithCollision(
             player,
-            blockMap
+            velocityY * dt,
+            blockMap,
+            collisionHeight
         );
 
     if (
-        groundHeight !== -Infinity &&
-        player.position.y <= groundHeight
+        verticalCollision.ceiling &&
+        velocityY > 0
     ) {
-
-        player.position.y = groundHeight;
-
-        if (velocityY < 0) {
-            velocityY = 0;
-        }
-
-        grounded = true;
-
+        velocityY = 0;
     }
-    else {
-        grounded = false;
+
+    grounded =
+        verticalCollision.grounded;
+
+    if (
+        grounded &&
+        velocityY < 0
+    ) {
+        velocityY = 0;
     }
 
     if (!grounded) {
@@ -1116,6 +1211,15 @@ export function updatePlayer(
     if (grounded) {
         player.userData.fallPeakY =
             player.position.y;
+    }
+
+    if (
+        applyVoidDamage(
+            player,
+            dt
+        )
+    ) {
+        return;
     }
 
     if (

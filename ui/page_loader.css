@@ -1,244 +1,195 @@
-.pm-page-loader {
+/* Shared full-page loader. Visual tokens come from /ui/theme.css. */
+#project-minecraft-loader {
     position: fixed;
-
     inset: 0;
-
-    z-index: 99999;
-
+    z-index: 2147483647;
     display: flex;
     align-items: center;
     justify-content: center;
-
-    background:
-        rgba(5, 8, 12, 0.94);
-
-    backdrop-filter:
-        blur(10px);
-
-    opacity: 0;
-    visibility: hidden;
-
-    pointer-events: none;
-
-    transition:
-        opacity 180ms ease,
-        visibility 180ms ease;
-}
-
-.pm-page-loader.visible {
+    overflow: hidden;
+    padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    background: var(--ui-bg-page, #05080c);
+    color: var(--ui-text, #fff);
+    font-family: var(--ui-font, "Minecraftia", "Trebuchet MS", Arial, sans-serif);
     opacity: 1;
     visibility: visible;
-
     pointer-events: all;
+    transition: opacity 360ms ease, visibility 360ms ease;
 }
 
-.pm-loader-content {
+#project-minecraft-loader.pm-loader-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.pm-loader-video {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scale(1.025);
+    filter: brightness(.62) saturate(.78) contrast(1.04);
+}
+
+.pm-loader-background-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background:
+        radial-gradient(circle at 50% 42%, rgba(35, 67, 88, .18), rgba(3, 6, 9, .50) 58%, rgba(2, 4, 7, .78) 100%),
+        linear-gradient(180deg, rgba(0, 0, 0, .08), rgba(0, 0, 0, .44));
+}
+
+.pm-loader-background-overlay::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(0,0,0,.22), transparent 34%, transparent 66%, rgba(0,0,0,.22));
+}
+
+.pm-loader-inner {
+    position: relative;
+    z-index: 3;
     display: flex;
     flex-direction: column;
-
     align-items: center;
     justify-content: center;
-
-    gap: 22px;
-
-    transform:
-        translateY(-10px);
+    gap: clamp(18px, 3vh, 28px);
+    width: min(520px, 100%);
+    transform: translateY(-1.5vh);
+    text-align: center;
+    user-select: none;
 }
 
 .pm-loader-cubes {
-    height: 42px;
-
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-
-    gap: 9px;
-
+    gap: clamp(7px, 1.2vw, 11px);
+    min-height: 52px;
     perspective: 500px;
 }
 
+.pm-loader-cubes::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -8px;
+    width: 124px;
+    height: 24px;
+    transform: translateX(-50%);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .30);
+    filter: blur(14px);
+}
+
 .pm-loader-cube {
-    width: 18px;
-    height: 18px;
-
+    position: relative;
     display: block;
-
-    background:
-        linear-gradient(
-            135deg,
-            #83c56c 0%,
-            #5b914a 48%,
-            #365f32 49%,
-            #294728 100%
-        );
-
-    border:
-        1px solid
-        rgba(255, 255, 255, 0.16);
-
+    width: clamp(15px, 2.1vw, 19px);
+    aspect-ratio: 1;
+    border: 1px solid rgba(255,255,255,.20);
+    background: linear-gradient(135deg, #91d376 0 43%, #70af59 43% 53%, #3f7139 53% 100%);
     box-shadow:
-        inset -4px -4px 0
-        rgba(0, 0, 0, 0.18),
-        0 5px 14px
-        rgba(0, 0, 0, 0.25);
-
-    transform-style:
-        preserve-3d;
-
-    animation:
-        pmCubeRotate
-        1.15s
-        ease-in-out
-        infinite;
+        inset -4px -4px 0 rgba(0,0,0,.20),
+        inset 3px 3px 0 rgba(255,255,255,.10),
+        0 7px 18px rgba(0,0,0,.40);
+    transform-style: preserve-3d;
+    animation: pmLoaderCube 1.15s ease-in-out infinite;
 }
 
-.pm-loader-cube:nth-child(2) {
-    animation-delay:
-        0.12s;
+.pm-loader-cube:nth-child(2) { animation-delay: .11s; }
+.pm-loader-cube:nth-child(3) { animation-delay: .22s; }
+.pm-loader-cube:nth-child(4) { animation-delay: .33s; }
+
+@keyframes pmLoaderCube {
+    0%, 100% { transform: translateY(0) rotateX(0deg) rotateY(0deg); }
+    30% { transform: translateY(-9px) rotateX(90deg) rotateY(45deg); }
+    60% { transform: translateY(0) rotateX(180deg) rotateY(90deg); }
 }
 
-.pm-loader-cube:nth-child(3) {
-    animation-delay:
-        0.24s;
-}
-
-.pm-loader-cube:nth-child(4) {
-    animation-delay:
-        0.36s;
-}
-
-@keyframes pmCubeRotate {
-
-    0% {
-        transform:
-            translateY(0)
-            rotateX(0deg)
-            rotateY(0deg);
-    }
-
-    25% {
-        transform:
-            translateY(-9px)
-            rotateX(90deg)
-            rotateY(45deg);
-    }
-
-    50% {
-        transform:
-            translateY(0)
-            rotateX(180deg)
-            rotateY(90deg);
-    }
-
-    75% {
-        transform:
-            translateY(-5px)
-            rotateX(270deg)
-            rotateY(135deg);
-    }
-
-    100% {
-        transform:
-            translateY(0)
-            rotateX(360deg)
-            rotateY(180deg);
-    }
-
-}
-
-.pm-loader-text {
+.pm-loader-copy {
     display: flex;
     flex-direction: column;
-
     align-items: center;
-
     gap: 7px;
-
-    text-align: center;
+    width: 100%;
 }
 
 .pm-loader-title {
-    color:
-        #ffffff;
-
-    font-family:
-        var(
-            --ui-font,
-            Arial,
-            sans-serif
-        );
-
-    font-size: 11px;
-
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 28px;
+    color: var(--ui-text, #fff);
+    font-size: clamp(13px, 1.7vw, 18px);
     font-weight: 900;
-
-    letter-spacing:
-        1.6px;
-
-    text-transform:
-        uppercase;
+    line-height: 1.2;
+    letter-spacing: clamp(1.6px, .3vw, 2.6px);
+    text-transform: uppercase;
+    text-shadow: 0 3px 10px rgba(0,0,0,.55);
 }
 
-.pm-loader-subtitle {
-    color:
-        rgba(255, 255, 255, 0.38);
+.pm-loader-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transform: translateY(1px);
+}
 
-    font-family:
-        var(
-            --ui-font,
-            Arial,
-            sans-serif
-        );
+.pm-loader-dot {
+    width: 3px;
+    height: 3px;
+    background: currentColor;
+    opacity: .22;
+    animation: pmLoaderDot 1s ease-in-out infinite;
+}
 
-    font-size: 7px;
+.pm-loader-dot:nth-child(2) { animation-delay: .14s; }
+.pm-loader-dot:nth-child(3) { animation-delay: .28s; }
 
+@keyframes pmLoaderDot {
+    0%, 65%, 100% { opacity: .20; transform: translateY(0); }
+    32% { opacity: 1; transform: translateY(-2px); }
+}
+
+.pm-loader-subtitle,
+.pm-loader-brand {
+    color: var(--ui-text-muted, rgba(255,255,255,.42));
+    font-size: clamp(6px, .8vw, 8px);
     font-weight: 700;
-
-    letter-spacing:
-        1.3px;
-
-    text-transform:
-        uppercase;
+    letter-spacing: clamp(1.4px, .28vw, 2.2px);
+    text-transform: uppercase;
 }
 
-.pm-loader-dots::after {
-    content: "";
-
-    animation:
-        pmLoaderDots
-        1.3s
-        steps(4, end)
-        infinite;
+.pm-loader-brand {
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    white-space: nowrap;
+    opacity: .72;
 }
 
-@keyframes pmLoaderDots {
-
-    0% {
-        content: "";
-    }
-
-    25% {
-        content: ".";
-    }
-
-    50% {
-        content: "..";
-    }
-
-    75%,
-    100% {
-        content: "...";
-    }
-
+@media (max-width: 620px) {
+    .pm-loader-inner { gap: 17px; }
+    .pm-loader-cubes { min-height: 44px; }
+    .pm-loader-title { font-size: 12px; letter-spacing: 1.6px; }
 }
 
-@media (
-    prefers-reduced-motion: reduce
-) {
+@media (max-height: 480px) {
+    .pm-loader-inner { transform: none; gap: 12px; }
+    .pm-loader-brand { display: none; }
+}
 
-    .pm-loader-cube {
-        animation:
-            none;
-    }
-
+@media (prefers-reduced-motion: reduce) {
+    #project-minecraft-loader { transition-duration: 1ms; }
+    .pm-loader-cube,
+    .pm-loader-dot { animation: none; }
 }

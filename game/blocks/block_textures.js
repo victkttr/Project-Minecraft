@@ -25,6 +25,87 @@ const blockMaterialCache =
 const instancedResourceCache =
     new WeakMap();
 
+function configureVerticalTextureSheet(
+    texture,
+    path
+) {
+    const image =
+        texture?.image;
+
+    const width =
+        Number(
+            image?.naturalWidth ||
+            image?.videoWidth ||
+            image?.width
+        ) || 0;
+
+    const height =
+        Number(
+            image?.naturalHeight ||
+            image?.videoHeight ||
+            image?.height
+        ) || 0;
+
+    if (
+        width <= 0 ||
+        height <= width ||
+        height % width !== 0
+    ) {
+        return;
+    }
+
+    const frameCount =
+        Math.max(
+            1,
+            Math.floor(height / width)
+        );
+
+    texture.wrapS =
+        THREE.ClampToEdgeWrapping;
+
+    texture.wrapT =
+        THREE.ClampToEdgeWrapping;
+
+    texture.repeat.set(
+        1,
+        1 / frameCount
+    );
+
+    // Minecraft vertical animation sheets store frame 0 at the top. Three's
+    // UV origin is at the bottom after texture upload, so offset to that row.
+    texture.offset.set(
+        0,
+        1 - 1 / frameCount
+    );
+
+    texture.userData =
+        texture.userData || {};
+
+    texture.userData.frameCount =
+        frameCount;
+
+    const normalizedPath =
+        String(path || '')
+            .toLowerCase();
+
+    if (
+        normalizedPath.includes('water_still') ||
+        normalizedPath.includes('water_flow')
+    ) {
+        texture.wrapS =
+            THREE.RepeatWrapping;
+
+        texture.wrapT =
+            THREE.RepeatWrapping;
+
+        animatedTextures.add(
+            texture
+        );
+    }
+
+    texture.needsUpdate = true;
+}
+
 function loadTexture(
     path
 ) {
@@ -61,7 +142,14 @@ function loadTexture(
     const texture =
         textureLoader.load(
             path,
-            finishReady,
+            loadedTexture => {
+                configureVerticalTextureSheet(
+                    loadedTexture,
+                    path
+                );
+
+                finishReady();
+            },
             undefined,
             finishReady
         );
@@ -74,71 +162,6 @@ function loadTexture(
 
     texture.colorSpace =
         THREE.SRGBColorSpace;
-
-    const normalizedPath =
-        path.toLowerCase();
-
-    const isThreeFrameLantern =
-        /\/(?:lantern|soul_lantern|copper_lantern|exposed_copper_lantern|weathered_copper_lantern|oxidized_copper_lantern)\.png$/
-            .test(
-                normalizedPath
-            );
-
-    const isSeaLanternSheet =
-        normalizedPath.endsWith(
-            '/sea_lantern.png'
-        );
-
-    if (
-        isThreeFrameLantern ||
-        isSeaLanternSheet
-    ) {
-
-        texture.wrapS =
-            THREE.ClampToEdgeWrapping;
-
-        texture.wrapT =
-            THREE.ClampToEdgeWrapping;
-
-        texture.repeat.set(
-            1,
-            isSeaLanternSheet
-                ? 1 / 5
-                : 1 / 3
-        );
-
-        texture.offset.set(
-            0,
-            0
-        );
-
-    }
-
-    if (
-        normalizedPath.includes(
-            'water_still'
-        ) ||
-        normalizedPath.includes(
-            'water_flow'
-        )
-    ) {
-
-        texture.wrapS =
-            THREE.RepeatWrapping;
-
-        texture.wrapT =
-            THREE.RepeatWrapping;
-
-        texture.repeat.set(
-            1,
-            1 / 32
-        );
-
-        animatedTextures.add(
-            texture
-        );
-
-    }
 
     textureCache.set(
         path,
@@ -240,6 +263,12 @@ function createMaterial(
 
     const isLanternCutout =
         /\/(?:lantern|soul_lantern|copper_lantern|exposed_copper_lantern|weathered_copper_lantern|oxidized_copper_lantern)\.png$/
+            .test(
+                normalizedPath
+            );
+
+    const isTorchCutout =
+        /\/(?:torch|soul_torch|copper_torch|redstone_torch|redstone_torch_off)\.png$/
             .test(
                 normalizedPath
             );
@@ -346,7 +375,7 @@ function createMaterial(
             alphaTest:
                 isLeaves
                     ? 0.5
-                    : isLanternCutout
+                    : (isLanternCutout || isTorchCutout)
                         ? 0.08
                         : 0,
 
@@ -810,7 +839,10 @@ export function getBlockMaterials(
         definition.north ||
         definition.south ||
         definition.east ||
-        definition.west;
+        definition.west ||
+        definition.bottom ||
+        definition.top ||
+        Object.values(definition)[0];
 
     const top =
         definition.top ||
@@ -1238,13 +1270,23 @@ function updateWaterAnimation(
         animatedTextures
     ) {
 
+        const frameCount =
+            Math.max(
+                1,
+                Number(
+                    texture.userData
+                        ?.frameCount
+                ) || 32
+            );
+
         texture.offset.y =
             1 -
             (
-                waterFrame +
+                waterFrame %
+                frameCount +
                 1
             ) /
-            32;
+            frameCount;
 
     }
 

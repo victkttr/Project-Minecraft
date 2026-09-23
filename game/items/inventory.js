@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { BLOCK_REGISTRY } from '../blocks/block_registry.js';
+import {
+    getRepresentativeBlockTexture,
+    isTorchBlock,
+    shouldUseSpriteHeldModel
+} from '../blocks/block_models.js';
 import { resolveItemIconPath } from './item_icons.js';
 import { findCraftingRecipe } from './crafting_recipes.js';
 import {
@@ -206,8 +211,21 @@ function loadBlockIconImage(path) {
 function drawAffineFace(context, image, p0, p1, p3) {
     if (!image) return;
 
-    const width = image.naturalWidth || image.width || 16;
-    const height = image.naturalHeight || image.height || 16;
+    const width =
+        image.naturalWidth ||
+        image.width ||
+        16;
+
+    const imageHeight =
+        image.naturalHeight ||
+        image.height ||
+        16;
+
+    const height =
+        imageHeight > width &&
+        imageHeight % width === 0
+            ? width
+            : imageHeight;
 
     context.save();
     context.imageSmoothingEnabled = false;
@@ -234,6 +252,10 @@ function drawAffineFace(context, image, p0, p1, p3) {
 
     context.drawImage(
         image,
+        0,
+        0,
+        width,
+        height,
         0,
         0,
         width,
@@ -473,6 +495,35 @@ function createItemImage(type) {
     if (
         BLOCK_REGISTRY[type]
     ) {
+        if (
+            isTorchBlock(type) ||
+            shouldUseSpriteHeldModel(type)
+        ) {
+            const img =
+                document.createElement(
+                    'img'
+                );
+
+            img.className =
+                'mc-item-icon mc-flat-block-item-icon';
+
+            img.alt =
+                type;
+
+            img.draggable =
+                false;
+
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.src =
+                getRepresentativeBlockTexture(
+                    BLOCK_REGISTRY[type]
+                ) ||
+                '/textures/block/stone.png';
+
+            return img;
+        }
+
         return createBlockItemImage(
             type
         );
