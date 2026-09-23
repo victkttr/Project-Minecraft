@@ -217,20 +217,37 @@ function renderWorlds() {
 }
 
 function getServerBaseUrl() {
-    const custom = localStorage.getItem(MULTIPLAYER_SERVER_KEY)?.trim();
-    if (custom) {
-        return custom.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/$/, '');
+    const stored = localStorage.getItem(MULTIPLAYER_SERVER_KEY)?.trim() || '';
+    const pageIsLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+    const storedIsLocal = /^(?:wss?|https?):\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(stored);
+    const configured = (!pageIsLocal && storedIsLocal ? '' : stored)
+        || import.meta.env.VITE_MULTIPLAYER_SERVER_URL?.trim()
+        || '';
+
+    if (configured) {
+        const httpUrl = configured
+            .replace(/^ws:/i, location.protocol === 'https:' ? 'https:' : 'http:')
+            .replace(/^wss:/i, 'https:')
+            .replace(/\/$/, '');
+
+        // Se a variável apontar para a Function WebSocket da Vercel, o diretório
+        // de salas vive ao lado dela em /api/rooms.
+        if (/\/api\/multiplayer-ws$/i.test(httpUrl)) {
+            return httpUrl.replace(/\/multiplayer-ws$/i, '');
+        }
+
+        // Relays dedicados antigos continuam expondo /rooms na raiz.
+        return httpUrl;
     }
 
-    // O Vite encaminha esta rota para o relay local na porta configurada
-    // pelo servidor. Assim a UI não depende de acessar :8787 diretamente,
-    // evitando mixed-content e problemas de porta no navegador.
-    return `${location.origin}/multiplayer-api`;
+    // Em desenvolvimento o Vite faz proxy de /api/rooms para :8787.
+    // Em produção esta mesma URL é uma Vercel Function.
+    return `${location.origin}/api`;
 }
 
 async function fetchRooms() {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1800);
+    const timeout = setTimeout(() => controller.abort(), 6000);
     try {
         const startedAt = performance.now();
         const response = await fetch(`${getServerBaseUrl()}/rooms`, {
@@ -254,7 +271,7 @@ function renderLanRooms(rooms) {
     discoveredRooms = rooms;
 
     if (!rooms.length) {
-        lanList.appendChild(emptyState('NENHUMA PARTIDA ENCONTRADA', 'Inicie o servidor multiplayer e crie uma sala para ela aparecer aqui.'));
+        lanList.appendChild(emptyState('NENHUMA PARTIDA ENCONTRADA', 'Crie uma sala multiplayer para ela aparecer aqui.'));
         return;
     }
 
@@ -270,7 +287,7 @@ function renderLanRooms(rooms) {
         copy.append(title, meta);
         const badge = document.createElement('span');
         badge.className = 'lan-badge';
-        badge.textContent = 'LAN';
+        badge.textContent = room.lan ? 'LAN' : 'ONLINE';
         row.append(copy, badge);
         row.addEventListener('click', () => {
             roomCodeInput.value = room.code;

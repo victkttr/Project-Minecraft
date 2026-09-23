@@ -71,6 +71,22 @@ function copyStaticFolders() {
 export default defineConfig({
     server: {
         proxy: {
+            // Rotas usadas pelo build de produção. Localmente o Vite encaminha
+            // para o relay Node em :8787; na Vercel /api é atendido por Functions.
+            '/api/rooms': {
+                target: multiplayerHttpTarget,
+                changeOrigin: true,
+                rewrite: path => path.replace(/^\/api\/rooms/, '/rooms')
+            },
+
+            '/api/multiplayer-ws': {
+                target: multiplayerWsTarget,
+                changeOrigin: true,
+                ws: true,
+                rewrite: path => path.replace(/^\/api\/multiplayer-ws/, '/')
+            },
+
+            // Mantidos por compatibilidade com builds/saves antigos.
             '/multiplayer-api': {
                 target: multiplayerHttpTarget,
                 changeOrigin: true,

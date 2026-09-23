@@ -36,7 +36,7 @@ const PROTOCOL_VERSION = 'pm-mp-3';
 const PLAYER_STATE_INTERVAL = 0.1;
 const ENVIRONMENT_SYNC_INTERVAL = 4;
 const LATENCY_INTERVAL = 3;
-const RECONNECT_LIMIT = 4;
+const RECONNECT_LIMIT = 10;
 
 function safeParse(value, fallback = null) {
     try { return value ? JSON.parse(value) : fallback; }
@@ -72,17 +72,34 @@ function getPlayerName() {
 }
 
 function getServerWebSocketUrl() {
-    const custom = localStorage.getItem(MULTIPLAYER_SERVER_KEY)?.trim();
-    if (custom) {
-        if (/^wss?:\/\//i.test(custom)) return custom.replace(/\/$/, '');
-        return custom
-            .replace(/^https:/i, 'wss:')
-            .replace(/^http:/i, 'ws:')
-            .replace(/\/$/, '');
+    const stored = localStorage.getItem(MULTIPLAYER_SERVER_KEY)?.trim() || '';
+    const pageIsLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+    const storedIsLocal = /^(?:wss?|https?):\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(stored);
+    let configured = (!pageIsLocal && storedIsLocal ? '' : stored)
+        || import.meta.env.VITE_MULTIPLAYER_SERVER_URL?.trim()
+        || '';
+
+    if (configured) {
+        configured = configured.replace(/\/$/, '');
+
+        // Uma página HTTPS não pode abrir ws:// por mixed content.
+        if (location.protocol === 'https:') {
+            configured = configured
+                .replace(/^ws:/i, 'wss:')
+                .replace(/^http:/i, 'wss:')
+                .replace(/^https:/i, 'wss:');
+        }
+        else {
+            configured = configured
+                .replace(/^https:/i, 'wss:')
+                .replace(/^http:/i, 'ws:');
+        }
+
+        return configured;
     }
 
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${protocol}//${location.host}/multiplayer-ws`;
+    return `${protocol}//${location.host}/api/multiplayer-ws`;
 }
 
 function createNameSprite(name) {
