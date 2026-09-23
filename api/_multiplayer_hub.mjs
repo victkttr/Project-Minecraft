@@ -12,9 +12,36 @@ const localClients = new Set();
 let subscriberStarted = false;
 let subscriber = null;
 
+function getRedisUrl() {
+    const preferredKeys = [
+        'REDIS_URL',
+        'Redis_REDIS_URL',
+        'REDIS_REDIS_URL'
+    ];
+
+    for (const key of preferredKeys) {
+        const value = process.env[key]?.trim();
+        if (value) return { key, value };
+    }
+
+    // Integrações da Vercel podem aplicar um prefixo customizado, por exemplo
+    // `Redis_REDIS_URL`. Aceitamos qualquer variável que termine em REDIS_URL
+    // como fallback, sem exigir configuração manual adicional no projeto.
+    for (const [key, rawValue] of Object.entries(process.env)) {
+        if (!/(^|_)REDIS_URL$/i.test(key)) continue;
+        const value = String(rawValue || '').trim();
+        if (value) return { key, value };
+    }
+
+    return null;
+}
+
 function createRedisClient() {
-    const url = process.env.REDIS_URL?.trim();
-    if (!url) return null;
+    const redisConfig = getRedisUrl();
+    if (!redisConfig) return null;
+
+    const { key, value: url } = redisConfig;
+    console.info(`[Multiplayer/Redis] Usando variável de ambiente: ${key}`);
 
     const client = new Redis(url, {
         maxRetriesPerRequest: null,
@@ -321,7 +348,7 @@ async function broadcastNormalizedState(code) {
 }
 
 async function createRoomForClient(client, data) {
-    if (!redis) return { error: 'REDIS_URL não configurado no servidor multiplayer.' };
+    if (!redis) return { error: 'Redis não configurado no servidor multiplayer.' };
 
     let code = null;
     let created = false;
@@ -369,7 +396,7 @@ async function createRoomForClient(client, data) {
 }
 
 async function joinRoomForClient(client, codeValue) {
-    if (!redis) return { error: 'REDIS_URL não configurado no servidor multiplayer.' };
+    if (!redis) return { error: 'Redis não configurado no servidor multiplayer.' };
 
     const code = sanitizeText(codeValue, 10).toUpperCase();
     const room = await loadRoom(code);
@@ -527,7 +554,7 @@ async function handleMessage(client, rawMessage) {
         send(client, {
             type: 'error',
             code: 'SERVER_CONFIG',
-            message: 'Multiplayer da Vercel sem Redis. Configure REDIS_URL no projeto.'
+            message: 'Multiplayer da Vercel sem Redis. Conecte uma integração Redis ao projeto.'
         });
         return;
     }
