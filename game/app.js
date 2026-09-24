@@ -76,6 +76,14 @@ import {
 } from './player/held_item.js';
 
 import {
+    createFluidSimulator
+} from './fluids/fluid_simulator.js';
+
+import {
+    createMobSystem
+} from './mobs/mob_system.js';
+
+import {
     setupHUD
 } from './ui/hud.js';
 
@@ -497,6 +505,12 @@ const blockSystem =
         }
     );
 
+const fluidSystem =
+    createFluidSimulator({
+        scene,
+        blocks
+    });
+
 multiplayerSystem =
     setupMultiplayer({
         scene,
@@ -513,6 +527,15 @@ multiplayerSystem =
             () => playerVisuals.getMotionState(),
         getLookPitch:
             () => keys.getLookPitch?.() ?? camera.rotation.x
+    });
+
+const mobSystem =
+    createMobSystem({
+        scene,
+        player,
+        // Until entity state has server authority, keep local mobs out of
+        // multiplayer rather than allowing clients to diverge.
+        enabled: !multiplayerSystem
     });
 
 cheatsSystem =
@@ -810,6 +833,10 @@ function animate() {
         cameraSystem
             .prepareForPlayerUpdate();
 
+        fluidSystem.update(
+            delta
+        );
+
         updatePlayer(
             player,
             camera,
@@ -825,6 +852,10 @@ function animate() {
         );
 
         heldItemSystem.update();
+
+        mobSystem.update(
+            delta
+        );
 
         cameraSystem
             .capturePlayerEyeHeight();
@@ -1019,6 +1050,12 @@ window.addEventListener(
             ?.dispose?.();
 
         cameraSystem
+            .dispose();
+
+        fluidSystem
+            .dispose();
+
+        mobSystem
             .dispose();
 
         heldItemSystem

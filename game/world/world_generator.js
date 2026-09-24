@@ -39,6 +39,19 @@ import {
 } from '../blocks/block_models.js';
 
 import {
+    createFluidChunkMesh
+} from '../fluids/fluid_renderer.js';
+
+import {
+    getFluidDefinitionForBlockType,
+    isFluidBlockType
+} from '../fluids/fluid_definition.js';
+
+import {
+    ensureFluidStateOnBlock
+} from '../fluids/fluid_state.js';
+
+import {
     BIOMES,
     SEA_LEVEL,
     WORLD_MIN_Y,
@@ -1081,6 +1094,18 @@ function addBlock(
             y,
             z
         );
+
+    if (isFluidBlockType(blockType)) {
+        ensureFluidStateOnBlock(block);
+
+        // Fluids restored from a saved world edit must resume simulation after
+        // their chunk materializes. Natural/generated ocean cells stay static
+        // until a nearby mutation wakes them, avoiding a world-wide scan.
+        if (hasWorldEditAt(scene, x, y, z)) {
+            block.userData.fluidDynamic = true;
+            block.userData.fluidNeedsInitialTick = true;
+        }
+    }
 
     appendBlockToArray(
         blocks,
@@ -2873,6 +2898,15 @@ function removeChunkRender(
             ) {
                 object.dispose();
             }
+
+            // Fluid meshes own dynamically rebuilt BufferGeometry. Materials
+            // are registry/cache resources and must stay shared.
+            if (
+                object.userData?.isFluidRenderMesh &&
+                object.geometry
+            ) {
+                object.geometry.dispose();
+            }
         }
     );
 
@@ -3135,11 +3169,6 @@ function rebuildChunkRender(
                 blockType
             );
 
-        const water =
-            isWaterRenderType(
-                blockType
-            );
-
         let renderGeometry =
             resources.geometry;
 
@@ -3173,81 +3202,51 @@ if (
 }
 
 if (
-    water
+    liquid
 ) {
+    const definition =
+        getFluidDefinitionForBlockType(
+            blockType
+        );
+
     const topResources =
         getBlockInstancedResources(
-            blockType,
+            definition?.renderTopBlock || blockType,
             waterTopGeometry
         );
 
     const sideResources =
         getBlockInstancedResources(
-            'water_flow',
+            definition?.renderSideBlock || blockType,
             waterSideGeometry
         );
 
     const topMaterial =
-        Array.isArray(
-            topResources.material
-        )
+        Array.isArray(topResources.material)
             ? topResources.material[0]
             : topResources.material;
 
     const sideMaterial =
-        Array.isArray(
-            sideResources.material
-        )
+        Array.isArray(sideResources.material)
             ? sideResources.material[0]
             : sideResources.material;
 
-    appendWaterChunkMeshes(
-        group,
-        blockMap,
-        blockType,
-        entries,
-        originX,
-        originZ,
-        topMaterial,
-        sideMaterial
-    );
+    const fluidMesh =
+        createFluidChunkMesh({
+            blockMap,
+            entries,
+            blockType,
+            originX,
+            originZ,
+            topMaterial,
+            sideMaterial
+        });
+
+    if (fluidMesh) {
+        group.add(fluidMesh);
+    }
 
     continue;
-}
-
-if (
-    liquid
-) {
-    renderGeometry =
-        waterTopGeometry;
-
-    if (
-        Array.isArray(
-            resources.material
-        )
-    ) {
-        renderMaterial =
-            resources.material[2] ||
-            resources.material[0];
-    }
-
-    const materials =
-        Array.isArray(
-            renderMaterial
-        )
-            ? renderMaterial
-            : [
-                renderMaterial
-            ];
-
-    for (
-        const liquidMaterial
-        of materials
-    ) {
-        prepareWaterMaterial(
-            liquidMaterial
-        );
-    }
 }
 
 const mesh =
@@ -5637,7 +5636,8 @@ export function addRuntimeBlock(
     blockType,
     x,
     y,
-    z
+    z,
+    options = {}
 ) {
     ensureWorldStores(scene);
 
@@ -5653,13 +5653,20 @@ export function addRuntimeBlock(
         );
 
     if (block) {
-        rememberEdit(
-            scene,
-            x,
-            y,
-            z,
-            blockType
-        );
+        if (options.rememberEdit !== false) {
+            rememberEdit(
+                scene,
+                x,
+                y,
+                z,
+                blockType
+            );
+        }
+
+        if (isFluidBlockType(blockType)) {
+            block.userData.fluidDynamic = true;
+            block.userData.fluidNeedsInitialTick = true;
+        }
     }
 
     return block;
@@ -5668,7 +5675,8 @@ export function addRuntimeBlock(
 export function removeRuntimeBlock(
     scene,
     blocks,
-    block
+    block,
+    options = {}
 ) {
     ensureWorldStores(scene);
 
@@ -5715,13 +5723,15 @@ export function removeRuntimeBlock(
         block.userData.removed = true;
     }
 
-    rememberEdit(
-        scene,
-        x,
-        y,
-        z,
-        null
-    );
+    if (options.rememberEdit !== false) {
+        rememberEdit(
+            scene,
+            x,
+            y,
+            z,
+            null
+        );
+    }
 
     unregisterBlockFromChunk(
         scene,

@@ -18,6 +18,11 @@ import {
 } from '../blocks/block_properties.js';
 
 import {
+    samplePlayerFluidVolumes,
+    updatePlayerFluidVitals
+} from '../fluids/fluid_physics.js';
+
+import {
     getBlockCollisionBounds
 } from '../blocks/block_models.js';
 
@@ -116,6 +121,16 @@ function respawnPlayer(
 
     player.userData.voidDamageTimer =
         0;
+
+    player.userData.oxygen =
+        Number(player.userData.maxOxygen) || 300;
+    player.userData.drownDamageTimer = 0;
+    player.userData.lavaDamageTimer = 0;
+    player.userData.isOnFire = false;
+    player.userData.isInWater = false;
+    player.userData.isUnderwater = false;
+    player.userData.isSwimming = false;
+    player.userData.isInLava = false;
 
     window.dispatchEvent(
         new CustomEvent(
@@ -572,6 +587,38 @@ function updateEyeHeight(
 
 }
 
+function applyPlayerFluidFlags(
+    player,
+    sample,
+    moving = false
+) {
+    const feetInWater = Boolean(sample?.feetInWater);
+    const bodyInWater = Boolean(sample?.bodyInWater);
+    const eyesInWater = Boolean(sample?.eyesInWater);
+    const feetInLava = Boolean(sample?.feetInLava);
+    const bodyInLava = Boolean(sample?.bodyInLava);
+    const eyesInLava = Boolean(sample?.eyesInLava);
+
+    player.userData.feetInWater = feetInWater;
+    player.userData.bodyInWater = bodyInWater;
+    player.userData.eyesInWater = eyesInWater;
+    player.userData.feetInLava = feetInLava;
+    player.userData.bodyInLava = bodyInLava;
+    player.userData.eyesInLava = eyesInLava;
+
+    player.userData.isInWater = feetInWater || bodyInWater || eyesInWater;
+    player.userData.isUnderwater = eyesInWater;
+    player.userData.isSwimming = bodyInWater && Boolean(moving);
+    player.userData.isInLava = feetInLava || bodyInLava || eyesInLava;
+
+    const submergedLayers =
+        Number(feetInWater) +
+        Number(bodyInWater) +
+        Number(eyesInWater);
+
+    player.userData.waterSubmergedAmount = submergedLayers / 3;
+}
+
 function getGroundBlockType(
     player,
     blockMap
@@ -860,6 +907,19 @@ export function createPlayer(
         .waterVelocity =
         new THREE.Vector3();
 
+    player.userData.feetInWater = false;
+    player.userData.bodyInWater = false;
+    player.userData.eyesInWater = false;
+    player.userData.feetInLava = false;
+    player.userData.bodyInLava = false;
+    player.userData.eyesInLava = false;
+    player.userData.isInLava = false;
+    player.userData.maxOxygen = 300;
+    player.userData.oxygen = 300;
+    player.userData.drownDamageTimer = 0;
+    player.userData.lavaDamageTimer = 0;
+    player.userData.isOnFire = false;
+
     return player;
 
 }
@@ -992,6 +1052,21 @@ export function updatePlayer(
         player.rotation.y
     );
 
+    const fluidBefore =
+        samplePlayerFluidVolumes(
+            player,
+            blockMap
+        );
+
+    const activeFluidBefore =
+        fluidBefore.body ||
+        fluidBefore.feet ||
+        fluidBefore.eyes ||
+        null;
+
+    const inFluidBefore =
+        Boolean(activeFluidBefore);
+
     if (
         creative &&
         player.userData.creativeFlying
@@ -1044,10 +1119,25 @@ export function updatePlayer(
         player.userData.isCrouching = false;
         player.userData.isMoving = hasMoveInput || vertical !== 0;
         player.userData.isSprinting = sprintRequested && forward > 0;
-        player.userData.isInWater = false;
-        player.userData.isUnderwater = false;
-        player.userData.isSwimming = false;
-        player.userData.waterSubmergedAmount = 0;
+        const fluidAfterFlight =
+            samplePlayerFluidVolumes(
+                player,
+                blockMap
+            );
+
+        applyPlayerFluidFlags(
+            player,
+            fluidAfterFlight,
+            hasMoveInput || vertical !== 0
+        );
+
+        updatePlayerFluidVitals(
+            player,
+            fluidAfterFlight,
+            dt,
+            applyPlayerDamage
+        );
+
         player.userData.fallPeakY = player.position.y;
 
         updateEyeHeight(
@@ -1073,7 +1163,8 @@ export function updatePlayer(
     let sprinting =
         sprintRequested &&
         forward > 0 &&
-        !crouchRequested;
+        !crouchRequested &&
+        !inFluidBefore;
 
     if (
         crouching &&
@@ -1101,10 +1192,21 @@ export function updatePlayer(
         sprinting = false;
     }
 
+    const swimmingBefore =
+        Boolean(
+            fluidBefore.bodyInWater &&
+            (hasMoveInput || jumping)
+        );
+
+    if (inFluidBefore) {
+        crouching = false;
+        sprinting = false;
+    }
+
     updateEyeHeight(
         player,
         crouching,
-        false,
+        swimmingBefore,
         dt
     );
 
@@ -1120,6 +1222,13 @@ export function updatePlayer(
     }
     else if (sprinting) {
         speed = RUN_SPEED;
+    }
+
+    if (activeFluidBefore?.definition) {
+        speed = Math.min(
+            speed,
+            activeFluidBefore.definition.horizontalSpeed
+        );
     }
 
     let movementX =
@@ -1165,7 +1274,8 @@ export function updatePlayer(
     if (
         jumping &&
         grounded &&
-        !crouching
+        !crouching &&
+        !inFluidBefore
     ) {
 
         velocityY = JUMP_FORCE;
@@ -1188,8 +1298,39 @@ export function updatePlayer(
     const oldY =
         player.position.y;
 
-    velocityY -=
-        GRAVITY * dt;
+    if (activeFluidBefore?.definition) {
+        const fluid = activeFluidBefore.definition;
+
+        velocityY -=
+            GRAVITY *
+            fluid.gravityScale *
+            dt;
+
+        velocityY +=
+            fluid.buoyancy *
+            dt;
+
+        if (jumping) {
+            velocityY +=
+                fluid.riseAcceleration *
+                dt;
+        }
+
+        if (crouchRequested) {
+            velocityY -=
+                fluid.sinkAcceleration *
+                dt;
+        }
+
+        velocityY *=
+            Math.exp(
+                -fluid.drag * dt
+            );
+    }
+    else {
+        velocityY -=
+            GRAVITY * dt;
+    }
 
     const verticalCollision =
         moveVerticallyWithCollision(
@@ -1240,7 +1381,8 @@ export function updatePlayer(
 
     if (
         !wasGrounded &&
-        grounded
+        grounded &&
+        !inFluidBefore
     ) {
 
         const fallPeakY =
@@ -1285,7 +1427,7 @@ export function updatePlayer(
 
     }
 
-    if (grounded) {
+    if (grounded || inFluidBefore) {
         player.userData.fallPeakY =
             player.position.y;
     }
@@ -1301,7 +1443,8 @@ export function updatePlayer(
 
     if (
         grounded &&
-        hasMoveInput
+        hasMoveInput &&
+        !inFluidBefore
     ) {
 
         const stepInterval =
@@ -1348,9 +1491,24 @@ export function updatePlayer(
     player.userData.isCrouching = crouching;
     player.userData.isMoving = hasMoveInput;
     player.userData.isSprinting = sprinting;
-    player.userData.isInWater = false;
-    player.userData.isUnderwater = false;
-    player.userData.isSwimming = false;
-    player.userData.waterSubmergedAmount = 0;
+
+    const fluidAfter =
+        samplePlayerFluidVolumes(
+            player,
+            blockMap
+        );
+
+    applyPlayerFluidFlags(
+        player,
+        fluidAfter,
+        hasMoveInput || jumping
+    );
+
+    updatePlayerFluidVitals(
+        player,
+        fluidAfter,
+        dt,
+        applyPlayerDamage
+    );
 
 }

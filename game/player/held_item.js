@@ -1,100 +1,18 @@
 import * as THREE from 'three';
 
+import { BLOCK_REGISTRY } from '../blocks/block_registry.js';
+import { getTorchTextureCrop } from '../blocks/block_models.js';
+import { resolveItemIconPath } from '../items/item_icons.js';
 import {
-    BLOCK_REGISTRY
-} from '../blocks/block_registry.js';
+    ITEM_PRESENTATION,
+    applyItemDisplayTransform,
+    classifyItemPresentation,
+    getItemDisplayTransform
+} from '../items/item_presentation.js';
+import { getPlayerModelParts } from './player_model.js';
 
-import {
-    resolveItemIconPath
-} from '../items/item_icons.js';
-
-import {
-    getPlayerModelParts
-} from './player_model.js';
-
-const textureLoader =
-    new THREE.TextureLoader();
-
-const textureCache =
-    new Map();
-
-// Held-item proportions are deliberately independent from the world FOV.
-// These values are authored against the dedicated 70-degree viewmodel camera
-// in player_visuals.js and mimic Minecraft's first/third-person presentation.
-const HELD_POSES = Object.freeze({
-    block: {
-        first: {
-            size: 0.40,
-            position: [0.00, -0.665, 0.015],
-            rotation: [0.16, -0.56, 0.18]
-        },
-        third: {
-            size: 0.29,
-            position: [0.00, -0.665, -0.010],
-            rotation: [0.08, -0.34, 0.10]
-        }
-    },
-    slab: {
-        first: {
-            size: 0.40,
-            position: [0.00, -0.665, 0.015],
-            rotation: [0.16, -0.56, 0.18]
-        },
-        third: {
-            size: 0.29,
-            position: [0.00, -0.665, -0.010],
-            rotation: [0.08, -0.34, 0.10]
-        }
-    },
-    sword: {
-        first: {
-            size: 0.72,
-            position: [0.16, -0.50, 0.025],
-            rotation: [-0.05, -0.16, -0.05]
-        },
-        third: {
-            size: 0.58,
-            position: [0.13, -0.52, -0.005],
-            rotation: [0.02, -0.12, 0.02]
-        }
-    },
-    tool: {
-        first: {
-            size: 0.66,
-            position: [0.14, -0.50, 0.020],
-            rotation: [-0.05, -0.15, -0.05]
-        },
-        third: {
-            size: 0.54,
-            position: [0.12, -0.52, -0.005],
-            rotation: [0.01, -0.10, 0.02]
-        }
-    },
-    torch: {
-        first: {
-            size: 0.68,
-            position: [0.09, -0.42, 0.015],
-            rotation: [-0.04, -0.12, -0.38]
-        },
-        third: {
-            size: 0.46,
-            position: [0.06, -0.46, 0.000],
-            rotation: [0, -0.08, -0.28]
-        }
-    },
-    flat: {
-        first: {
-            size: 0.48,
-            position: [0.05, -0.50, 0.010],
-            rotation: [0, -0.10, -0.12]
-        },
-        third: {
-            size: 0.36,
-            position: [0.04, -0.51, -0.005],
-            rotation: [0, -0.08, -0.12]
-        }
-    }
-});
+const textureLoader = new THREE.TextureLoader();
+const textureCache = new Map();
 
 const FLAT_BLOCK_PATTERNS = [
     /(?:^|_)sapling$/,
@@ -108,58 +26,34 @@ const FLAT_BLOCK_PATTERNS = [
     /(?:^|_)sugar_cane$/,
     /(?:^|_)cobweb$/,
     /(?:^|_)rail(?:_on)?$/,
-    /(?:^|_)ladder$/,
     /(?:^|_)seagrass$/,
     /(?:^|_)kelp(?:_plant)?$/,
     /(?:^|_)roots$/,
     /(?:^|_)sprouts$/,
-    /(?:^|_)azalea_plant$/,
-    /(?:^|_)bamboo_(?:stalk|stage0|small_leaves|large_leaves|singleleaf)$/,
     /(?:^|_)mushroom$/,
     /(?:^|_)(?:dandelion|poppy|blue_orchid|allium|azure_bluet|tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|torchflower)$/,
     /(?:^|_)coral_fan$/,
-    /(?:^|_)wall_coral_fan$/,
     /(?:^|_)(?:wheat|carrots|potatoes|beetroots)_stage\d+$/,
     /(?:^|_)nether_wart_stage\d+$/
 ];
 
 function getTexture(path) {
     if (!path) return null;
+    if (textureCache.has(path)) return textureCache.get(path);
 
-    if (textureCache.has(path)) {
-        return textureCache.get(path);
-    }
-
-    const texture =
-        textureLoader.load(path);
-
-    texture.colorSpace =
-        THREE.SRGBColorSpace;
-
-    texture.magFilter =
-        THREE.NearestFilter;
-
-    texture.minFilter =
-        THREE.NearestFilter;
-
-    texture.generateMipmaps =
-        false;
-
-    texture.wrapS =
-        THREE.ClampToEdgeWrapping;
-
-    texture.wrapT =
-        THREE.ClampToEdgeWrapping;
-
+    const texture = textureLoader.load(path);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
     textureCache.set(path, texture);
-
     return texture;
 }
 
 function getBlockFaces(type) {
-    const entry =
-        BLOCK_REGISTRY[type];
-
+    const entry = BLOCK_REGISTRY[type];
     if (!entry) return null;
 
     const fallback =
@@ -173,375 +67,175 @@ function getBlockFaces(type) {
     if (!fallback) return null;
 
     return {
-        right:
-            entry.east ||
-            entry.side ||
-            entry.front ||
-            fallback,
-        left:
-            entry.west ||
-            entry.side ||
-            fallback,
-        top:
-            entry.top ||
-            entry.all ||
-            fallback,
-        bottom:
-            entry.bottom ||
-            entry.all ||
-            fallback,
-        front:
-            entry.front ||
-            entry.south ||
-            entry.side ||
-            fallback,
-        back:
-            entry.back ||
-            entry.north ||
-            entry.side ||
-            fallback
+        right: entry.east || entry.side || entry.front || fallback,
+        left: entry.west || entry.side || fallback,
+        top: entry.top || entry.all || fallback,
+        bottom: entry.bottom || entry.all || fallback,
+        front: entry.front || entry.south || entry.side || fallback,
+        back: entry.back || entry.north || entry.side || fallback
     };
 }
 
 function getBlockSpritePath(type) {
-    const entry =
-        BLOCK_REGISTRY[type];
-
+    const entry = BLOCK_REGISTRY[type];
     if (!entry) return null;
-
-    return (
-        entry.all ||
-        entry.front ||
-        entry.side ||
-        entry.top ||
-        entry.bottom ||
-        Object.values(entry)[0] ||
-        null
-    );
+    return entry.all || entry.front || entry.side || entry.top || entry.bottom || Object.values(entry)[0] || null;
 }
 
 function isSlabType(type) {
-    return /(?:^|_)slab$/i.test(
-        String(type || '')
-    );
+    return /(?:^|_)slab$/i.test(String(type || ''));
 }
 
 function isTorchType(type) {
-    return /(?:^|_)(?:torch|wall_torch)$/i.test(
-        String(type || '')
-    );
+    return /(?:^|_)(?:torch|wall_torch)$/i.test(String(type || ''));
 }
 
 function isFlatBlockType(type) {
-    const id =
-        String(type || '')
-            .toLowerCase();
-
-    // Full blocks keep their cube model even if their names contain words such
-    // as "mushroom" or "coral".
-    if (
-        id.endsWith('_block') ||
-        id.endsWith('_bricks') ||
-        id.endsWith('_planks')
-    ) {
-        return false;
-    }
-
-    return FLAT_BLOCK_PATTERNS.some(
-        pattern => pattern.test(id)
-    );
+    const id = String(type || '').toLowerCase();
+    if (id.endsWith('_block') || id.endsWith('_bricks') || id.endsWith('_planks')) return false;
+    return FLAT_BLOCK_PATTERNS.some(pattern => pattern.test(id));
 }
 
-function resolveVisualKind(type) {
-    const id =
-        String(type || '')
-            .toLowerCase();
-
-    if (!id) return null;
-
-    if (id.endsWith('_sword')) {
-        return 'sword';
-    }
-
-    if (
-        /_(?:pickaxe|axe|shovel|hoe)$/i.test(id)
-    ) {
-        return 'tool';
-    }
-
-    // When Minecraft ships a real item PNG (doors, signs, food, tools, etc.),
-    // that is the authoritative held representation, even if the same ID also
-    // has block textures.
-    if (resolveItemIconPath(id)) {
-        return 'flat';
-    }
-
-    if (isTorchType(id)) {
-        return 'torch';
-    }
-
-    if (isSlabType(id)) {
-        return 'slab';
-    }
-
-    if (
-        BLOCK_REGISTRY[id] &&
-        isFlatBlockType(id)
-    ) {
-        return 'flat';
-    }
-
-    if (BLOCK_REGISTRY[id]) {
-        return 'block';
-    }
-
-    return 'flat';
-}
-
-function getPose(
-    kind,
-    firstPerson
-) {
-    const family =
-        HELD_POSES[kind] ||
-        HELD_POSES.flat;
-
-    return firstPerson
-        ? family.first
-        : family.third;
-}
-
-function applyPose(
-    object,
-    pose
-) {
-    if (!object || !pose) return;
-
-    object.position.set(
-        ...pose.position
-    );
-
-    object.rotation.set(
-        ...pose.rotation,
-        'XYZ'
-    );
-}
-
-function createBlockObject(
-    type,
-    firstPerson,
-    kind = 'block'
-) {
-    const faces =
-        getBlockFaces(type);
-
-    if (!faces) return null;
-
-    const pose =
-        getPose(kind, firstPerson);
-
-    const order = [
-        faces.right,
-        faces.left,
-        faces.top,
-        faces.bottom,
-        faces.front,
-        faces.back
-    ];
-
-    const materials =
-        order.map(path =>
-            new THREE.MeshStandardMaterial({
-                map: getTexture(path),
-                transparent: true,
-                alphaTest: 0.08,
-                roughness: 0.88,
-                metalness: 0,
-                depthTest:
-                    !firstPerson,
-                depthWrite:
-                    !firstPerson
-            })
-        );
-
-    const width =
-        pose.size;
-
-    const height =
-        kind === 'slab'
-            ? pose.size * 0.5
-            : pose.size;
-
-    const mesh =
-        new THREE.Mesh(
-            new THREE.BoxGeometry(
-                width,
-                height,
-                width
-            ),
-            materials
-        );
-
-    applyPose(mesh, pose);
-
-    mesh.castShadow =
-        !firstPerson;
-
-    mesh.receiveShadow =
-        false;
-
-    return mesh;
-}
-
-function createFlatSprite(
-    path,
-    kind,
-    firstPerson
-) {
-    if (!path) return null;
-
-    const pose =
-        getPose(kind, firstPerson);
-
-    const material =
-        new THREE.MeshBasicMaterial({
-            map: getTexture(path),
-            transparent: true,
-            alphaTest: 0.10,
-            side: THREE.DoubleSide,
-            depthTest:
-                !firstPerson,
-            depthWrite:
-                !firstPerson,
-            toneMapped: false
-        });
-
-    const mesh =
-        new THREE.Mesh(
-            new THREE.PlaneGeometry(
-                pose.size,
-                pose.size
-            ),
-            material
-        );
-
-    applyPose(mesh, pose);
-
-    mesh.castShadow =
-        false;
-
-    mesh.receiveShadow =
-        false;
-
-    return mesh;
-}
-
-function createTorchObject(
-    type,
-    firstPerson
-) {
-    const path =
-        resolveItemIconPath(type) ||
-        getBlockSpritePath(type) ||
-        '/textures/block/torch.png';
-
-    if (!path) return null;
-
-    const pose =
-        getPose('torch', firstPerson);
-
-    const group =
-        new THREE.Group();
-
-    const makePlane = () =>
-        new THREE.Mesh(
-            new THREE.PlaneGeometry(
-                pose.size,
-                pose.size
-            ),
-            new THREE.MeshBasicMaterial({
-                map: getTexture(path),
-                transparent: true,
-                alphaTest: 0.10,
-                side: THREE.DoubleSide,
-                depthTest:
-                    !firstPerson,
-                depthWrite:
-                    !firstPerson,
-                toneMapped: false
-            })
-        );
-
-    const front =
-        makePlane();
-
-    const side =
-        makePlane();
-
-    // Two textured planes give the thin Minecraft torch a readable volume
-    // without ever stretching its real PNG over a fake full cube.
-    side.rotation.y =
-        Math.PI / 2;
-
-    group.add(front, side);
-
-    applyPose(group, pose);
-
-    group.traverse(child => {
-        if (child.isMesh) {
-            child.castShadow = false;
-            child.receiveShadow = false;
-        }
+function createSpriteMaterial(path, firstPerson) {
+    return new THREE.MeshBasicMaterial({
+        map: getTexture(path),
+        transparent: true,
+        alphaTest: 0.10,
+        side: THREE.DoubleSide,
+        depthTest: !firstPerson,
+        depthWrite: !firstPerson,
+        toneMapped: false
     });
+}
 
+function createGeneratedItemVisual(path, firstPerson) {
+    if (!path) return null;
+
+    const group = new THREE.Group();
+    group.name = 'generated-item-visual';
+
+    // A generated Minecraft item has a small thickness. Two parallel pixel-art
+    // faces avoid the "single floating sprite" look while keeping the exact PNG.
+    const material = createSpriteMaterial(path, firstPerson);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material.clone());
+    front.position.z = 0.015;
+    back.position.z = -0.015;
+    back.rotation.y = Math.PI;
+    group.add(front, back);
     return group;
 }
 
-function createItemObject(
-    type,
-    firstPerson,
-    kind = null
-) {
-    const id =
-        String(type || '')
-            .toLowerCase();
-
-    const visualKind =
-        kind || resolveVisualKind(id) || 'flat';
-
-    const itemPath =
-        resolveItemIconPath(id);
-
-    const path =
-        itemPath ||
-        getBlockSpritePath(id);
-
+function createCrossBlockVisual(path, firstPerson) {
     if (!path) return null;
-
-    return createFlatSprite(
-        path,
-        visualKind,
-        firstPerson
-    );
+    const group = new THREE.Group();
+    const first = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), createSpriteMaterial(path, firstPerson));
+    const second = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), createSpriteMaterial(path, firstPerson));
+    first.rotation.y = Math.PI / 4;
+    second.rotation.y = -Math.PI / 4;
+    group.add(first, second);
+    return group;
 }
 
-function prepareFirstPersonObject(
-    object
-) {
-    if (!object) return;
+function createBlockVisual(type, firstPerson) {
+    const faces = getBlockFaces(type);
+    if (!faces) return null;
 
+    if (isFlatBlockType(type)) {
+        return createCrossBlockVisual(getBlockSpritePath(type), firstPerson);
+    }
+
+    const order = [faces.right, faces.left, faces.top, faces.bottom, faces.front, faces.back];
+    const materials = order.map(path => new THREE.MeshStandardMaterial({
+        map: getTexture(path),
+        transparent: true,
+        alphaTest: 0.08,
+        roughness: 0.9,
+        metalness: 0,
+        depthTest: !firstPerson,
+        depthWrite: !firstPerson
+    }));
+
+    const slab = isSlabType(type);
+    const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1, slab ? 0.5 : 1, 1),
+        materials
+    );
+
+    if (slab) mesh.position.y = -0.25;
+    return mesh;
+}
+
+function createTorchVisual(type, firstPerson) {
+    const path = resolveItemIconPath(type) || getBlockSpritePath(type) || '/textures/block/torch.png';
+    if (!path) return null;
+
+    // Reuse the Patch V1 torch texture crop instead of stretching the entire
+    // transparent 16x16 PNG across a cube/cross. Vanilla's standing torch is a
+    // slender 2x10x2-pixel cuboid, so the held representation uses that same
+    // silhouette and samples only the real non-transparent strip.
+    const crop = getTorchTextureCrop(type);
+    const geometry = new THREE.BoxGeometry(2 / 16, 10 / 16, 2 / 16);
+    const uv = geometry.getAttribute('uv');
+    const uSpan = crop.uMax - crop.uMin;
+    const vLow = 1 - crop.vMax;
+    const vSpan = crop.vMax - crop.vMin;
+
+    for (let index = 0; index < uv.count; index++) {
+        uv.setXY(
+            index,
+            crop.uMin + uv.getX(index) * uSpan,
+            vLow + uv.getY(index) * vSpan
+        );
+    }
+    uv.needsUpdate = true;
+
+    const material = new THREE.MeshStandardMaterial({
+        map: getTexture(path),
+        transparent: true,
+        alphaTest: 0.08,
+        roughness: 0.9,
+        metalness: 0,
+        depthTest: !firstPerson,
+        depthWrite: !firstPerson
+    });
+
+    return new THREE.Mesh(geometry, material);
+}
+
+function classify(type) {
+    const id = String(type || '').toLowerCase();
+    return classifyItemPresentation(id, {
+        hasBlock: Boolean(BLOCK_REGISTRY[id]),
+        hasItemIcon: Boolean(resolveItemIconPath(id))
+    });
+}
+
+function createVisual(type, firstPerson, category) {
+    const id = String(type || '').toLowerCase();
+    const itemPath = resolveItemIconPath(id);
+
+    if (category === ITEM_PRESENTATION.BLOCK) {
+        return createBlockVisual(id, firstPerson);
+    }
+
+    if (category === ITEM_PRESENTATION.SPECIAL && isTorchType(id)) {
+        return createTorchVisual(id, firstPerson);
+    }
+
+    const path = itemPath || getBlockSpritePath(id);
+    return createGeneratedItemVisual(path, firstPerson);
+}
+
+function prepareFirstPersonObject(object) {
+    if (!object) return;
     object.traverse(child => {
         child.layers.set(2);
         child.frustumCulled = false;
         child.renderOrder = 1100;
 
         if (!child.material) return;
-
-        const materials =
-            Array.isArray(child.material)
-                ? child.material
-                : [child.material];
-
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
         for (const material of materials) {
             material.depthTest = false;
             material.depthWrite = false;
@@ -552,78 +246,46 @@ function prepareFirstPersonObject(
 
 function disposeHeldObject(object) {
     if (!object) return;
-
     object.removeFromParent();
-
     object.traverse(child => {
         child.geometry?.dispose?.();
-
-        const materials =
-            Array.isArray(child.material)
-                ? child.material
-                : [child.material];
-
-        for (const material of materials) {
-            material?.dispose?.();
-        }
+        const materials = child.material
+            ? (Array.isArray(child.material) ? child.material : [child.material])
+            : [];
+        for (const material of materials) material?.dispose?.();
     });
 }
 
-function createForType(
-    type,
-    firstPerson
-) {
-    const id =
-        String(type || '')
-            .toLowerCase();
+function ensureAnchor(arm, name) {
+    if (!arm) return null;
+    const existing = arm.getObjectByName(name);
+    if (existing) return existing;
 
-    const kind =
-        resolveVisualKind(id);
+    const anchor = new THREE.Group();
+    anchor.name = name;
 
-    let object = null;
+    // The player arm is 12 skin pixels tall (0.675 world units). Attaching at
+    // its lower end means the arm animation naturally carries the item.
+    anchor.position.set(0, -0.675, 0);
+    arm.add(anchor);
+    return anchor;
+}
 
-    switch (kind) {
-        case 'block':
-        case 'slab':
-            object =
-                createBlockObject(
-                    id,
-                    firstPerson,
-                    kind
-                );
-            break;
+function createPresentedObject(type, firstPerson, hand = 'right') {
+    const category = classify(type);
+    const visual = createVisual(type, firstPerson, category);
+    if (!visual) return null;
 
-        case 'torch':
-            object =
-                createTorchObject(
-                    id,
-                    firstPerson
-                );
-            break;
+    const root = new THREE.Group();
+    root.name = `held-${String(type || '').toLowerCase()}`;
+    root.userData.itemPresentation = category;
+    root.add(visual);
 
-        case 'sword':
-        case 'tool':
-        case 'flat':
-        default:
-            object =
-                createItemObject(
-                    id,
-                    firstPerson,
-                    kind
-                );
-            break;
-    }
+    const context = `${firstPerson ? 'firstPerson' : 'thirdPerson'}${hand === 'left' ? 'LeftHand' : 'RightHand'}`;
+    applyItemDisplayTransform(root, getItemDisplayTransform(category, context, type));
 
-    if (
-        object &&
-        firstPerson
-    ) {
-        prepareFirstPersonObject(
-            object
-        );
-    }
-
-    return object;
+    if (firstPerson) prepareFirstPersonObject(root);
+    return root;
 }
 
 export function createHeldItemSystem({
@@ -631,15 +293,11 @@ export function createHeldItemSystem({
     handModel,
     getHeldItem
 } = {}) {
-    const worldArm =
-        getPlayerModelParts(
-            worldModel
-        )?.rightArm || null;
+    const worldArm = getPlayerModelParts(worldModel)?.rightArm || null;
+    const handArm = getPlayerModelParts(handModel)?.rightArm || null;
 
-    const handArm =
-        getPlayerModelParts(
-            handModel
-        )?.rightArm || null;
+    const worldAnchor = ensureAnchor(worldArm, 'heldItemAnchor');
+    const handAnchor = ensureAnchor(handArm, 'firstPersonHeldItemAnchor');
 
     let currentType = null;
     let worldObject = null;
@@ -648,58 +306,33 @@ export function createHeldItemSystem({
     function rebuild(type) {
         disposeHeldObject(worldObject);
         disposeHeldObject(handObject);
-
         worldObject = null;
         handObject = null;
         currentType = type;
 
         if (!type) return;
 
-        if (worldArm) {
-            worldObject =
-                createForType(
-                    type,
-                    false
-                );
-
-            if (worldObject) {
-                worldArm.add(
-                    worldObject
-                );
-            }
+        if (worldAnchor) {
+            worldObject = createPresentedObject(type, false, 'right');
+            if (worldObject) worldAnchor.add(worldObject);
         }
 
-        if (handArm) {
-            handObject =
-                createForType(
-                    type,
-                    true
-                );
-
-            if (handObject) {
-                handArm.add(
-                    handObject
-                );
-            }
+        if (handAnchor) {
+            handObject = createPresentedObject(type, true, 'right');
+            if (handObject) handAnchor.add(handObject);
         }
     }
 
     function update() {
-        const nextType =
-            typeof getHeldItem ===
-                'function'
-                ? String(
-                    getHeldItem() || ''
-                ) || null
-                : null;
-
-        if (nextType !== currentType) {
-            rebuild(nextType);
-        }
+        const nextType = typeof getHeldItem === 'function'
+            ? String(getHeldItem() || '') || null
+            : null;
+        if (nextType !== currentType) rebuild(nextType);
     }
 
     return {
         update,
+        rebuild,
         dispose() {
             disposeHeldObject(worldObject);
             disposeHeldObject(handObject);

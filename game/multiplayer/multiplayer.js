@@ -15,6 +15,10 @@ import {
 } from '../player/player_animation.js';
 
 import {
+    createHeldItemSystem
+} from '../player/held_item.js';
+
+import {
     serializeWorldEdits,
     deserializeWorldEdits
 } from '../world/world_saves.js';
@@ -166,6 +170,7 @@ function normalizePlayerState(state) {
         headYaw,
         headYawProvided,
         skin: typeof state.skin === 'string' && state.skin ? state.skin : null,
+        heldItem: typeof state.heldItem === 'string' && state.heldItem ? state.heldItem : null,
         motion: {
             moving: Boolean(motion.moving),
             sprinting: Boolean(motion.sprinting),
@@ -533,8 +538,16 @@ export function setupMultiplayer({
                 model,
                 tag,
                 animation,
+                heldItemSystem: null,
+                heldItem: null,
                 skin: skin || null
             };
+
+            entry.heldItemSystem = createHeldItemSystem({
+                worldModel: model,
+                handModel: null,
+                getHeldItem: () => entry.heldItem
+            });
 
             remotePlayers.set(id, entry);
             scene.add(group);
@@ -560,6 +573,7 @@ export function setupMultiplayer({
         scene.remove(entry.group);
         entry.tag?.material?.map?.dispose?.();
         entry.tag?.material?.dispose?.();
+        entry.heldItemSystem?.dispose?.();
         disposePlayerModel(entry.model);
         remotePlayers.delete(id);
     }
@@ -634,6 +648,8 @@ export function setupMultiplayer({
 
             group.userData.targetYaw = bodyYaw;
             group.userData.targetPitch = state.pitch;
+            entry.heldItem = state.heldItem;
+            entry.heldItemSystem?.update?.();
             group.userData.targetHeadYaw = headYaw;
             group.userData.motion = state.motion;
             group.userData.lastPacketAt = now;
@@ -1189,6 +1205,7 @@ export function setupMultiplayer({
                         ? motion.headYaw
                         : 0
                 },
+                heldItem: String(scene.userData.inventorySystem?.getSelectedStack?.()?.type || '') || null,
                 motion: {
                     moving: Boolean(motion.moving ?? player.userData.isMoving),
                     sprinting: Boolean(motion.sprinting ?? player.userData.isSprinting),

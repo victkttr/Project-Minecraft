@@ -324,6 +324,10 @@ export function setupBlockSystem(
         }
     }
 
+    function notifyFluidChange(x, y, z, details = {}) {
+        scene.userData.fluidSimulator?.notifyBlockChanged?.(x, y, z, details);
+    }
+
     function removeBlock(hit, shouldDrop = true, emitAction = true, { sound = true } = {}) {
         if (!hit?.block) return false;
         const block = hit.block;
@@ -338,6 +342,7 @@ export function setupBlockSystem(
         }
         updateNeighbors(block);
         rebuildAffectedBlockChunks(scene, x, z);
+        notifyFluidChange(x, y, z, { previousType: blockType, blockType: null });
 
         if (shouldDrop && inventory) {
             const held = inventory.getSelectedStack?.()?.type || null;
@@ -627,6 +632,7 @@ export function setupBlockSystem(
                     }
 
                     changed.push({ x: bx, y: by, z: bz });
+                    notifyFluidChange(bx, by, bz, { previousType, blockType: null });
                     rebuildChunks.set(
                         `${Math.floor(bx / 16)},${Math.floor(bz / 16)}`,
                         { x: bx, z: bz }
@@ -880,6 +886,10 @@ export function setupBlockSystem(
         updateBlockVisibility(newBlock, blockMap);
         updateNeighbors(newBlock);
         rebuildAffectedBlockChunks(scene, position.x, position.z);
+        notifyFluidChange(position.x, position.y, position.z, {
+            previousType: replacedLiquid?.userData?.blockType || null,
+            blockType
+        });
         playBlockSound(blockType, 'place', { volume: 0.8 });
         scene.userData.requestShadowUpdate?.();
         scene.userData.requestLocalLightRefresh?.();
@@ -924,6 +934,7 @@ export function setupBlockSystem(
         updateBlockVisibility(newBlock, blockMap);
         updateNeighbors(newBlock);
         rebuildAffectedBlockChunks(scene, x, z);
+        notifyFluidChange(x, y, z, { previousType: existingType, blockType });
         if (sound) playBlockSound(blockType, 'place', { volume: 0.45 });
         scene.userData.requestShadowUpdate?.();
         scene.userData.requestLocalLightRefresh?.();
