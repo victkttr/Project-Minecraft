@@ -211,20 +211,50 @@ function classify(type) {
     });
 }
 
+function getHeldVisualOffset(id, category) {
+    // Generated item planes are centred by default.  Handheld tool textures,
+    // however, put the grip in the lower-left quarter of the 16x16 image.
+    // Move that grip to the attachment origin so the wrist holds the handle
+    // instead of the middle of the blade/head.
+    if (category === ITEM_PRESENTATION.HANDHELD) {
+        return [0.30, 0.30, 0];
+    }
+
+    if (category === ITEM_PRESENTATION.BLOCK) {
+        return [0, 0.34, 0];
+    }
+
+    if (category === ITEM_PRESENTATION.SPECIAL) {
+        if (isTorchType(id)) return [0, 0.24, 0];
+        if (id === 'trident' || id === 'fishing_rod') return [0.28, 0.28, 0];
+        if (id === 'bow') return [0.10, 0.05, 0];
+        if (id === 'crossbow') return [0, 0.08, 0];
+        if (id === 'shield') return [0, 0.12, 0];
+    }
+
+    return [0, 0, 0];
+}
+
 function createVisual(type, firstPerson, category) {
     const id = String(type || '').toLowerCase();
     const itemPath = resolveItemIconPath(id);
 
+    let visual = null;
+
     if (category === ITEM_PRESENTATION.BLOCK) {
-        return createBlockVisual(id, firstPerson);
+        visual = createBlockVisual(id, firstPerson);
+    }
+    else if (category === ITEM_PRESENTATION.SPECIAL && isTorchType(id)) {
+        visual = createTorchVisual(id, firstPerson);
+    }
+    else {
+        const path = itemPath || getBlockSpritePath(id);
+        visual = createGeneratedItemVisual(path, firstPerson);
     }
 
-    if (category === ITEM_PRESENTATION.SPECIAL && isTorchType(id)) {
-        return createTorchVisual(id, firstPerson);
-    }
-
-    const path = itemPath || getBlockSpritePath(id);
-    return createGeneratedItemVisual(path, firstPerson);
+    if (!visual) return null;
+    visual.position.set(...getHeldVisualOffset(id, category));
+    return visual;
 }
 
 function prepareFirstPersonObject(object) {

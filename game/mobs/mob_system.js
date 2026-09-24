@@ -61,36 +61,9 @@ function findGround(blockMap, x, z, aroundY) {
     return null;
 }
 
-function createEntry(species, index, scene, player, blockMap) {
-    const definition = MOB_DEFINITIONS[species];
-    const model = createMobModel(species);
-    if (!definition || !model) return null;
-
-    const angle = (index / INITIAL_SPECIES.length) * Math.PI * 2 + 0.45;
-    const radius = 6 + index * 1.35;
-    const x = player.position.x + Math.cos(angle) * radius;
-    const z = player.position.z + Math.sin(angle) * radius;
-    const groundY = findGround(blockMap, x, z, player.position.y);
-    if (groundY == null) {
-        disposeMobModel(model);
-        return null;
-    }
-
-    model.position.set(x, groundY, z);
-    model.userData.entityId = `local-${species}-${index}`;
-    model.userData.mobState = 'idle';
-    scene.add(model);
-
-    return {
-        id: model.userData.entityId,
-        species,
-        definition,
-        model,
-        heading: angle + Math.PI,
-        nextTurnAt: 1.5 + index * 0.7,
-        walking: false,
-        phase: index * 1.7
-    };
+function finiteOr(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
 }
 
 export function createMobSystem({ scene, player, enabled = true } = {}) {
@@ -98,22 +71,95 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
     let spawnRetry = 0;
     let elapsed = 0;
     let initialized = false;
+    let spawnSerial = 0;
 
-    function trySpawn() {
+    function addMob(species, position, {
+        heading = 0,
+        snapToGround = true,
+        entityId = null
+    } = {}) {
+        if (!enabled) return null;
+
+        const definition = MOB_DEFINITIONS[String(species || '').toLowerCase()];
+        const blockMap = scene?.userData?.blockMap;
+        if (!definition || !(blockMap instanceof Map) || blockMap.size === 0) return null;
+
+        const model = createMobModel(definition.id);
+        if (!model) return null;
+
+        const x = finiteOr(position?.x, player?.position?.x || 0);
+        const z = finiteOr(position?.z, player?.position?.z || 0);
+        const yHint = finiteOr(position?.y, player?.position?.y || 0);
+        const y = snapToGround
+            ? findGround(blockMap, x, z, yHint)
+            : yHint;
+
+        if (y == null || !canOccupy(blockMap, x, y, z, definition.collisionBox)) {
+            disposeMobModel(model);
+            return null;
+        }
+
+        const serial = ++spawnSerial;
+        model.position.set(x, y, z);
+        model.rotation.y = finiteOr(heading, 0);
+        model.userData.entityId = entityId || `local-${definition.id}-${serial}`;
+        model.userData.mobState = 'idle';
+        model.userData.mobSpecies = definition.id;
+        scene.add(model);
+
+        const entry = {
+            id: model.userData.entityId,
+            species: definition.id,
+            definition,
+            model,
+            heading: model.rotation.y,
+            nextTurnAt: elapsed + 2.2 + ((serial * 0.71) % 2.6),
+            walking: false,
+            phase: serial * 1.371
+        };
+
+        entries.push(entry);
+        scene.userData.mobEntities = entries;
+        return entry;
+    }
+
+    function trySpawnInitialMob(species, index, blockMap) {
+        const angle = (index / INITIAL_SPECIES.length) * Math.PI * 2 + 0.45;
+        const radius = 6 + index * 1.35;
+        const x = player.position.x + Math.cos(angle) * radius;
+        const z = player.position.z + Math.sin(angle) * radius;
+        const groundY = findGround(blockMap, x, z, player.position.y);
+        if (groundY == null) return null;
+
+        return addMob(species, { x, y: groundY, z }, {
+            heading: angle + Math.PI,
+            snapToGround: false,
+            entityId: `local-${species}-initial-${index}`
+        });
+    }
+
+    function trySpawnInitialSet() {
         if (!enabled || initialized) return;
         const blockMap = scene?.userData?.blockMap;
         if (!(blockMap instanceof Map) || blockMap.size === 0) return;
 
-        const spawned = [];
+        let spawned = 0;
         INITIAL_SPECIES.forEach((species, index) => {
-            const entry = createEntry(species, index, scene, player, blockMap);
-            if (entry) spawned.push(entry);
+            if (trySpawnInitialMob(species, index, blockMap)) spawned++;
         });
-        if (!spawned.length) return;
 
-        entries.push(...spawned);
-        initialized = true;
-        scene.userData.mobEntities = entries;
+        if (spawned > 0) initialized = true;
+    }
+
+    function spawn(species, position, options = {}) {
+        return addMob(species, position, options);
+    }
+
+    function spawnFromEgg(itemId, position, options = {}) {
+        const id = String(itemId || '').toLowerCase();
+        if (!id.endsWith('_spawn_egg')) return null;
+        const species = id.slice(0, -'_spawn_egg'.length);
+        return addMob(species, position, options);
     }
 
     function update(delta) {
@@ -124,7 +170,7 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
 
         if (!initialized && spawnRetry <= 0) {
             spawnRetry = 1;
-            trySpawn();
+            trySpawnInitialSet();
         }
 
         const blockMap = scene?.userData?.blockMap;
@@ -171,7 +217,11 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                 0.7
             );
             const vertical = (player.position.y + 1.45) - (model.position.y + definition.eyeHeight);
-            const lookPitch = THREE.MathUtils.clamp(-Math.atan2(vertical, Math.max(1.2, Math.hypot(toPlayer.x, toPlayer.z))), -0.45, 0.45);
+            const lookPitch = THREE.MathUtils.clamp(
+                -Math.atan2(vertical, Math.max(1.2, Math.hypot(toPlayer.x, toPlayer.z))),
+                -0.45,
+                0.45
+            );
 
             updateMobModelAnimation(model, {
                 delta: safeDelta,
@@ -188,7 +238,20 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         for (const entry of entries) disposeMobModel(entry.model);
         entries.length = 0;
         if (scene?.userData?.mobEntities === entries) delete scene.userData.mobEntities;
+        if (scene?.userData?.mobSystem === api) delete scene.userData.mobSystem;
     }
 
-    return { update, dispose, entries };
+    const api = {
+        update,
+        dispose,
+        entries,
+        spawn,
+        spawnFromEgg,
+        supportsSpecies(species) {
+            return Boolean(MOB_DEFINITIONS[String(species || '').toLowerCase()]);
+        }
+    };
+
+    if (scene?.userData) scene.userData.mobSystem = api;
+    return api;
 }

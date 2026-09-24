@@ -7,21 +7,6 @@ export const ITEM_PRESENTATION = Object.freeze({
 
 const DEG = Math.PI / 180;
 
-function t(position, rotation, scale) {
-    return Object.freeze({
-        position: Object.freeze(position.map(value => value / 16)),
-        rotation: Object.freeze(rotation.map(value => value * DEG)),
-        scale: Object.freeze(Array.isArray(scale) ? scale : [scale, scale, scale])
-    });
-}
-
-// Display transforms are kept per presentation context, but the values below
-// are expressed in this project's player-rig units rather than copied raw from
-// Minecraft JSON. Vanilla JSON transforms assume Mojang's item-renderer basis;
-// applying those rotations directly to a Three.js XY plane turns the item
-// edge-on to the camera. These transforms preserve the vanilla *presentation*
-// (wrist attachment, diagonal handheld tools, smaller block items) after the
-// coordinate-system conversion used by this renderer.
 function p(position, rotation, scale) {
     return Object.freeze({
         position: Object.freeze([...position]),
@@ -30,36 +15,43 @@ function p(position, rotation, scale) {
     });
 }
 
-const VANILLA_DISPLAY = Object.freeze({
+// These transforms operate on a grip-centred item model.  The geometry builder
+// in held_item.js moves the actual handle/grip point to the local origin first.
+// That is the important difference from the old implementation: display
+// transforms now move a hand-attached pivot, not the centre of a 16x16 sprite.
+// The Z angles retain the characteristic vanilla handheld presentation while
+// avoiding the raw Mojang Y rotations that would turn a Three.js XY sprite
+// edge-on to this project's camera/arm basis.
+const DISPLAY = Object.freeze({
     HANDHELD: Object.freeze({
-        firstPersonRightHand: p([0.16, 0.175, 0.025], [-3, -9, -17], 0.68),
-        firstPersonLeftHand: p([-0.16, 0.175, 0.025], [-3, 9, 17], 0.68),
-        thirdPersonRightHand: p([0.13, 0.155, -0.005], [1, -7, -6], 0.56),
-        thirdPersonLeftHand: p([-0.13, 0.155, -0.005], [1, 7, 6], 0.56),
+        firstPersonRightHand: p([0.00, 0.01, -0.015], [0, 0, 25], 0.82),
+        firstPersonLeftHand: p([0.00, 0.01, -0.015], [0, 0, -25], 0.82),
+        thirdPersonRightHand: p([0.00, -0.01, -0.018], [0, 0, 55], 0.72),
+        thirdPersonLeftHand: p([0.00, -0.01, -0.018], [0, 0, -55], 0.72),
         gui: p([0, 0, 0], [0, 0, 0], 1),
         ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
     }),
     GENERATED: Object.freeze({
-        firstPersonRightHand: p([0.05, 0.175, 0.010], [0, -6, -7], 0.48),
-        firstPersonLeftHand: p([-0.05, 0.175, 0.010], [0, 6, 7], 0.48),
-        thirdPersonRightHand: p([0.04, 0.165, -0.005], [0, -5, -7], 0.36),
-        thirdPersonLeftHand: p([-0.04, 0.165, -0.005], [0, 5, 7], 0.36),
+        firstPersonRightHand: p([0.015, 0.205, -0.010], [0, 0, 8], 0.50),
+        firstPersonLeftHand: p([-0.015, 0.205, -0.010], [0, 0, -8], 0.50),
+        thirdPersonRightHand: p([0.00, 0.125, -0.012], [0, 0, 18], 0.38),
+        thirdPersonLeftHand: p([0.00, 0.125, -0.012], [0, 0, -18], 0.38),
         gui: p([0, 0, 0], [0, 0, 0], 1),
         ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
     }),
     BLOCK: Object.freeze({
-        firstPersonRightHand: p([0.00, 0.010, 0.015], [9, -32, 10], 0.40),
-        firstPersonLeftHand: p([0.00, 0.010, 0.015], [9, 32, -10], 0.40),
-        thirdPersonRightHand: p([0.00, 0.010, -0.010], [5, -20, 6], 0.29),
-        thirdPersonLeftHand: p([0.00, 0.010, -0.010], [5, 20, -6], 0.29),
+        firstPersonRightHand: p([0.00, 0.00, -0.020], [10, -28, 12], 0.46),
+        firstPersonLeftHand: p([0.00, 0.00, -0.020], [10, 28, -12], 0.46),
+        thirdPersonRightHand: p([0.00, 0.00, -0.015], [5, -20, 12], 0.34),
+        thirdPersonLeftHand: p([0.00, 0.00, -0.015], [5, 20, -12], 0.34),
         gui: p([0, 0, 0], [30, 225, 0], 0.625),
         ground: p([0, 0.125, 0], [0, 0, 0], 0.25)
     }),
     SPECIAL: Object.freeze({
-        firstPersonRightHand: p([0.09, 0.255, 0.015], [-2, -7, -22], 0.62),
-        firstPersonLeftHand: p([-0.09, 0.255, 0.015], [-2, 7, 22], 0.62),
-        thirdPersonRightHand: p([0.06, 0.215, 0.000], [0, -5, -16], 0.46),
-        thirdPersonLeftHand: p([-0.06, 0.215, 0.000], [0, 5, 16], 0.46),
+        firstPersonRightHand: p([0.00, 0.015, -0.018], [0, 0, 20], 0.72),
+        firstPersonLeftHand: p([0.00, 0.015, -0.018], [0, 0, -20], 0.72),
+        thirdPersonRightHand: p([0.00, -0.005, -0.016], [0, 0, 45], 0.62),
+        thirdPersonLeftHand: p([0.00, -0.005, -0.016], [0, 0, -45], 0.62),
         gui: p([0, 0, 0], [0, 0, 0], 1),
         ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
     })
@@ -67,32 +59,28 @@ const VANILLA_DISPLAY = Object.freeze({
 
 const SPECIAL_DISPLAY_BY_ITEM = Object.freeze({
     bow: Object.freeze({
-        thirdPersonRightHand: t([-1, -2, 2.5], [-80, 260, -40], 0.90),
-        thirdPersonLeftHand: t([-1, -2, 2.5], [-80, -280, 40], 0.90),
-        firstPersonRightHand: t([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
-        firstPersonLeftHand: t([1.13, 3.2, 1.13], [0, 90, -25], 0.68)
+        firstPersonRightHand: p([0.00, 0.12, -0.018], [0, 0, 18], 0.68),
+        firstPersonLeftHand: p([0.00, 0.12, -0.018], [0, 0, -18], 0.68),
+        thirdPersonRightHand: p([0.00, 0.07, -0.016], [0, 0, -20], 0.54),
+        thirdPersonLeftHand: p([0.00, 0.07, -0.016], [0, 0, 20], 0.54)
     }),
     crossbow: Object.freeze({
-        thirdPersonRightHand: t([2, 0.1, -3], [-90, 0, -60], 0.90),
-        thirdPersonLeftHand: t([2, 0.1, -3], [-90, 0, 30], 0.90),
-        firstPersonRightHand: t([1.13, 3.2, 1.13], [-90, 0, -55], 0.68),
-        firstPersonLeftHand: t([1.13, 3.2, 1.13], [-90, 0, 35], 0.68)
+        firstPersonRightHand: p([0.00, 0.11, -0.020], [0, 0, 5], 0.62),
+        firstPersonLeftHand: p([0.00, 0.11, -0.020], [0, 0, -5], 0.62),
+        thirdPersonRightHand: p([0.00, 0.08, -0.018], [0, 0, 8], 0.50),
+        thirdPersonLeftHand: p([0.00, 0.08, -0.018], [0, 0, -8], 0.50)
     }),
     shield: Object.freeze({
-        thirdPersonRightHand: t([10, 6, -4], [0, 90, 0], 1),
-        thirdPersonLeftHand: t([10, 6, 12], [0, 90, 0], 1),
-        firstPersonRightHand: t([-10, 2, -10], [0, 180, 5], 1.25),
-        firstPersonLeftHand: t([10, 0, -10], [0, 180, 5], 1.25),
-        gui: t([2, 3, 0], [15, -25, -5], 0.65),
-        ground: t([2, 4, 2], [0, 0, 0], 0.25)
+        firstPersonRightHand: p([-0.05, 0.18, -0.045], [0, -18, 8], 0.64),
+        firstPersonLeftHand: p([0.05, 0.18, -0.045], [0, 18, -8], 0.64),
+        thirdPersonRightHand: p([0.00, 0.10, -0.025], [0, -12, 8], 0.48),
+        thirdPersonLeftHand: p([0.00, 0.10, -0.025], [0, 12, -8], 0.48)
     }),
     trident: Object.freeze({
-        thirdPersonRightHand: t([11, 17, -2], [0, 60, 0], 1),
-        thirdPersonLeftHand: t([3, 17, 12], [0, 60, 0], 1),
-        firstPersonRightHand: t([-3, 17, 1], [0, -90, 25], 1),
-        firstPersonLeftHand: t([13, 17, 1], [0, 90, -25], 1),
-        gui: t([2, 3, 0], [15, -25, -5], 0.65),
-        ground: t([4, 4, 2], [0, 0, 0], 0.25)
+        firstPersonRightHand: p([0.00, 0.00, -0.018], [0, 0, 25], 0.88),
+        firstPersonLeftHand: p([0.00, 0.00, -0.018], [0, 0, -25], 0.88),
+        thirdPersonRightHand: p([0.00, -0.01, -0.018], [0, 0, 55], 0.76),
+        thirdPersonLeftHand: p([0.00, -0.01, -0.018], [0, 0, -55], 0.76)
     })
 });
 
@@ -115,7 +103,11 @@ export function classifyItemPresentation(id, { hasBlock = false, hasItemIcon = f
         return ITEM_PRESENTATION.SPECIAL;
     }
 
-    if (itemId.endsWith('_sword') || /_(?:pickaxe|axe|shovel|hoe)$/.test(itemId)) {
+    if (
+        itemId === 'mace' ||
+        itemId.endsWith('_sword') ||
+        /_(?:pickaxe|axe|shovel|hoe|spear)$/.test(itemId)
+    ) {
         return ITEM_PRESENTATION.HANDHELD;
     }
 
@@ -133,7 +125,7 @@ export function getItemDisplayTransform(category, context = 'firstPersonRightHan
         : null;
     if (special?.[context]) return special[context];
 
-    const family = VANILLA_DISPLAY[category] || VANILLA_DISPLAY.GENERATED;
+    const family = DISPLAY[category] || DISPLAY.GENERATED;
     return family[context] || family.firstPersonRightHand;
 }
 

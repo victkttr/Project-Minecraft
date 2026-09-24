@@ -30,47 +30,56 @@ export function uvRectToThreeUV(
 ) {
     let u0 = x / textureWidth;
     let u1 = (x + width) / textureWidth;
-    let v0 = 1 - ((y + height) / textureHeight);
-    let v1 = 1 - (y / textureHeight);
+    let vTop = 1 - (y / textureHeight);
+    let vBottom = 1 - ((y + height) / textureHeight);
 
     if (flipX) [u0, u1] = [u1, u0];
-    if (flipY) [v0, v1] = [v1, v0];
-    return { u0, v0, u1, v1 };
+    if (flipY) [vTop, vBottom] = [vBottom, vTop];
+    return { u0, u1, vTop, vBottom };
 }
 
-function makeFace(vertices, uvs, indices, corners, rect, faceOptions = {}) {
-    const base = vertices.length / 3;
-    for (const point of corners) vertices.push(point[0], point[1], point[2]);
-    const uv = uvRectToThreeUV(
+const BOX_FACE_INDEX = Object.freeze({
+    right: 0,
+    left: 1,
+    top: 2,
+    bottom: 3,
+    front: 4,
+    back: 5
+});
+
+function applyCubeFaceUV(geometry, faceName, rect, textureWidth, textureHeight, { mirror = false } = {}) {
+    const faceIndex = BOX_FACE_INDEX[faceName];
+    const uv = geometry.attributes.uv;
+    const offset = faceIndex * 4;
+    const mapped = uvRectToThreeUV(
         rect[0], rect[1], rect[2], rect[3],
-        faceOptions.textureWidth, faceOptions.textureHeight,
-        faceOptions
+        textureWidth, textureHeight,
+        { flipX: mirror }
     );
-    uvs.push(
-        uv.u0, uv.v0,
-        uv.u1, uv.v0,
-        uv.u1, uv.v1,
-        uv.u0, uv.v1
-    );
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+
+    // Match the UV order already proven by player_model.js's BoxGeometry skin
+    // renderer.  Mob textures use the same classic Minecraft box-net layout.
+    if (faceName === 'bottom') {
+        uv.setXY(offset, mapped.u1, mapped.vBottom);
+        uv.setXY(offset + 1, mapped.u0, mapped.vBottom);
+        uv.setXY(offset + 2, mapped.u1, mapped.vTop);
+        uv.setXY(offset + 3, mapped.u0, mapped.vTop);
+    }
+    else {
+        uv.setXY(offset, mapped.u0, mapped.vTop);
+        uv.setXY(offset + 1, mapped.u1, mapped.vTop);
+        uv.setXY(offset + 2, mapped.u0, mapped.vBottom);
+        uv.setXY(offset + 3, mapped.u1, mapped.vBottom);
+    }
 }
 
-function createCubeGeometry(cube, textureWidth, textureHeight, bonePivot = [0, 0, 0]) {
+function createCubeGeometry(cube, textureWidth, textureHeight) {
     const [rawX, rawY, rawZ] = cube.origin;
-    const [pivotX, pivotY, pivotZ] = bonePivot;
     const [rawW, rawH, rawD] = cube.size;
     const inflate = Number(cube.inflate) || 0;
-    // Vanilla/Bedrock cube origins are model-space coordinates, while each
-    // mesh here is parented to a translated bone. Convert the cube vertices to
-    // bone-local coordinates before applying the pivot. Without this subtraction
-    // the pivot is counted twice and heads/bodies/legs drift apart.
-    const x0 = (rawX - pivotX - inflate) * PIXEL;
-    const x1 = (rawX + rawW - pivotX + inflate) * PIXEL;
-    // Mob model coordinates grow downwards on Y; Three.js grows upwards.
-    const y0 = -(rawY + rawH - pivotY + inflate) * PIXEL;
-    const y1 = -(rawY - pivotY - inflate) * PIXEL;
-    const z0 = (rawZ - pivotZ - inflate) * PIXEL;
-    const z1 = (rawZ + rawD - pivotZ + inflate) * PIXEL;
+    const width = (rawW + inflate * 2) * PIXEL;
+    const height = (rawH + inflate * 2) * PIXEL;
+    const depth = (rawD + inflate * 2) * PIXEL;
     const [u, v] = cube.uv;
 
     const faceRects = {
@@ -82,25 +91,25 @@ function createCubeGeometry(cube, textureWidth, textureHeight, bonePivot = [0, 0
         bottom: [u + rawD + rawW, v, rawW, rawD]
     };
 
-    const vertices = [];
-    const uvs = [];
-    const indices = [];
-    const options = { textureWidth, textureHeight };
-    const mirror = Boolean(cube.mirror);
+    const geometry = new THREE.BoxGeometry(width, height, depth);
+    for (const [faceName, rect] of Object.entries(faceRects)) {
+        applyCubeFaceUV(
+            geometry,
+            faceName,
+            rect,
+            textureWidth,
+            textureHeight,
+            { mirror: Boolean(cube.mirror) }
+        );
+    }
+    geometry.attributes.uv.needsUpdate = true;
 
-    // front is -Z: Minecraft mobs face toward negative Z in their neutral pose.
-    makeFace(vertices, uvs, indices, [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]], faceRects.front, { ...options, flipX: mirror });
-    makeFace(vertices, uvs, indices, [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]], faceRects.back, { ...options, flipX: !mirror });
-    makeFace(vertices, uvs, indices, [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]], faceRects.left, { ...options, flipX: mirror });
-    makeFace(vertices, uvs, indices, [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]], faceRects.right, { ...options, flipX: !mirror });
-    makeFace(vertices, uvs, indices, [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], faceRects.top, { ...options, flipX: mirror });
-    makeFace(vertices, uvs, indices, [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]], faceRects.bottom, { ...options, flipX: mirror, flipY: true });
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
+    // addBox() coordinates are local to their ModelPart. Convert only the Y
+    // handedness here; the PartPose pivot is applied by the parent bone group.
+    const centerX = (rawX + rawW / 2) * PIXEL;
+    const centerY = -(rawY + rawH / 2) * PIXEL;
+    const centerZ = (rawZ + rawD / 2) * PIXEL;
+    geometry.translate(centerX, centerY, centerZ);
     return geometry;
 }
 
@@ -133,7 +142,9 @@ function buildGeometryLayer(root, definition, geometryDefinition, textureInfo, s
                 pz * PIXEL
             );
             const [rx, ry, rz] = boneDefinition.rotation || [0, 0, 0];
-            bone.rotation.set(rx, ry, rz);
+            // Converting model Y-down to Three.js Y-up mirrors the coordinate
+            // system. X/Z rotation signs therefore invert; Y keeps its sign.
+            bone.rotation.set(-rx, ry, -rz);
             root.add(bone);
             bones[name] = bone;
         }
@@ -144,8 +155,7 @@ function buildGeometryLayer(root, definition, geometryDefinition, textureInfo, s
             const geometry = createCubeGeometry(
                 cubeDefinition,
                 textureInfo.textureWidth,
-                textureInfo.textureHeight,
-                boneDefinition.pivot
+                textureInfo.textureHeight
             );
             const mesh = new THREE.Mesh(geometry, material);
             mesh.name = suffix ? `${name}-${suffix}-cube` : `${name}-cube`;

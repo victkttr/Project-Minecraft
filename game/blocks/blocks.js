@@ -835,7 +835,52 @@ export function setupBlockSystem(
         if (miningFill) miningFill.style.width = '0%';
     }
 
-    function placeBlock() {
+    function getHitWorldNormal(hit) {
+        if (!hit) return null;
+        const normal = hit.worldNormal
+            ? hit.worldNormal.clone()
+            : hit.face?.normal?.clone?.();
+        if (!normal) return null;
+
+        if (!hit.worldNormal && hit.renderObject?.matrixWorld) {
+            normal.transformDirection(hit.renderObject.matrixWorld);
+        }
+        return normal.normalize();
+    }
+
+    function tryUseSpawnEgg(hit, allowOneShotItems) {
+        if (!allowOneShotItems) return false;
+
+        const selected = inventory?.getSelectedStack?.();
+        const itemType = String(selected?.type || '').toLowerCase();
+        if (!itemType.endsWith('_spawn_egg')) return false;
+
+        const mobSystem = scene.userData.mobSystem;
+        if (!mobSystem?.spawnFromEgg) return false;
+
+        const normal = getHitWorldNormal(hit);
+        if (!normal) return false;
+
+        const point = hit.point?.clone?.() || hit.block.position.clone();
+        // Put the requested spawn just outside the clicked face.  mobSystem
+        // then snaps the entity to the nearest valid ground and verifies its
+        // collision box before committing the spawn.
+        point.addScaledVector(normal, 0.56);
+
+        const spawned = mobSystem.spawnFromEgg(itemType, {
+            x: point.x,
+            y: point.y,
+            z: point.z
+        });
+        if (!spawned) return false;
+
+        if (inventory?.getGameMode?.() !== 'creative') {
+            inventory?.consumeSelected?.(1);
+        }
+        return true;
+    }
+
+    function placeBlock({ allowOneShotItems = true } = {}) {
         if (interactionBlocked() || !hasGameplayPointer()) return false;
         const hit = getTargetBlock();
         if (!hit || (!hit.face && !hit.worldNormal)) return false;
@@ -847,19 +892,14 @@ export function setupBlockSystem(
             return true;
         }
 
+        if (tryUseSpawnEgg(hit, allowOneShotItems)) return true;
+
         const selected = inventory?.getSelectedStack?.();
         const blockType = selected?.type;
         if (!blockType || !isPlaceableBlock(blockType)) return false;
 
-        const normal = hit.worldNormal
-            ? hit.worldNormal.clone()
-            : hit.face.normal.clone();
-
-        if (!hit.worldNormal) {
-            normal.transformDirection(
-                hit.renderObject.matrixWorld
-            );
-        }
+        const normal = getHitWorldNormal(hit);
+        if (!normal) return false;
 
         const position = hit.block.position.clone().add(normal.multiplyScalar(BLOCK_SIZE));
         position.set(Math.round(position.x), Math.round(position.y), Math.round(position.z));
@@ -1095,7 +1135,7 @@ export function setupBlockSystem(
             rightMouseDown &&
             placeRepeatCooldown <= 0
         ) {
-            const placedOrUsed = placeBlock();
+            const placedOrUsed = placeBlock({ allowOneShotItems: false });
             placeRepeatCooldown = placedOrUsed
                 ? PLACE_REPEAT_DELAY
                 : RETRY_INTERACTION_DELAY;
