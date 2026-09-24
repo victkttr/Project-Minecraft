@@ -1792,9 +1792,154 @@ export function createPlayerCamera({
 
     }
 
+    function enforceBeforeRender() {
+
+        if (
+            mode !==
+            CAMERA_MODES.FIRST_PERSON
+        ) {
+            return;
+        }
+
+        // Ultima linha de defesa da primeira pessoa: esta rotina roda
+        // imediatamente antes do renderer.render(), depois de todos os outros
+        // sistemas do frame. Assim nenhuma alteracao tardia pode deixar a
+        // camera fora do player ou apontando para uma transformacao invalida.
+        const worldParent =
+            player.parent || null;
+
+        if (
+            worldParent &&
+            camera.parent !== worldParent
+        ) {
+            worldParent.add(camera);
+        }
+
+        player.rotation.x = 0;
+        player.rotation.z = 0;
+
+        const eyeHeightValue =
+            Number(player.userData?.eyeHeight);
+
+        const eyeHeight =
+            clamp(
+                Number.isFinite(eyeHeightValue)
+                    ? eyeHeightValue
+                    : 1.6,
+                0.35,
+                2.05
+            );
+
+        const pitchValue =
+            Number(
+                typeof keys?.getLookPitch === 'function'
+                    ? keys.getLookPitch()
+                    : 0
+            );
+
+        const yawValue =
+            Number(
+                typeof keys?.getLookYaw === 'function'
+                    ? keys.getLookYaw()
+                    : player.rotation.y
+            );
+
+        const maxPitch =
+            Math.PI / 2 - 0.01;
+
+        const safePitch =
+            clamp(
+                Number.isFinite(pitchValue)
+                    ? pitchValue
+                    : 0,
+                -maxPitch,
+                maxPitch
+            );
+
+        const safeYaw =
+            Number.isFinite(yawValue)
+                ? yawValue
+                : (Number(player.rotation.y) || 0);
+
+        // Camera e player ficam como irmaos no mesmo parent; por isso usamos
+        // diretamente as coordenadas locais do player, eliminando qualquer
+        // matriz herdada/stale do rig visual.
+        camera.position.set(
+            player.position.x,
+            player.position.y + eyeHeight,
+            player.position.z
+        );
+
+        camera.rotation.order = 'YXZ';
+        camera.rotation.set(
+            safePitch,
+            safeYaw,
+            0,
+            'YXZ'
+        );
+
+        camera.up.set(0, 1, 0);
+        camera.scale.set(1, 1, 1);
+        camera.layers.enableAll();
+        camera.matrixAutoUpdate = true;
+
+        let projectionDirty = false;
+
+        if (
+            !Number.isFinite(camera.near) ||
+            camera.near <= 0 ||
+            camera.near > 0.05
+        ) {
+            camera.near = 0.025;
+            projectionDirty = true;
+        }
+
+        if (
+            !Number.isFinite(camera.far) ||
+            camera.far < 600
+        ) {
+            camera.far = 600;
+            projectionDirty = true;
+        }
+
+        if (projectionDirty) {
+            camera.updateProjectionMatrix();
+        }
+
+        player.updateMatrixWorld(true);
+        camera.updateMatrix();
+        camera.updateMatrixWorld(true);
+
+        // Mantemos um snapshot de diagnostico sem poluir a UI. Se ainda houver
+        // problema, os valores podem ser inspecionados pelo console.
+        window.__PROJECT_MINECRAFT_CAMERA_DEBUG = {
+            version: 'FIRST-PERSON-V3',
+            mode,
+            player: {
+                x: player.position.x,
+                y: player.position.y,
+                z: player.position.z,
+                yaw: player.rotation.y
+            },
+            camera: {
+                x: camera.position.x,
+                y: camera.position.y,
+                z: camera.position.z,
+                pitch: camera.rotation.x,
+                yaw: camera.rotation.y,
+                near: camera.near,
+                far: camera.far,
+                layers: camera.layers.mask
+            }
+        };
+
+    }
+
     return {
 
         prepareForPlayerUpdate,
+
+        enforceBeforeRender,
 
         capturePlayerEyeHeight,
 

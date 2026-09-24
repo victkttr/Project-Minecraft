@@ -80,10 +80,6 @@ import {
 } from './ui/hud.js';
 
 import {
-    setupGameChat
-} from './ui/chat.js';
-
-import {
     setupInventorySystem
 } from './items/inventory.js';
 
@@ -348,8 +344,6 @@ else {
 
 let inventorySystem = null;
 let multiplayerSystem = null;
-let unifiedChatSystem = null;
-let cheatsSystem = null;
 let worldSaveDirty = false;
 let worldSaveTimer = 0;
 
@@ -381,10 +375,8 @@ function isInputBlocked() {
     return (
         isPaused() ||
         Boolean(inventorySystem?.isOpen?.()) ||
-        Boolean(unifiedChatSystem?.isOpen?.()) ||
         Boolean(multiplayerSystem?.isChatOpen?.()) ||
-        document.body.classList.contains('inventory-open') ||
-        document.body.classList.contains('game-chat-open')
+        document.body.classList.contains('inventory-open')
     );
 
 }
@@ -502,29 +494,6 @@ const blockSystem =
         }
     );
 
-cheatsSystem =
-    setupCheats({
-        scene,
-        player,
-        camera,
-        blocks,
-        lighting,
-        enabled: cheatsEnabled,
-        useConsole: false,
-        onOutput: (message, type = 'system') => {
-            unifiedChatSystem?.addLine?.(
-                message,
-                type
-            );
-        },
-        onClear: () => {
-            unifiedChatSystem?.clear?.();
-        },
-        onGameModeChange: mode => {
-            inventorySystem.setGameMode(mode);
-        }
-    });
-
 multiplayerSystem =
     setupMultiplayer({
         scene,
@@ -540,59 +509,21 @@ multiplayerSystem =
         getPlayerMotion:
             () => playerVisuals.getMotionState(),
         getLookPitch:
-            () => keys.getLookPitch?.() ?? camera.rotation.x,
-        onCommand: command =>
-            Boolean(
-                cheatsSystem?.execute?.(
-                    command
-                )
-            )
+            () => keys.getLookPitch?.() ?? camera.rotation.x
     });
 
-if (multiplayerSystem) {
-    unifiedChatSystem =
-        multiplayerSystem;
-}
-else {
-    unifiedChatSystem =
-        setupGameChat({
-            renderer
-        });
-
-    unifiedChatSystem.setSubmitHandler(
-        value => {
-            const text = String(value || '').trim();
-            if (!text) return true;
-
-            if (text.startsWith('/')) {
-                const handled =
-                    Boolean(
-                        cheatsSystem?.execute?.(
-                            text
-                        )
-                    );
-
-                if (!handled) {
-                    unifiedChatSystem.addLine(
-                        cheatsEnabled
-                            ? 'Comando desconhecido. Use /help para ver os comandos disponíveis.'
-                            : 'Comandos/cheats estão desativados neste mundo.',
-                        'error'
-                    );
-                }
-
-                return true;
-            }
-
-            unifiedChatSystem.addLine(
-                `<Player> ${text}`,
-                'chat'
-            );
-
-            return true;
+const cheatsSystem =
+    setupCheats({
+        scene,
+        player,
+        camera,
+        blocks,
+        lighting,
+        enabled: cheatsEnabled,
+        onGameModeChange: mode => {
+            inventorySystem.setGameMode(mode);
         }
-    );
-}
+    });
 
 scene.userData
     .requestShadowUpdate =
@@ -800,41 +731,6 @@ window.addEventListener(
     }
 );
 
-function renderGameFrame() {
-
-    renderer.render(
-        scene,
-        camera
-    );
-
-    const viewmodelCamera =
-        playerVisuals?.viewmodelCamera;
-
-    if (
-        !viewmodelCamera ||
-        !playerVisuals?.handModel?.visible
-    ) {
-        return;
-    }
-
-    const previousAutoClear =
-        renderer.autoClear;
-
-    renderer.autoClear =
-        false;
-
-    renderer.clearDepth();
-
-    renderer.render(
-        scene,
-        viewmodelCamera
-    );
-
-    renderer.autoClear =
-        previousAutoClear;
-
-}
-
 const clock =
     new THREE.Clock();
 
@@ -993,7 +889,13 @@ function animate() {
 
     }
 
-    renderGameFrame();
+    cameraSystem
+        .enforceBeforeRender?.();
+
+    renderer.render(
+        scene,
+        camera
+    );
 
 }
 
@@ -1018,7 +920,7 @@ async function waitForPlayableFirstFrame(timeoutMs = 20000) {
             return true;
         });
 
-        renderGameFrame();
+        renderer.render(scene, camera);
 
         const rendered = renderer.info.render.calls > 0;
         if (hasWorldGeometry && rendered) stableFrames += 1;
@@ -1067,11 +969,6 @@ window.addEventListener(
         camera
             .updateProjectionMatrix();
 
-        playerVisuals
-            ?.updateViewmodelAspect?.(
-                camera.aspect
-            );
-
         renderer.setSize(
             window.innerWidth,
             window.innerHeight
@@ -1099,14 +996,6 @@ window.addEventListener(
         }
 
         multiplayerSystem
-            ?.dispose?.();
-
-        if (!multiplayerSystem) {
-            unifiedChatSystem
-                ?.dispose?.();
-        }
-
-        cheatsSystem
             ?.dispose?.();
 
         cameraSystem
