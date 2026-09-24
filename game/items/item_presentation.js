@@ -15,44 +15,55 @@ function t(position, rotation, scale) {
     });
 }
 
-// Minecraft item model display transforms, represented in the same 1/16 block
-// translation units used by vanilla JSON. Contexts intentionally remain fully
-// independent; third person is never derived from first person.
+// Display transforms are kept per presentation context, but the values below
+// are expressed in this project's player-rig units rather than copied raw from
+// Minecraft JSON. Vanilla JSON transforms assume Mojang's item-renderer basis;
+// applying those rotations directly to a Three.js XY plane turns the item
+// edge-on to the camera. These transforms preserve the vanilla *presentation*
+// (wrist attachment, diagonal handheld tools, smaller block items) after the
+// coordinate-system conversion used by this renderer.
+function p(position, rotation, scale) {
+    return Object.freeze({
+        position: Object.freeze([...position]),
+        rotation: Object.freeze(rotation.map(value => value * DEG)),
+        scale: Object.freeze(Array.isArray(scale) ? scale : [scale, scale, scale])
+    });
+}
+
 const VANILLA_DISPLAY = Object.freeze({
     HANDHELD: Object.freeze({
-        firstPersonRightHand: t([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
-        firstPersonLeftHand: t([1.13, 3.2, 1.13], [0, 90, -25], 0.68),
-        thirdPersonRightHand: t([0, 4, 0.5], [0, -90, 55], 0.85),
-        thirdPersonLeftHand: t([0, 4, 0.5], [0, 90, -55], 0.85),
-        gui: t([0, 0, 0], [0, 0, 0], 1),
-        ground: t([0, 2, 0], [0, 0, 0], 0.5)
+        firstPersonRightHand: p([0.16, 0.175, 0.025], [-3, -9, -17], 0.68),
+        firstPersonLeftHand: p([-0.16, 0.175, 0.025], [-3, 9, 17], 0.68),
+        thirdPersonRightHand: p([0.13, 0.155, -0.005], [1, -7, -6], 0.56),
+        thirdPersonLeftHand: p([-0.13, 0.155, -0.005], [1, 7, 6], 0.56),
+        gui: p([0, 0, 0], [0, 0, 0], 1),
+        ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
     }),
     GENERATED: Object.freeze({
-        firstPersonRightHand: t([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
-        firstPersonLeftHand: t([1.13, 3.2, 1.13], [0, 90, -25], 0.68),
-        thirdPersonRightHand: t([0, 3, 1], [0, 0, 0], 0.55),
-        thirdPersonLeftHand: t([0, 3, 1], [0, 0, 0], 0.55),
-        gui: t([0, 0, 0], [0, 0, 0], 1),
-        ground: t([0, 2, 0], [0, 0, 0], 0.5)
+        firstPersonRightHand: p([0.05, 0.175, 0.010], [0, -6, -7], 0.48),
+        firstPersonLeftHand: p([-0.05, 0.175, 0.010], [0, 6, 7], 0.48),
+        thirdPersonRightHand: p([0.04, 0.165, -0.005], [0, -5, -7], 0.36),
+        thirdPersonLeftHand: p([-0.04, 0.165, -0.005], [0, 5, 7], 0.36),
+        gui: p([0, 0, 0], [0, 0, 0], 1),
+        ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
     }),
     BLOCK: Object.freeze({
-        firstPersonRightHand: t([0, 0, 0], [0, 45, 0], 0.40),
-        firstPersonLeftHand: t([0, 0, 0], [0, 225, 0], 0.40),
-        thirdPersonRightHand: t([0, 2.5, 0], [75, 45, 0], 0.375),
-        thirdPersonLeftHand: t([0, 2.5, 0], [75, 225, 0], 0.375),
-        gui: t([0, 0, 0], [30, 225, 0], 0.625),
-        ground: t([0, 3, 0], [0, 0, 0], 0.25)
+        firstPersonRightHand: p([0.00, 0.010, 0.015], [9, -32, 10], 0.40),
+        firstPersonLeftHand: p([0.00, 0.010, 0.015], [9, 32, -10], 0.40),
+        thirdPersonRightHand: p([0.00, 0.010, -0.010], [5, -20, 6], 0.29),
+        thirdPersonLeftHand: p([0.00, 0.010, -0.010], [5, 20, -6], 0.29),
+        gui: p([0, 0, 0], [30, 225, 0], 0.625),
+        ground: p([0, 0.125, 0], [0, 0, 0], 0.25)
     }),
     SPECIAL: Object.freeze({
-        firstPersonRightHand: t([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
-        firstPersonLeftHand: t([1.13, 3.2, 1.13], [0, 90, -25], 0.68),
-        thirdPersonRightHand: t([0, 4, 0.5], [0, -90, 55], 0.80),
-        thirdPersonLeftHand: t([0, 4, 0.5], [0, 90, -55], 0.80),
-        gui: t([0, 0, 0], [0, 0, 0], 1),
-        ground: t([0, 2, 0], [0, 0, 0], 0.5)
+        firstPersonRightHand: p([0.09, 0.255, 0.015], [-2, -7, -22], 0.62),
+        firstPersonLeftHand: p([-0.09, 0.255, 0.015], [-2, 7, 22], 0.62),
+        thirdPersonRightHand: p([0.06, 0.215, 0.000], [0, -5, -16], 0.46),
+        thirdPersonLeftHand: p([-0.06, 0.215, 0.000], [0, 5, 16], 0.46),
+        gui: p([0, 0, 0], [0, 0, 0], 1),
+        ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
     })
 });
-
 
 const SPECIAL_DISPLAY_BY_ITEM = Object.freeze({
     bow: Object.freeze({
@@ -104,7 +115,7 @@ export function classifyItemPresentation(id, { hasBlock = false, hasItemIcon = f
         return ITEM_PRESENTATION.SPECIAL;
     }
 
-    if (itemId.endsWith('_sword') || /_(?:pickaxe|axe|shovel|hoe)$/.test(itemId) || itemId === 'stick') {
+    if (itemId.endsWith('_sword') || /_(?:pickaxe|axe|shovel|hoe)$/.test(itemId)) {
         return ITEM_PRESENTATION.HANDHELD;
     }
 

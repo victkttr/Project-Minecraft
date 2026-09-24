@@ -55,17 +55,22 @@ function makeFace(vertices, uvs, indices, corners, rect, faceOptions = {}) {
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
-function createCubeGeometry(cube, textureWidth, textureHeight) {
+function createCubeGeometry(cube, textureWidth, textureHeight, bonePivot = [0, 0, 0]) {
     const [rawX, rawY, rawZ] = cube.origin;
+    const [pivotX, pivotY, pivotZ] = bonePivot;
     const [rawW, rawH, rawD] = cube.size;
     const inflate = Number(cube.inflate) || 0;
-    const x0 = (rawX - inflate) * PIXEL;
-    const x1 = (rawX + rawW + inflate) * PIXEL;
+    // Vanilla/Bedrock cube origins are model-space coordinates, while each
+    // mesh here is parented to a translated bone. Convert the cube vertices to
+    // bone-local coordinates before applying the pivot. Without this subtraction
+    // the pivot is counted twice and heads/bodies/legs drift apart.
+    const x0 = (rawX - pivotX - inflate) * PIXEL;
+    const x1 = (rawX + rawW - pivotX + inflate) * PIXEL;
     // Mob model coordinates grow downwards on Y; Three.js grows upwards.
-    const y0 = -(rawY + rawH + inflate) * PIXEL;
-    const y1 = -(rawY - inflate) * PIXEL;
-    const z0 = (rawZ - inflate) * PIXEL;
-    const z1 = (rawZ + rawD + inflate) * PIXEL;
+    const y0 = -(rawY + rawH - pivotY + inflate) * PIXEL;
+    const y1 = -(rawY - pivotY - inflate) * PIXEL;
+    const z0 = (rawZ - pivotZ - inflate) * PIXEL;
+    const z1 = (rawZ + rawD - pivotZ + inflate) * PIXEL;
     const [u, v] = cube.uv;
 
     const faceRects = {
@@ -139,7 +144,8 @@ function buildGeometryLayer(root, definition, geometryDefinition, textureInfo, s
             const geometry = createCubeGeometry(
                 cubeDefinition,
                 textureInfo.textureWidth,
-                textureInfo.textureHeight
+                textureInfo.textureHeight,
+                boneDefinition.pivot
             );
             const mesh = new THREE.Mesh(geometry, material);
             mesh.name = suffix ? `${name}-${suffix}-cube` : `${name}-cube`;
