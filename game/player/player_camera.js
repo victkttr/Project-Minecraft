@@ -68,6 +68,29 @@ const orbitEuler =
         'YXZ'
     );
 
+// First person is rendered in world space instead of inheriting the whole
+// player hierarchy. This avoids stale/corrupted parent transforms sending the
+// camera above the terrain while the player itself is still in the right spot.
+const firstPersonWorldPosition =
+    new THREE.Vector3();
+
+const firstPersonLocalPosition =
+    new THREE.Vector3();
+
+const firstPersonPlayerQuaternion =
+    new THREE.Quaternion();
+
+const firstPersonLookQuaternion =
+    new THREE.Quaternion();
+
+const firstPersonLookEuler =
+    new THREE.Euler(
+        0,
+        0,
+        0,
+        'YXZ'
+    );
+
 function clamp(
     value,
     min,
@@ -741,10 +764,78 @@ export function createPlayerCamera({
 
     }
 
+    function getWorldCameraParent() {
+
+        return (
+            player.parent ||
+            null
+        );
+
+    }
+
+    function ensureThirdPersonCameraParent() {
+
+        if (
+            camera.parent !==
+            player
+        ) {
+
+            player.add(
+                camera
+            );
+
+        }
+
+    }
+
+    function ensureFirstPersonCameraParent() {
+
+        const worldParent =
+            getWorldCameraParent();
+
+        if (
+            worldParent &&
+            camera.parent !==
+                worldParent
+        ) {
+
+            worldParent.add(
+                camera
+            );
+
+        }
+
+    }
+
     function prepareForPlayerUpdate() {
 
         camera.rotation.order =
             'YXZ';
+
+        // A raiz do personagem representa os pes e so deve girar no eixo Y.
+        // Sanitizar aqui tambem corrige saves antigos ja carregados na memoria.
+        if (
+            Math.abs(player.rotation.x) > 0.000001 ||
+            Math.abs(player.rotation.z) > 0.000001
+        ) {
+
+            player.rotation.x = 0;
+            player.rotation.z = 0;
+            player.updateMatrix();
+
+        }
+
+        if (
+            mode ===
+            CAMERA_MODES.FIRST_PERSON
+        ) {
+
+            ensureFirstPersonCameraParent();
+            return;
+
+        }
+
+        ensureThirdPersonCameraParent();
 
         camera.position.set(
 
@@ -1117,52 +1208,22 @@ export function createPlayerCamera({
         bob
     ) {
 
-        // A camera principal precisa continuar filha do player. Em primeira
-        // pessoa qualquer reparent acidental faz a camera usar coordenadas
-        // locais como coordenadas de mundo e pode mandar a visao para o ceu.
-        if (
-            camera.parent !==
-            player
-        ) {
+        ensureFirstPersonCameraParent();
 
-            player.add(
-                camera
-            );
+        camera.rotation.order =
+            'YXZ';
 
-        }
+        // Layer 0 = mundo. Layer 2 = mao/item em primeira pessoa.
+        camera.layers.enable(0);
+        camera.layers.enable(2);
 
-        // Layer 0 contem o mundo. A layer 2 fica reservada para mao/item em
-        // primeira pessoa, portanto ambas precisam permanecer habilitadas.
-        camera.layers.enable(
-            0
-        );
-
-        camera.layers.enable(
-            2
-        );
-
-        camera.up.set(
-            0,
-            1,
-            0
-        );
-
-        camera.scale.set(
-            1,
-            1,
-            1
-        );
+        camera.up.set(0, 1, 0);
+        camera.scale.set(1, 1, 1);
 
         const safeEyeHeight =
             clamp(
-                Number.isFinite(
-                    Number(
-                        state.eyeHeight
-                    )
-                )
-                    ? Number(
-                        state.eyeHeight
-                    )
+                Number.isFinite(Number(state.eyeHeight))
+                    ? Number(state.eyeHeight)
                     : 1.6,
                 0.25,
                 2.2
@@ -1170,98 +1231,101 @@ export function createPlayerCamera({
 
         const safePitch =
             clamp(
-                Number.isFinite(
-                    Number(
-                        pitch
-                    )
-                )
-                    ? Number(
-                        pitch
-                    )
+                Number.isFinite(Number(pitch))
+                    ? Number(pitch)
                     : 0,
-                -(
-                    Math.PI /
-                    2 -
-                    0.01
-                ),
-                Math.PI /
-                    2 -
-                    0.01
+                -(Math.PI / 2 - 0.01),
+                Math.PI / 2 - 0.01
             );
 
         const bobX =
-            Number.isFinite(
-                Number(
-                    bob?.x
-                )
-            )
-                ? Number(
-                    bob.x
-                )
+            Number.isFinite(Number(bob?.x))
+                ? Number(bob.x)
                 : 0;
 
         const bobY =
-            Number.isFinite(
-                Number(
-                    bob?.y
-                )
-            )
-                ? Number(
-                    bob.y
-                )
+            Number.isFinite(Number(bob?.y))
+                ? Number(bob.y)
                 : 0;
 
         const bobPitch =
-            Number.isFinite(
-                Number(
-                    bob?.pitch
-                )
-            )
-                ? Number(
-                    bob.pitch
-                )
+            Number.isFinite(Number(bob?.pitch))
+                ? Number(bob.pitch)
                 : 0;
 
         const bobRoll =
-            Number.isFinite(
-                Number(
-                    bob?.roll
-                )
-            )
-                ? Number(
-                    bob.roll
-                )
+            Number.isFinite(Number(bob?.roll))
+                ? Number(bob.roll)
                 : 0;
 
-        camera.position.set(
+        // O corpo nunca inclina em X/Z. Isso tambem corrige em runtime mundos
+        // antigos que tenham salvo essas rotacoes indevidamente.
+        player.rotation.x = 0;
+        player.rotation.z = 0;
+        player.updateMatrixWorld(true);
+
+        // Converte a posicao dos olhos do espaco local do player para mundo.
+        firstPersonLocalPosition.set(
             bobX,
-            safeEyeHeight +
-                bobY,
+            safeEyeHeight + bobY,
             0
         );
 
-        camera.rotation.set(
+        firstPersonWorldPosition.copy(
+            firstPersonLocalPosition
+        );
+
+        player.localToWorld(
+            firstPersonWorldPosition
+        );
+
+        camera.position.copy(
+            firstPersonWorldPosition
+        );
+
+        // Com a camera fora da hierarquia do player, aplicamos explicitamente
+        // a rotacao mundial do corpo (yaw) e depois o olhar (pitch/roll).
+        player.getWorldQuaternion(
+            firstPersonPlayerQuaternion
+        );
+
+        firstPersonLookEuler.set(
             clamp(
-                safePitch +
-                    bobPitch,
-                -(
-                    Math.PI /
-                    2 -
-                    0.01
-                ),
-                Math.PI /
-                    2 -
-                    0.01
+                safePitch + bobPitch,
+                -(Math.PI / 2 - 0.01),
+                Math.PI / 2 - 0.01
             ),
             0,
             bobRoll,
             'YXZ'
         );
 
-        camera.updateMatrix();
-        camera.updateMatrixWorld(
-            true
+        firstPersonLookQuaternion.setFromEuler(
+            firstPersonLookEuler
         );
+
+        camera.quaternion
+            .copy(firstPersonPlayerQuaternion)
+            .multiply(firstPersonLookQuaternion)
+            .normalize();
+
+        // Nao permitir matrizes invalidas silenciosamente.
+        if (
+            !Number.isFinite(camera.position.x) ||
+            !Number.isFinite(camera.position.y) ||
+            !Number.isFinite(camera.position.z)
+        ) {
+
+            camera.position.set(
+                player.position.x,
+                player.position.y + safeEyeHeight,
+                player.position.z
+            );
+
+        }
+
+        camera.updateMatrix();
+        camera.updateMatrixWorld(true);
 
     }
 
@@ -1664,6 +1728,15 @@ export function createPlayerCamera({
 
         const bob =
             getViewBob();
+
+        if (
+            mode !==
+            CAMERA_MODES.FIRST_PERSON
+        ) {
+
+            ensureThirdPersonCameraParent();
+
+        }
 
         switch (
             mode
