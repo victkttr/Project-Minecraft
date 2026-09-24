@@ -897,6 +897,11 @@ function animate() {
         camera
     );
 
+    // Dedicated first-person pass.  Its projection is fixed, so changing the
+    // gameplay FOV never changes the apparent size of the arm or held item.
+    playerVisuals
+        .renderViewModel?.();
+
 }
 
 window.ProjectMinecraftLoader?.setText?.(
@@ -968,6 +973,12 @@ window.addEventListener(
 
         camera
             .updateProjectionMatrix();
+
+        playerVisuals
+            .resizeViewModel?.(
+                window.innerWidth,
+                window.innerHeight
+            );
 
         renderer.setSize(
             window.innerWidth,

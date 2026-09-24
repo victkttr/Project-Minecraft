@@ -5,14 +5,6 @@ import {
 } from '../blocks/block_registry.js';
 
 import {
-    BLOCK_MODEL_KIND,
-    getBlockModelKind,
-    getRepresentativeBlockTexture,
-    getTorchTextureCrop,
-    shouldUseSpriteHeldModel
-} from '../blocks/block_models.js';
-
-import {
     resolveItemIconPath
 } from '../items/item_icons.js';
 
@@ -26,6 +18,111 @@ const textureLoader =
 const textureCache =
     new Map();
 
+// Held-item proportions are deliberately independent from the world FOV.
+// These values are authored against the dedicated 70-degree viewmodel camera
+// in player_visuals.js and mimic Minecraft's first/third-person presentation.
+const HELD_POSES = Object.freeze({
+    block: {
+        first: {
+            size: 0.40,
+            position: [0.00, -0.665, 0.015],
+            rotation: [0.16, -0.56, 0.18]
+        },
+        third: {
+            size: 0.29,
+            position: [0.00, -0.665, -0.010],
+            rotation: [0.08, -0.34, 0.10]
+        }
+    },
+    slab: {
+        first: {
+            size: 0.40,
+            position: [0.00, -0.665, 0.015],
+            rotation: [0.16, -0.56, 0.18]
+        },
+        third: {
+            size: 0.29,
+            position: [0.00, -0.665, -0.010],
+            rotation: [0.08, -0.34, 0.10]
+        }
+    },
+    sword: {
+        first: {
+            size: 0.72,
+            position: [0.16, -0.50, 0.025],
+            rotation: [-0.05, -0.16, -0.05]
+        },
+        third: {
+            size: 0.58,
+            position: [0.13, -0.52, -0.005],
+            rotation: [0.02, -0.12, 0.02]
+        }
+    },
+    tool: {
+        first: {
+            size: 0.66,
+            position: [0.14, -0.50, 0.020],
+            rotation: [-0.05, -0.15, -0.05]
+        },
+        third: {
+            size: 0.54,
+            position: [0.12, -0.52, -0.005],
+            rotation: [0.01, -0.10, 0.02]
+        }
+    },
+    torch: {
+        first: {
+            size: 0.68,
+            position: [0.09, -0.42, 0.015],
+            rotation: [-0.04, -0.12, -0.38]
+        },
+        third: {
+            size: 0.46,
+            position: [0.06, -0.46, 0.000],
+            rotation: [0, -0.08, -0.28]
+        }
+    },
+    flat: {
+        first: {
+            size: 0.48,
+            position: [0.05, -0.50, 0.010],
+            rotation: [0, -0.10, -0.12]
+        },
+        third: {
+            size: 0.36,
+            position: [0.04, -0.51, -0.005],
+            rotation: [0, -0.08, -0.12]
+        }
+    }
+});
+
+const FLAT_BLOCK_PATTERNS = [
+    /(?:^|_)sapling$/,
+    /(?:^|_)short_grass$/,
+    /(?:^|_)tall_grass$/,
+    /(?:^|_)fern$/,
+    /(?:^|_)large_fern$/,
+    /(?:^|_)dead_bush$/,
+    /(?:^|_)vine$/,
+    /(?:^|_)lily_pad$/,
+    /(?:^|_)sugar_cane$/,
+    /(?:^|_)cobweb$/,
+    /(?:^|_)rail(?:_on)?$/,
+    /(?:^|_)ladder$/,
+    /(?:^|_)seagrass$/,
+    /(?:^|_)kelp(?:_plant)?$/,
+    /(?:^|_)roots$/,
+    /(?:^|_)sprouts$/,
+    /(?:^|_)azalea_plant$/,
+    /(?:^|_)bamboo_(?:stalk|stage0|small_leaves|large_leaves|singleleaf)$/,
+    /(?:^|_)mushroom$/,
+    /(?:^|_)(?:dandelion|poppy|blue_orchid|allium|azure_bluet|tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|torchflower)$/,
+    /(?:^|_)coral_fan$/,
+    /(?:^|_)wall_coral_fan$/,
+    /(?:^|_)(?:wheat|carrots|potatoes|beetroots)_stage\d+$/,
+    /(?:^|_)nether_wart_stage\d+$/
+];
+
 function getTexture(path) {
     if (!path) return null;
 
@@ -34,48 +131,7 @@ function getTexture(path) {
     }
 
     const texture =
-        textureLoader.load(
-            path,
-            loadedTexture => {
-                const image =
-                    loadedTexture?.image;
-
-                const width =
-                    Number(
-                        image?.naturalWidth ||
-                        image?.width
-                    ) || 0;
-
-                const height =
-                    Number(
-                        image?.naturalHeight ||
-                        image?.height
-                    ) || 0;
-
-                if (
-                    width > 0 &&
-                    height > width &&
-                    height % width === 0
-                ) {
-                    const frames =
-                        height / width;
-
-                    loadedTexture.wrapS =
-                        THREE.ClampToEdgeWrapping;
-                    loadedTexture.wrapT =
-                        THREE.ClampToEdgeWrapping;
-                    loadedTexture.repeat.set(
-                        1,
-                        1 / frames
-                    );
-                    loadedTexture.offset.set(
-                        0,
-                        1 - 1 / frames
-                    );
-                    loadedTexture.needsUpdate = true;
-                }
-            }
-        );
+        textureLoader.load(path);
 
     texture.colorSpace =
         THREE.SRGBColorSpace;
@@ -89,6 +145,12 @@ function getTexture(path) {
     texture.generateMipmaps =
         false;
 
+    texture.wrapS =
+        THREE.ClampToEdgeWrapping;
+
+    texture.wrapT =
+        THREE.ClampToEdgeWrapping;
+
     textureCache.set(path, texture);
 
     return texture;
@@ -101,9 +163,12 @@ function getBlockFaces(type) {
     if (!entry) return null;
 
     const fallback =
-        getRepresentativeBlockTexture(
-            entry
-        );
+        entry.all ||
+        entry.side ||
+        entry.front ||
+        entry.top ||
+        entry.bottom ||
+        Object.values(entry)[0];
 
     if (!fallback) return null;
 
@@ -138,72 +203,142 @@ function getBlockFaces(type) {
     };
 }
 
-function makeBlockMaterial(
-    path,
-    firstPerson,
-    { emissive = false } = {}
-) {
-    const texture =
-        getTexture(path);
+function getBlockSpritePath(type) {
+    const entry =
+        BLOCK_REGISTRY[type];
 
-    const material =
-        new THREE.MeshStandardMaterial({
-            map: texture,
-            transparent: true,
-            alphaTest: 0.08,
-            roughness: 0.88,
-            metalness: 0,
-            depthTest:
-                !firstPerson,
-            depthWrite:
-                !firstPerson
-        });
+    if (!entry) return null;
 
-    if (emissive && texture) {
-        material.emissive =
-            new THREE.Color(
-                path?.includes('soul_')
-                    ? 0x65d9ff
-                    : 0xff9a46
-            );
+    return (
+        entry.all ||
+        entry.front ||
+        entry.side ||
+        entry.top ||
+        entry.bottom ||
+        Object.values(entry)[0] ||
+        null
+    );
+}
 
-        material.emissiveIntensity =
-            0.72;
+function isSlabType(type) {
+    return /(?:^|_)slab$/i.test(
+        String(type || '')
+    );
+}
 
-        material.emissiveMap =
-            texture;
+function isTorchType(type) {
+    return /(?:^|_)(?:torch|wall_torch)$/i.test(
+        String(type || '')
+    );
+}
+
+function isFlatBlockType(type) {
+    const id =
+        String(type || '')
+            .toLowerCase();
+
+    // Full blocks keep their cube model even if their names contain words such
+    // as "mushroom" or "coral".
+    if (
+        id.endsWith('_block') ||
+        id.endsWith('_bricks') ||
+        id.endsWith('_planks')
+    ) {
+        return false;
     }
 
-    return material;
-}
-
-function applyHeldBlockTransform(
-    mesh,
-    firstPerson,
-    { slab = false } = {}
-) {
-    mesh.position.set(
-        firstPerson ? 0.02 : 0.01,
-        (firstPerson ? -0.82 : -0.74) -
-            (slab ? 0.05 : 0),
-        firstPerson ? -0.04 : -0.02
-    );
-
-    mesh.rotation.set(
-        firstPerson ? 0.20 : 0.10,
-        firstPerson ? -0.52 : -0.35,
-        firstPerson ? 0.20 : 0.16
+    return FLAT_BLOCK_PATTERNS.some(
+        pattern => pattern.test(id)
     );
 }
 
-function createCubeBlockObject(
-    type,
+function resolveVisualKind(type) {
+    const id =
+        String(type || '')
+            .toLowerCase();
+
+    if (!id) return null;
+
+    if (id.endsWith('_sword')) {
+        return 'sword';
+    }
+
+    if (
+        /_(?:pickaxe|axe|shovel|hoe)$/i.test(id)
+    ) {
+        return 'tool';
+    }
+
+    // When Minecraft ships a real item PNG (doors, signs, food, tools, etc.),
+    // that is the authoritative held representation, even if the same ID also
+    // has block textures.
+    if (resolveItemIconPath(id)) {
+        return 'flat';
+    }
+
+    if (isTorchType(id)) {
+        return 'torch';
+    }
+
+    if (isSlabType(id)) {
+        return 'slab';
+    }
+
+    if (
+        BLOCK_REGISTRY[id] &&
+        isFlatBlockType(id)
+    ) {
+        return 'flat';
+    }
+
+    if (BLOCK_REGISTRY[id]) {
+        return 'block';
+    }
+
+    return 'flat';
+}
+
+function getPose(
+    kind,
     firstPerson
+) {
+    const family =
+        HELD_POSES[kind] ||
+        HELD_POSES.flat;
+
+    return firstPerson
+        ? family.first
+        : family.third;
+}
+
+function applyPose(
+    object,
+    pose
+) {
+    if (!object || !pose) return;
+
+    object.position.set(
+        ...pose.position
+    );
+
+    object.rotation.set(
+        ...pose.rotation,
+        'XYZ'
+    );
+}
+
+function createBlockObject(
+    type,
+    firstPerson,
+    kind = 'block'
 ) {
     const faces =
         getBlockFaces(type);
 
     if (!faces) return null;
+
+    const pose =
+        getPose(kind, firstPerson);
 
     const order = [
         faces.right,
@@ -216,31 +351,38 @@ function createCubeBlockObject(
 
     const materials =
         order.map(path =>
-            makeBlockMaterial(
-                path,
-                firstPerson
-            )
+            new THREE.MeshStandardMaterial({
+                map: getTexture(path),
+                transparent: true,
+                alphaTest: 0.08,
+                roughness: 0.88,
+                metalness: 0,
+                depthTest:
+                    !firstPerson,
+                depthWrite:
+                    !firstPerson
+            })
         );
 
-    const slab =
-        getBlockModelKind(type) ===
-        BLOCK_MODEL_KIND.SLAB;
+    const width =
+        pose.size;
+
+    const height =
+        kind === 'slab'
+            ? pose.size * 0.5
+            : pose.size;
 
     const mesh =
         new THREE.Mesh(
             new THREE.BoxGeometry(
-                0.34,
-                slab ? 0.17 : 0.34,
-                0.34
+                width,
+                height,
+                width
             ),
             materials
         );
 
-    applyHeldBlockTransform(
-        mesh,
-        firstPerson,
-        { slab }
-    );
+    applyPose(mesh, pose);
 
     mesh.castShadow =
         !firstPerson;
@@ -251,123 +393,19 @@ function createCubeBlockObject(
     return mesh;
 }
 
-function createTorchGeometry(
-    type,
-    height = 0.44
-) {
-    const width =
-        height * 0.2;
-
-    const geometry =
-        new THREE.BoxGeometry(
-            width,
-            height,
-            width
-        );
-
-    const uv =
-        geometry.getAttribute(
-            'uv'
-        );
-
-    // Vanilla torch texture: the visible shaft/flame occupies x=7..9 and
-    // y=6..16 in the 16x16 PNG. Restricting UVs to that strip avoids the
-    // transparent 16x16 canvas being stretched over a cube.
-    const {
-        uMin,
-        uMax,
-        vMin,
-        vMax
-    } = getTorchTextureCrop(type);
-
-    for (
-        let index = 0;
-        index < uv.count;
-        index++
-    ) {
-        uv.setXY(
-            index,
-            THREE.MathUtils.lerp(
-                uMin,
-                uMax,
-                uv.getX(index)
-            ),
-            THREE.MathUtils.lerp(
-                vMin,
-                vMax,
-                uv.getY(index)
-            )
-        );
-    }
-
-    uv.needsUpdate = true;
-
-    return geometry;
-}
-
-function createTorchObject(
-    type,
-    firstPerson
-) {
-    const definition =
-        BLOCK_REGISTRY[type];
-
-    const path =
-        getRepresentativeBlockTexture(
-            definition
-        );
-
-    if (!path) return null;
-
-    const mesh =
-        new THREE.Mesh(
-            createTorchGeometry(
-                type,
-                firstPerson
-                    ? 0.46
-                    : 0.40
-            ),
-            makeBlockMaterial(
-                path,
-                firstPerson,
-                { emissive: true }
-            )
-        );
-
-    mesh.position.set(
-        firstPerson ? 0.03 : 0.02,
-        firstPerson ? -0.80 : -0.72,
-        firstPerson ? -0.045 : -0.03
-    );
-
-    mesh.rotation.set(
-        firstPerson ? 0.12 : 0.08,
-        firstPerson ? -0.34 : -0.26,
-        firstPerson ? -0.18 : -0.12
-    );
-
-    mesh.castShadow =
-        !firstPerson;
-
-    mesh.receiveShadow =
-        false;
-
-    return mesh;
-}
-
-function createSpriteObjectFromPath(
+function createFlatSprite(
     path,
-    type,
+    kind,
     firstPerson
 ) {
     if (!path) return null;
 
-    const texture =
-        getTexture(path);
+    const pose =
+        getPose(kind, firstPerson);
 
     const material =
         new THREE.MeshBasicMaterial({
-            map: texture,
+            map: getTexture(path),
             transparent: true,
             alphaTest: 0.10,
             side: THREE.DoubleSide,
@@ -378,68 +416,19 @@ function createSpriteObjectFromPath(
             toneMapped: false
         });
 
-    const itemType =
-        String(type || '');
-
-    const isSword =
-        itemType.endsWith(
-            '_sword'
-        );
-
-    const isTool =
-        /_(pickaxe|axe|shovel|hoe|spear)$/i.test(
-            itemType
-        ) ||
-        itemType === 'trident';
-
-    const isBowLike =
-        /^(?:bow|crossbow|fishing_rod)$/i.test(
-            itemType
-        );
-
-    const isLongItem =
-        isSword ||
-        isTool ||
-        isBowLike;
-
-    const size =
-        isLongItem
-            ? 0.54
-            : 0.40;
-
     const mesh =
         new THREE.Mesh(
             new THREE.PlaneGeometry(
-                size,
-                size
+                pose.size,
+                pose.size
             ),
             material
         );
 
-    mesh.position.set(
-        isLongItem
-            ? (firstPerson ? 0.04 : 0.025)
-            : 0,
-        isLongItem
-            ? (firstPerson ? -0.90 : -0.78)
-            : (firstPerson ? -0.82 : -0.74),
-        firstPerson ? -0.05 : -0.035
-    );
-
-    mesh.rotation.set(
-        isTool && !isSword
-            ? -0.08
-            : 0,
-        isLongItem
-            ? (firstPerson ? -0.14 : -0.10)
-            : 0,
-        isLongItem
-            ? (firstPerson ? -0.70 : -0.76)
-            : (firstPerson ? -0.20 : -0.28)
-    );
+    applyPose(mesh, pose);
 
     mesh.castShadow =
-        !firstPerson;
+        false;
 
     mesh.receiveShadow =
         false;
@@ -447,35 +436,91 @@ function createSpriteObjectFromPath(
     return mesh;
 }
 
-function createItemObject(
+function createTorchObject(
     type,
     firstPerson
 ) {
-    return createSpriteObjectFromPath(
-        resolveItemIconPath(type),
-        type,
-        firstPerson
-    );
-}
+    const path =
+        resolveItemIconPath(type) ||
+        getBlockSpritePath(type) ||
+        '/textures/block/torch.png';
 
-function createBlockSpriteObject(
-    type,
-    firstPerson
-) {
-    const definition =
-        BLOCK_REGISTRY[type];
+    if (!path) return null;
 
-    const itemPath =
-        resolveItemIconPath(type);
+    const pose =
+        getPose('torch', firstPerson);
 
-    const blockPath =
-        getRepresentativeBlockTexture(
-            definition
+    const group =
+        new THREE.Group();
+
+    const makePlane = () =>
+        new THREE.Mesh(
+            new THREE.PlaneGeometry(
+                pose.size,
+                pose.size
+            ),
+            new THREE.MeshBasicMaterial({
+                map: getTexture(path),
+                transparent: true,
+                alphaTest: 0.10,
+                side: THREE.DoubleSide,
+                depthTest:
+                    !firstPerson,
+                depthWrite:
+                    !firstPerson,
+                toneMapped: false
+            })
         );
 
-    return createSpriteObjectFromPath(
-        itemPath || blockPath,
-        type,
+    const front =
+        makePlane();
+
+    const side =
+        makePlane();
+
+    // Two textured planes give the thin Minecraft torch a readable volume
+    // without ever stretching its real PNG over a fake full cube.
+    side.rotation.y =
+        Math.PI / 2;
+
+    group.add(front, side);
+
+    applyPose(group, pose);
+
+    group.traverse(child => {
+        if (child.isMesh) {
+            child.castShadow = false;
+            child.receiveShadow = false;
+        }
+    });
+
+    return group;
+}
+
+function createItemObject(
+    type,
+    firstPerson,
+    kind = null
+) {
+    const id =
+        String(type || '')
+            .toLowerCase();
+
+    const visualKind =
+        kind || resolveVisualKind(id) || 'flat';
+
+    const itemPath =
+        resolveItemIconPath(id);
+
+    const path =
+        itemPath ||
+        getBlockSpritePath(id);
+
+    if (!path) return null;
+
+    return createFlatSprite(
+        path,
+        visualKind,
         firstPerson
     );
 }
@@ -528,47 +573,45 @@ function createForType(
     type,
     firstPerson
 ) {
+    const id =
+        String(type || '')
+            .toLowerCase();
+
+    const kind =
+        resolveVisualKind(id);
+
     let object = null;
 
-    if (BLOCK_REGISTRY[type]) {
-        const kind =
-            getBlockModelKind(type);
+    switch (kind) {
+        case 'block':
+        case 'slab':
+            object =
+                createBlockObject(
+                    id,
+                    firstPerson,
+                    kind
+                );
+            break;
 
-        if (
-            kind ===
-            BLOCK_MODEL_KIND.TORCH
-        ) {
+        case 'torch':
             object =
                 createTorchObject(
-                    type,
+                    id,
                     firstPerson
                 );
-        }
-        else if (
-            shouldUseSpriteHeldModel(
-                type
-            )
-        ) {
+            break;
+
+        case 'sword':
+        case 'tool':
+        case 'flat':
+        default:
             object =
-                createBlockSpriteObject(
-                    type,
-                    firstPerson
+                createItemObject(
+                    id,
+                    firstPerson,
+                    kind
                 );
-        }
-        else {
-            object =
-                createCubeBlockObject(
-                    type,
-                    firstPerson
-                );
-        }
-    }
-    else {
-        object =
-            createItemObject(
-                type,
-                firstPerson
-            );
+            break;
     }
 
     if (
@@ -634,9 +677,6 @@ export function createHeldItemSystem({
                 );
 
             if (handObject) {
-                handObject.scale
-                    .multiplyScalar(1.15);
-
                 handArm.add(
                     handObject
                 );

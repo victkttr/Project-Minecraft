@@ -16,7 +16,14 @@ import {
 } from './player_animation.js';
 
 const PLAYER_VISUALS_VERSION =
-    'MOTION-DRIVEN-V6';
+    'MOTION-DRIVEN-V7-VIEWMODEL';
+
+// Minecraft keeps the first-person hand/item visually stable even when the
+// world FOV changes.  Render the viewmodel with its own fixed camera instead
+// of using the gameplay camera projection.
+const VIEWMODEL_FOV = 70;
+const VIEWMODEL_NEAR = 0.01;
+const VIEWMODEL_FAR = 10;
 
 console.info(
     `[PlayerVisuals] ${PLAYER_VISUALS_VERSION}`
@@ -30,12 +37,6 @@ const SPRINT_SPEED_THRESHOLD =
 
 const TELEPORT_SPEED_THRESHOLD =
     30;
-
-const VIEWMODEL_FOV =
-    70;
-
-const PLACE_ACTION_REPEAT =
-    0.20;
 
 function normalizeAngle(
     angle
@@ -218,60 +219,63 @@ if (
 
     }
 
-    camera.add(
+    // The hand/item lives in a dedicated scene/camera.  This makes its
+    // apparent size independent from the player's world FOV and prevents
+    // world-camera fixes from moving or scaling the viewmodel.
+    const viewModelScene =
+        new THREE.Scene();
+
+    viewModelScene.name =
+        'first-person-viewmodel-scene';
+
+    const viewModelCamera =
+        new THREE.PerspectiveCamera(
+            VIEWMODEL_FOV,
+            camera.aspect || (window.innerWidth / window.innerHeight),
+            VIEWMODEL_NEAR,
+            VIEWMODEL_FAR
+        );
+
+    viewModelCamera.name =
+        'first-person-viewmodel-camera';
+
+    viewModelCamera.position.set(0, 0, 0);
+    viewModelCamera.rotation.set(0, 0, 0, 'YXZ');
+    viewModelCamera.layers.enableAll();
+
+    viewModelCamera.add(
         handModel
     );
 
-    // A mão usa uma câmera própria com FOV fixo. Assim o FOV do mundo pode
-    // variar (configuração, sprint, água etc.) sem alterar o tamanho aparente
-    // do braço/item nem empurrá-los para fora da tela.
-    const viewmodelCamera =
-        new THREE.PerspectiveCamera(
-            VIEWMODEL_FOV,
-            camera.aspect,
-            0.005,
-            16
-        );
-
-    viewmodelCamera.rotation.order =
-        'YXZ';
-
-    viewmodelCamera.layers.set(
-        2
+    viewModelScene.add(
+        viewModelCamera
     );
 
-    camera.add(
-        viewmodelCamera
-    );
-
-    camera.layers.disable(
-        2
-    );
-
-    const viewmodelAmbient =
-        new THREE.AmbientLight(
+    // Stable Minecraft-like item lighting.  The world can be night/day
+    // without making the hand unreadable or changing the actual textures.
+    const viewAmbient =
+        new THREE.HemisphereLight(
             0xffffff,
-            1.2
+            0x6d7480,
+            1.55
         );
 
-    viewmodelAmbient.layers.set(2);
-    camera.add(viewmodelAmbient);
-
-    const viewmodelLight =
-        new THREE.PointLight(
+    const viewKey =
+        new THREE.DirectionalLight(
             0xffffff,
-            5.2,
-            8,
-            1.35
+            1.15
         );
 
-    viewmodelLight.position.set(
-        -1.4,
-        1.6,
-        2.6
+    viewKey.position.set(
+        -2,
+        3,
+        4
     );
-    viewmodelLight.layers.set(2);
-    camera.add(viewmodelLight);
+
+    viewModelScene.add(
+        viewAmbient,
+        viewKey
+    );
 
     handModel.traverse(
         object => {
@@ -358,9 +362,6 @@ if (
 
         placeCooldown:
             0,
-
-        placing:
-            false,
 
         motionInitialized:
             false,
@@ -1048,23 +1049,17 @@ if (
 
         if (
             event.button ===
-            2
+                2 &&
+            state.placeCooldown <=
+                0
         ) {
 
-            state.placing =
-                true;
+            triggerAnimationAction(
+                'place'
+            );
 
-            if (
-                state.placeCooldown <=
-                0
-            ) {
-                triggerAnimationAction(
-                    'place'
-                );
-
-                state.placeCooldown =
-                    PLACE_ACTION_REPEAT;
-            }
+            state.placeCooldown =
+                0.11;
 
         }
 
@@ -1075,20 +1070,19 @@ if (
     ) {
 
         if (
-            event.button ===
+            event.button !==
             0
         ) {
-            state.mining = false;
-            state.miningTimer = 0;
+
             return;
+
         }
 
-        if (
-            event.button ===
-            2
-        ) {
-            state.placing = false;
-        }
+        state.mining =
+            false;
+
+        state.miningTimer =
+            0;
 
     }
 
@@ -1098,12 +1092,6 @@ if (
             false;
 
         state.miningTimer =
-            0;
-
-        state.placing =
-            false;
-
-        state.placeCooldown =
             0;
 
     }
@@ -1138,36 +1126,22 @@ if (
         }
 
         if (
-            !hasPointerLock()
+            !state.mining
         ) {
-
-            state.mining = false;
-            state.miningTimer = 0;
-            state.placing = false;
-            state.placeCooldown = 0;
 
             return;
 
         }
 
         if (
-            state.placing &&
-            state.placeCooldown <=
-            0
+            !hasPointerLock()
         ) {
 
-            triggerAnimationAction(
-                'place'
-            );
+            state.mining =
+                false;
 
-            state.placeCooldown =
-                PLACE_ACTION_REPEAT;
-
-        }
-
-        if (
-            !state.mining
-        ) {
+            state.miningTimer =
+                0;
 
             return;
 
@@ -1332,9 +1306,58 @@ if (
 
         handModel,
 
-        viewmodelCamera,
+        viewModelScene,
+
+        viewModelCamera,
 
         animation,
+
+        renderViewModel() {
+
+            if (
+                !handModel.visible
+            ) {
+                return;
+            }
+
+            // World is already on the color buffer.  Only clear depth so the
+            // first-person hand/item always renders in front, just like a
+            // dedicated FPS viewmodel.
+            const previousAutoClear =
+                renderer.autoClear;
+
+            renderer.autoClear = false;
+            renderer.clearDepth();
+            renderer.render(
+                viewModelScene,
+                viewModelCamera
+            );
+            renderer.autoClear =
+                previousAutoClear;
+
+        },
+
+        resizeViewModel(
+            width = window.innerWidth,
+            height = window.innerHeight
+        ) {
+
+            const safeWidth =
+                Math.max(1, Number(width) || 1);
+
+            const safeHeight =
+                Math.max(1, Number(height) || 1);
+
+            viewModelCamera.aspect =
+                safeWidth / safeHeight;
+
+            // Never inherit the gameplay camera FOV.
+            viewModelCamera.fov =
+                VIEWMODEL_FOV;
+
+            viewModelCamera.updateProjectionMatrix();
+
+        },
 
         getMotionState() {
 
@@ -1428,14 +1451,6 @@ if (
 
         update,
 
-        updateViewmodelAspect(aspect) {
-            const nextAspect = Number(aspect);
-            if (!Number.isFinite(nextAspect) || nextAspect <= 0) return;
-            viewmodelCamera.aspect = nextAspect;
-            viewmodelCamera.fov = VIEWMODEL_FOV;
-            viewmodelCamera.updateProjectionMatrix();
-        },
-
         dispose() {
 
             window.removeEventListener(
@@ -1452,10 +1467,6 @@ if (
                 'blur',
                 onWindowBlur
             );
-
-            viewmodelCamera.removeFromParent();
-            viewmodelAmbient.removeFromParent();
-            viewmodelLight.removeFromParent();
 
             disposePlayerModel(
                 worldModel
