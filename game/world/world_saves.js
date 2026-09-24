@@ -264,10 +264,13 @@ export function restorePlayerState(player, state) {
     player.position.set(x, y, z);
 
     if (state.rotation) {
+        // O corpo do jogador permanece sempre em pe. Pitch e roll pertencem
+        // a camera/cabeca, nunca ao Object3D raiz do player. Restaurar x/z de
+        // saves antigos podia inclinar toda a hierarquia, inclusive a camera.
         player.rotation.set(
-            Number(state.rotation.x) || 0,
+            0,
             Number(state.rotation.y) || 0,
-            Number(state.rotation.z) || 0
+            0
         );
     }
 

@@ -1112,25 +1112,158 @@ export function createPlayerCamera({
 
     }
 
- function applyFirstPerson(
-    pitch,
-    bob
-) {
-
-    camera.position.set(
-        0,
-        state.eyeHeight,
-        0
-    );
-
-    camera.rotation.set(
+    function applyFirstPerson(
         pitch,
-        0,
-        0,
-        'YXZ'
-    );
+        bob
+    ) {
 
-}
+        // A camera principal precisa continuar filha do player. Em primeira
+        // pessoa qualquer reparent acidental faz a camera usar coordenadas
+        // locais como coordenadas de mundo e pode mandar a visao para o ceu.
+        if (
+            camera.parent !==
+            player
+        ) {
+
+            player.add(
+                camera
+            );
+
+        }
+
+        // Layer 0 contem o mundo. A layer 2 fica reservada para mao/item em
+        // primeira pessoa, portanto ambas precisam permanecer habilitadas.
+        camera.layers.enable(
+            0
+        );
+
+        camera.layers.enable(
+            2
+        );
+
+        camera.up.set(
+            0,
+            1,
+            0
+        );
+
+        camera.scale.set(
+            1,
+            1,
+            1
+        );
+
+        const safeEyeHeight =
+            clamp(
+                Number.isFinite(
+                    Number(
+                        state.eyeHeight
+                    )
+                )
+                    ? Number(
+                        state.eyeHeight
+                    )
+                    : 1.6,
+                0.25,
+                2.2
+            );
+
+        const safePitch =
+            clamp(
+                Number.isFinite(
+                    Number(
+                        pitch
+                    )
+                )
+                    ? Number(
+                        pitch
+                    )
+                    : 0,
+                -(
+                    Math.PI /
+                    2 -
+                    0.01
+                ),
+                Math.PI /
+                    2 -
+                    0.01
+            );
+
+        const bobX =
+            Number.isFinite(
+                Number(
+                    bob?.x
+                )
+            )
+                ? Number(
+                    bob.x
+                )
+                : 0;
+
+        const bobY =
+            Number.isFinite(
+                Number(
+                    bob?.y
+                )
+            )
+                ? Number(
+                    bob.y
+                )
+                : 0;
+
+        const bobPitch =
+            Number.isFinite(
+                Number(
+                    bob?.pitch
+                )
+            )
+                ? Number(
+                    bob.pitch
+                )
+                : 0;
+
+        const bobRoll =
+            Number.isFinite(
+                Number(
+                    bob?.roll
+                )
+            )
+                ? Number(
+                    bob.roll
+                )
+                : 0;
+
+        camera.position.set(
+            bobX,
+            safeEyeHeight +
+                bobY,
+            0
+        );
+
+        camera.rotation.set(
+            clamp(
+                safePitch +
+                    bobPitch,
+                -(
+                    Math.PI /
+                    2 -
+                    0.01
+                ),
+                Math.PI /
+                    2 -
+                    0.01
+            ),
+            0,
+            bobRoll,
+            'YXZ'
+        );
+
+        camera.updateMatrix();
+        camera.updateMatrixWorld(
+            true
+        );
+
+    }
 
     function applyThirdPersonBack(
         pitch
