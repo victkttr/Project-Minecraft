@@ -6,20 +6,19 @@ import {
 
 let cheatContext = null;
 let cheatsEnabled = true;
-let outputSink = null;
-let standaloneConsoleEnabled = true;
+let chatUiEnabled = true;
+let chatKeyBindingsEnabled = true;
+let externalMessageSink = null;
 
 let root = null;
 let consolePanel = null;
 let outputElement = null;
 let inputElement = null;
-let hintElement = null;
 
 let opened = false;
 
 let keyboardHandler = null;
 
-let messageTimer = null;
 
 const commandHistory = [];
 
@@ -787,615 +786,301 @@ function setWeatherSafe(
 
 }
 
-function injectStyles() {
+function getLocalPlayerName() {
 
-    if (
-        document.getElementById(
-            'cheat-console-style'
-        )
-    ) {
+    const keys = [
+        'projectMinecraft.playerUsername',
+        'project-minecraft-player-username',
+        'minecraft.playerUsername',
+        'playerUsername'
+    ];
 
-        return;
-
+    for (const key of keys) {
+        try {
+            const value = localStorage.getItem(key)?.trim();
+            if (value) return value.slice(0, 24);
+        }
+        catch {
+        }
     }
 
-    const style =
-        document.createElement(
-            'style'
-        );
+    return 'Player';
 
-    style.id =
-        'cheat-console-style';
+}
 
-    style.textContent =
-        `
-        #cheat-console-root {
+function normalizeChatLineType(type = 'chat') {
+
+    if (type === 'error') return 'error';
+    if (type === 'command') return 'command';
+    if (type === 'chat') return 'chat';
+    return 'system';
+
+}
+
+function injectStyles() {
+
+    if (document.getElementById('game-chat-local-style')) return;
+
+    const style = document.createElement('style');
+    style.id = 'game-chat-local-style';
+    style.textContent = `
+        #pm-game-chat-ui {
             position: fixed;
-            left: 0;
-            top: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 999999;
+            inset: 0;
+            z-index: 1250;
             pointer-events: none;
-            font-family: var(--ui-font, Arial, sans-serif);
+            font-family: var(--ui-font, "Minecraftia", Arial, sans-serif);
         }
 
-        #cheat-console {
-            position: absolute;
-            left: 18px;
-            bottom: 74px;
-            width: min(620px, calc(100vw - 36px));
-            max-height: 310px;
-            display: none;
-            flex-direction: column;
-            gap: 8px;
-            pointer-events: auto;
+        #pm-game-chat-ui .pm-chat-line.command {
+            color: rgba(255, 255, 255, 0.72);
         }
-
-        #cheat-console.open {
-            display: flex;
-        }
-
-        #cheat-console-output {
-            max-height: 220px;
-            overflow-y: auto;
-            padding: 10px 12px;
-            color: #fff;
-            font-size: 13px;
-            line-height: 1.45;
-            text-shadow:
-                2px 2px 0 rgba(0, 0, 0, 0.9);
-            background:
-                rgba(0, 0, 0, 0.48);
-            border:
-                1px solid rgba(255, 255, 255, 0.16);
-            backdrop-filter:
-                blur(3px);
-        }
-
-        .cheat-line {
-            margin: 2px 0;
-            white-space: pre-wrap;
-            word-break: break-word;
-        }
-
-        .cheat-line.command {
-            color: #dddddd;
-        }
-
-        .cheat-line.success {
-            color: #9cff8f;
-        }
-
-        .cheat-line.error {
-            color: #ff8080;
-        }
-
-        .cheat-line.info {
-            color: #ffe58a;
-        }
-
-        #cheat-console-row {
-            display: flex;
-            align-items: center;
-            background:
-                rgba(0, 0, 0, 0.78);
-            border:
-                1px solid rgba(255, 255, 255, 0.28);
-        }
-
-        #cheat-console-prefix {
-            padding-left: 10px;
-            color: #ffffff;
-            font-size: 17px;
-            user-select: none;
-        }
-
-        #cheat-console-input {
-            width: 100%;
-            min-width: 0;
-            border: 0;
-            outline: 0;
-            background: transparent;
-            color: #ffffff;
-            font: inherit;
-            font-size: 15px;
-            padding: 10px 10px 10px 5px;
-            text-shadow:
-                2px 2px 0 rgba(0, 0, 0, 0.9);
-        }
-
-        #cheat-console-hint {
-            color: rgba(255, 255, 255, 0.62);
-            font-size: 11px;
-            padding-left: 3px;
-            text-shadow:
-                1px 1px 0 #000;
-        }
-
-        #cheat-message {
-            position: absolute;
-            left: 18px;
-            bottom: 74px;
-            max-width: min(620px, calc(100vw - 36px));
-            padding: 7px 10px;
-            display: none;
-            color: #fff;
-            font-size: 13px;
-            background:
-                rgba(0, 0, 0, 0.55);
-            text-shadow:
-                2px 2px 0 #000;
-        }
-
-        #cheat-message.visible {
-            display: block;
-        }
-        `;
-
-    document.head.appendChild(
-        style
-    );
+    `;
+    document.head.appendChild(style);
 
 }
 
 function ensureUI() {
 
-    if (
-        root &&
-        document.body.contains(
-            root
-        )
-    ) {
+    if (!chatUiEnabled) return;
 
-        return;
-
-    }
+    if (root && document.body.contains(root)) return;
 
     injectStyles();
 
-    root =
-        document.createElement(
-            'div'
-        );
+    root = document.createElement('div');
+    root.id = 'pm-game-chat-ui';
 
-    root.id =
-        'cheat-console-root';
+    consolePanel = document.createElement('div');
+    consolePanel.id = 'pm-game-chat';
+    consolePanel.className = 'pm-chat';
 
-    consolePanel =
-        document.createElement(
-            'div'
-        );
+    outputElement = document.createElement('div');
+    outputElement.id = 'pm-game-chat-log';
+    outputElement.className = 'pm-chat-log';
 
-    consolePanel.id =
-        'cheat-console';
+    const form = document.createElement('form');
+    form.id = 'pm-game-chat-form';
+    form.className = 'pm-chat-form';
 
-    outputElement =
-        document.createElement(
-            'div'
-        );
+    const prefix = document.createElement('span');
+    prefix.textContent = '>';
 
-    outputElement.id =
-        'cheat-console-output';
+    inputElement = document.createElement('input');
+    inputElement.id = 'pm-game-chat-input';
+    inputElement.type = 'text';
+    inputElement.maxLength = 180;
+    inputElement.autocomplete = 'off';
+    inputElement.spellcheck = false;
+    inputElement.placeholder = 'Mensagem ou /comando...';
+    inputElement.setAttribute('aria-label', 'Chat do jogo');
 
-    const row =
-        document.createElement(
-            'div'
-        );
+    form.append(prefix, inputElement);
+    consolePanel.append(outputElement, form);
+    root.appendChild(consolePanel);
+    document.body.appendChild(root);
 
-    row.id =
-        'cheat-console-row';
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        submitCurrentCommand();
+    });
 
-    const prefix =
-        document.createElement(
-            'span'
-        );
-
-    prefix.id =
-        'cheat-console-prefix';
-
-    prefix.textContent =
-        '/';
-
-    inputElement =
-        document.createElement(
-            'input'
-        );
-
-    inputElement.id =
-        'cheat-console-input';
-
-    inputElement.type =
-        'text';
-
-    inputElement.autocomplete =
-        'off';
-
-    inputElement.spellcheck =
-        false;
-
-    inputElement.placeholder =
-        'Digite um comando...';
-
-    hintElement =
-        document.createElement(
-            'div'
-        );
-
-    hintElement.id =
-        'cheat-console-hint';
-
-    hintElement.textContent =
-        'Enter executar • ↑/↓ histórico • Esc fechar • / abrir';
-
-    row.append(
-        prefix,
-        inputElement
-    );
-
-    consolePanel.append(
-        outputElement,
-        row,
-        hintElement
-    );
-
-    const floatingMessage =
-        document.createElement(
-            'div'
-        );
-
-    floatingMessage.id =
-        'cheat-message';
-
-    root.append(
-        consolePanel,
-        floatingMessage
-    );
-
-    document.body.appendChild(
-        root
-    );
-
-    inputElement.addEventListener(
-        'keydown',
-        handleInputKeyDown
-    );
+    inputElement.addEventListener('keydown', handleInputKeyDown);
 
 }
 
-function print(
-    message,
-    type = 'success'
-) {
-
-    if (typeof outputSink === 'function') {
-        outputSink(String(message), type);
-        return;
-    }
-
-    if (!standaloneConsoleEnabled) {
-        return;
-    }
+function addLocalChatLine(message, type = 'chat') {
 
     ensureUI();
+    if (!outputElement || !consolePanel) return;
 
-    const line =
-        document.createElement(
-            'div'
-        );
+    const line = document.createElement('div');
+    line.className = `pm-chat-line ${normalizeChatLineType(type)}`;
+    line.textContent = String(message);
+    outputElement.appendChild(line);
 
-    line.className =
-        `cheat-line ${type}`;
-
-    line.textContent =
-        String(
-            message
-        );
-
-    outputElement.appendChild(
-        line
-    );
-
-    while (
-        outputElement.children
-            .length >
-        80
-    ) {
-
-        outputElement
-            .firstElementChild
-            ?.remove();
-
+    while (outputElement.children.length > 40) {
+        outputElement.firstElementChild?.remove();
     }
 
-    outputElement.scrollTop =
-        outputElement.scrollHeight;
+    outputElement.scrollTop = outputElement.scrollHeight;
+    consolePanel.classList.add('has-message');
+
+    clearTimeout(consolePanel._fadeTimer);
+    consolePanel._fadeTimer = setTimeout(() => {
+        if (!opened) consolePanel?.classList.remove('has-message');
+    }, 7000);
 
 }
 
-function showFloatingMessage(
-    message
-) {
+function print(message, type = 'success') {
+
+    const normalizedType = normalizeChatLineType(type);
+
+    if (typeof externalMessageSink === 'function') {
+        externalMessageSink(String(message), normalizedType);
+        return;
+    }
+
+    addLocalChatLine(message, normalizedType);
+
+}
+
+function showFloatingMessage(message) {
+
+    // Mensagens de comandos agora usam o mesmo histórico visual do chat.
+    print(message, 'system');
+
+}
+
+function openConsole(initialValue = '') {
+
+    if (!chatUiEnabled) return;
 
     ensureUI();
+    if (!consolePanel || !inputElement) return;
 
-    const element =
-        document.getElementById(
-            'cheat-message'
+    if (document.pointerLockElement) document.exitPointerLock?.();
+
+    opened = true;
+    document.body.classList.add('game-chat-open');
+    consolePanel.classList.add('open', 'has-message');
+    inputElement.value = initialValue;
+
+    requestAnimationFrame(() => {
+        inputElement?.focus();
+        inputElement?.setSelectionRange(
+            inputElement.value.length,
+            inputElement.value.length
         );
-
-    if (!element) {
-
-        return;
-
-    }
-
-    element.textContent =
-        String(
-            message
-        );
-
-    element.classList.add(
-        'visible'
-    );
-
-    clearTimeout(
-        messageTimer
-    );
-
-    messageTimer =
-        setTimeout(
-            () => {
-
-                element.classList.remove(
-                    'visible'
-                );
-
-            },
-            2600
-        );
+    });
 
 }
 
-function openConsole(
-    initialValue = ''
-) {
+function closeConsole({ restorePointer = true } = {}) {
 
-    if (!standaloneConsoleEnabled) {
-        return;
-    }
+    if (!consolePanel) return;
 
-    if (!cheatsEnabled) {
-        console.info('[Cheats] Desativados para este mundo.');
-        return {
-            execute: () => false,
-            open: () => {},
-            close: () => {},
-            isOpen: () => false,
-            dispose: () => {}
-        };
-    }
-
-    ensureUI();
-
-    if (
-        document.pointerLockElement
-    ) {
-
-        document.exitPointerLock?.();
-
-    }
-
-    opened =
-        true;
-
-    consolePanel.classList.add(
-        'open'
-    );
-
-    inputElement.value =
-        initialValue;
-
-    requestAnimationFrame(
-        () => {
-
-            inputElement.focus();
-
-            inputElement.setSelectionRange(
-                inputElement.value.length,
-                inputElement.value.length
-            );
-
-        }
-    );
-
-}
-
-function closeConsole() {
-
-    if (!consolePanel) {
-
-        return;
-
-    }
-
-    opened =
-        false;
-
-    consolePanel.classList.remove(
-        'open'
-    );
-
+    opened = false;
+    document.body.classList.remove('game-chat-open');
+    consolePanel.classList.remove('open');
     inputElement?.blur();
 
-}
-
-function parseTimeValue(
-    value
-) {
-
-    const normalized =
-        String(
-            value ??
-            ''
-        )
-            .trim()
-            .toLowerCase();
-
-    const namedTimes = {
-
-        sunrise:
-            0,
-
-        dawn:
-            0,
-
-        morning:
-            2000,
-
-        day:
-            6000,
-
-        noon:
-            6000,
-
-        afternoon:
-            9000,
-
-        sunset:
-            12000,
-
-        dusk:
-            12000,
-
-        night:
-            18000,
-
-        midnight:
-            18000
-
-    };
-
     if (
-        Object.prototype
-            .hasOwnProperty
-            .call(
-                namedTimes,
-                normalized
-            )
+        restorePointer &&
+        !document.body.classList.contains('pause-open') &&
+        !document.body.classList.contains('inventory-open')
     ) {
-
-        return namedTimes[
-            normalized
-        ];
-
+        cheatContext?.renderer?.domElement?.requestPointerLock?.();
     }
-
-    const number =
-        Number(
-            normalized
-        );
-
-    if (
-        Number.isFinite(
-            number
-        )
-    ) {
-
-        return number;
-
-    }
-
-    return null;
 
 }
 
-function printHelp() {
+function submitCurrentCommand() {
 
-    print(
-        '=== DEV COMMANDS ===',
-        'info'
-    );
+    const value = inputElement?.value?.trim();
 
-    print(
-        '/time',
-        'command'
-    );
+    if (!value) {
+        closeConsole();
+        return;
+    }
 
-    print(
-        '/time set <sunrise|day|noon|sunset|night|midnight|0-24000>',
-        'command'
-    );
+    commandHistory.push(value);
+    if (commandHistory.length > 80) commandHistory.shift();
+    historyIndex = commandHistory.length;
 
-    print(
-        '/time add <ticks>',
-        'command'
-    );
+    if (value.startsWith('/')) {
+        if (!cheatsEnabled) {
+            print('Cheats estão desativados neste mundo.', 'error');
+        }
+        else if (!executeCheatCommand(value)) {
+            print(`Comando desconhecido: ${value}`, 'error');
+        }
+    }
+    else {
+        print(`<${getLocalPlayerName()}> ${value}`, 'chat');
+    }
 
-    print(
-        '/time speed <0-100>',
-        'command'
-    );
+    if (inputElement) inputElement.value = '';
+    closeConsole({ restorePointer: true });
 
-    print(
-        '/daycycle <on|off>',
-        'command'
-    );
+}
 
-    print(
-        '/weather <clear|rain|thunder>',
-        'command'
-    );
+function handleInputKeyDown(event) {
 
-    print(
-        '/wind <on|off>',
-        'command'
-    );
+    event.stopPropagation();
 
-    print(
-        '/clouds <on|off>',
-        'command'
-    );
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        submitCurrentCommand();
+        return;
+    }
 
-    print(
-        '/stars <on|off>',
-        'command'
-    );
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeConsole({ restorePointer: true });
+        return;
+    }
 
-    print(
-        '/shadows <on|off>',
-        'command'
-    );
+    if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (commandHistory.length === 0) return;
+        historyIndex = Math.max(0, historyIndex - 1);
+        inputElement.value = commandHistory[historyIndex] ?? '';
+        requestAnimationFrame(() => {
+            inputElement?.setSelectionRange(inputElement.value.length, inputElement.value.length);
+        });
+        return;
+    }
 
-    print(
-        '/gamemode <survival|creative>',
-        'command'
-    );
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (commandHistory.length === 0) return;
+        historyIndex = Math.min(commandHistory.length, historyIndex + 1);
+        inputElement.value = commandHistory[historyIndex] ?? '';
+        requestAnimationFrame(() => {
+            inputElement?.setSelectionRange(inputElement.value.length, inputElement.value.length);
+        });
+    }
 
-    print(
-        '/tp <x> <y> <z>',
-        'command'
-    );
+}
 
-    print(
-        '/position',
-        'command'
-    );
+function handleGlobalKeyDown(event) {
 
-    print(
-        '/seed',
-        'command'
-    );
+    if (!chatKeyBindingsEnabled) return;
 
-    print(
-        '/lighting',
-        'command'
-    );
+    const target = event.target;
+    const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
 
-    print(
-        '/clear',
-        'command'
-    );
+    if (opened || typing) return;
+
+    if (
+        document.body.classList.contains('pause-open') ||
+        document.body.classList.contains('inventory-open') ||
+        document.body.classList.contains('multiplayer-chat-open')
+    ) {
+        return;
+    }
+
+    if (event.key === '/') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        openConsole('/');
+        return;
+    }
+
+    if (
+        event.key === 'Enter' ||
+        event.key === 't' ||
+        event.key === 'T'
+    ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        openConsole('');
+    }
 
 }
 
@@ -2010,6 +1695,11 @@ export function executeCheatCommand(
 ) {
 
     if (!cheatsEnabled) {
+        const attempted = String(rawCommand ?? '').trim();
+        if (attempted) {
+            print('Cheats estão desativados neste mundo.', 'error');
+            return true;
+        }
         return false;
     }
 
@@ -2354,10 +2044,6 @@ export function executeCheatCommand(
 
             }
 
-            cheatContext
-                ?.onClear
-                ?.();
-
             return true;
 
         default:
@@ -2372,232 +2058,7 @@ export function executeCheatCommand(
                 'info'
             );
 
-            // O comando já foi consumido e a mensagem de erro já foi
-            // enviada ao chat. Retornar true evita uma segunda mensagem de
-            // "comando desconhecido" pelo roteador do multiplayer.
             return true;
-
-    }
-
-}
-
-function submitCurrentCommand() {
-
-    const value =
-        inputElement
-            ?.value
-            ?.trim();
-
-    if (!value) {
-
-        closeConsole();
-
-        return;
-
-    }
-
-    commandHistory.push(
-        value
-    );
-
-    if (
-        commandHistory.length >
-        80
-    ) {
-
-        commandHistory.shift();
-
-    }
-
-    historyIndex =
-        commandHistory.length;
-
-    executeCheatCommand(
-        value
-    );
-
-    inputElement.value =
-        '';
-
-}
-
-function handleInputKeyDown(
-    event
-) {
-
-    event.stopPropagation();
-
-    if (
-        event.key ===
-        'Enter'
-    ) {
-
-        event.preventDefault();
-
-        submitCurrentCommand();
-
-        return;
-
-    }
-
-    if (
-        event.key ===
-        'Escape'
-    ) {
-
-        event.preventDefault();
-
-        closeConsole();
-
-        return;
-
-    }
-
-    if (
-        event.key ===
-        'ArrowUp'
-    ) {
-
-        event.preventDefault();
-
-        if (
-            commandHistory.length ===
-            0
-        ) {
-
-            return;
-
-        }
-
-        historyIndex =
-            Math.max(
-                0,
-                historyIndex -
-                    1
-            );
-
-        inputElement.value =
-            commandHistory[
-                historyIndex
-            ] ??
-            '';
-
-        requestAnimationFrame(
-            () => {
-
-                inputElement.setSelectionRange(
-                    inputElement.value.length,
-                    inputElement.value.length
-                );
-
-            }
-        );
-
-        return;
-
-    }
-
-    if (
-        event.key ===
-        'ArrowDown'
-    ) {
-
-        event.preventDefault();
-
-        if (
-            commandHistory.length ===
-            0
-        ) {
-
-            return;
-
-        }
-
-        historyIndex =
-            Math.min(
-                commandHistory.length,
-                historyIndex +
-                    1
-            );
-
-        inputElement.value =
-            commandHistory[
-                historyIndex
-            ] ??
-            '';
-
-        requestAnimationFrame(
-            () => {
-
-                inputElement.setSelectionRange(
-                    inputElement.value.length,
-                    inputElement.value.length
-                );
-
-            }
-        );
-
-    }
-
-}
-
-function handleGlobalKeyDown(
-    event
-) {
-
-    if (!cheatsEnabled) {
-        return;
-    }
-
-    const target =
-        event.target;
-
-    const typing =
-        target instanceof
-            HTMLInputElement ||
-        target instanceof
-            HTMLTextAreaElement ||
-        target?.isContentEditable;
-
-    if (
-        opened
-    ) {
-
-        return;
-
-    }
-
-    if (typing) {
-
-        return;
-
-    }
-
-    if (
-        event.key ===
-        '/'
-    ) {
-
-        event.preventDefault();
-        event.stopPropagation();
-
-        openConsole();
-
-        return;
-
-    }
-
-    if (
-        event.key ===
-        't' ||
-        event.key ===
-        'T'
-    ) {
-
-        event.preventDefault();
-        event.stopPropagation();
-
-        openConsole();
 
     }
 
@@ -2607,18 +2068,20 @@ export function setupCheats({
     scene,
     player,
     camera,
+    renderer = null,
     blocks,
     lighting,
     enabled = true,
-    onGameModeChange = null,
-    onOutput = null,
-    onClear = null,
-    useConsole = true
+    uiEnabled = true,
+    bindKeys = true,
+    messageSink = null,
+    onGameModeChange = null
 } = {}) {
 
     cheatsEnabled = Boolean(enabled);
-    outputSink = typeof onOutput === 'function' ? onOutput : null;
-    standaloneConsoleEnabled = useConsole !== false;
+    chatUiEnabled = Boolean(uiEnabled);
+    chatKeyBindingsEnabled = Boolean(bindKeys);
+    externalMessageSink = typeof messageSink === 'function' ? messageSink : null;
 
     cheatContext = {
 
@@ -2637,6 +2100,10 @@ export function setupCheats({
             camera ||
             null,
 
+        renderer:
+            renderer ||
+            null,
+
         blocks:
             blocks ||
             null,
@@ -2651,14 +2118,13 @@ export function setupCheats({
         onGameModeChange:
             typeof onGameModeChange === 'function'
                 ? onGameModeChange
-                : null,
-
-        onClear:
-            typeof onClear === 'function'
-                ? onClear
                 : null
 
     };
+
+    if (chatUiEnabled) {
+        ensureUI();
+    }
 
     if (
         keyboardHandler
@@ -2670,27 +2136,19 @@ export function setupCheats({
             true
         );
 
-        keyboardHandler = null;
-
     }
 
-    if (standaloneConsoleEnabled) {
-        ensureUI();
-        keyboardHandler = handleGlobalKeyDown;
+    keyboardHandler =
+        chatKeyBindingsEnabled
+            ? handleGlobalKeyDown
+            : null;
+
+    if (keyboardHandler) {
         window.addEventListener(
             'keydown',
             keyboardHandler,
             true
         );
-    }
-    else {
-        closeConsole();
-        root?.remove();
-        root = null;
-        consolePanel = null;
-        outputElement = null;
-        inputElement = null;
-        hintElement = null;
     }
 
     window.executeCheat =
@@ -2708,7 +2166,7 @@ export function setupCheats({
             closeConsole();
 
     console.info(
-        '[Cheats] Sistema iniciado. Pressione "/" e use /help.'
+        '[Chat] Sistema iniciado. Enter/T conversa; / abre comandos.'
     );
 
     return {
@@ -2730,7 +2188,8 @@ export function setupCheats({
 
         dispose() {
 
-            closeConsole();
+            closeConsole({ restorePointer: false });
+            externalMessageSink = null;
 
             if (
                 keyboardHandler
@@ -2761,8 +2220,6 @@ export function setupCheats({
             inputElement =
                 null;
 
-            hintElement =
-                null;
 
         }
 

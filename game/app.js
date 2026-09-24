@@ -344,6 +344,7 @@ else {
 
 let inventorySystem = null;
 let multiplayerSystem = null;
+let cheatsSystem = null;
 let worldSaveDirty = false;
 let worldSaveTimer = 0;
 
@@ -376,6 +377,8 @@ function isInputBlocked() {
         isPaused() ||
         Boolean(inventorySystem?.isOpen?.()) ||
         Boolean(multiplayerSystem?.isChatOpen?.()) ||
+        Boolean(cheatsSystem?.isOpen?.()) ||
+        document.body.classList.contains('game-chat-open') ||
         document.body.classList.contains('inventory-open')
     );
 
@@ -512,14 +515,20 @@ multiplayerSystem =
             () => keys.getLookPitch?.() ?? camera.rotation.x
     });
 
-const cheatsSystem =
+cheatsSystem =
     setupCheats({
         scene,
         player,
         camera,
+        renderer,
         blocks,
         lighting,
         enabled: cheatsEnabled,
+        uiEnabled: !multiplayerSystem,
+        bindKeys: !multiplayerSystem,
+        messageSink: multiplayerSystem
+            ? (message, kind) => multiplayerSystem.addChatLine?.(message, kind)
+            : null,
         onGameModeChange: mode => {
             inventorySystem.setGameMode(mode);
         }
