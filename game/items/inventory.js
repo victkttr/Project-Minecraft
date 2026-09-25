@@ -665,7 +665,7 @@ function getWorldIdentity() {
     }
 }
 
-export function setupInventorySystem({ scene, player, renderer, blockMap, gameMode = 'survival' } = {}) {
+export function setupInventorySystem({ scene, player, renderer, blockMap, gameMode = 'survival', onActivity = null } = {}) {
     const worldId = getWorldIdentity();
     const inventoryKey = `${INVENTORY_KEY_PREFIX}${worldId}`;
     const containerKey = `${CONTAINER_KEY_PREFIX}${worldId}`;
@@ -688,6 +688,17 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     let autosave = 0;
     let creativeCategory = 'building';
     let creativeSearch = '';
+    const activitySink = typeof onActivity === 'function' ? onActivity : null;
+
+    function emitActivity(type, detail = {}) {
+        if (!activitySink) return;
+        try {
+            activitySink({ type, ...detail });
+        }
+        catch (error) {
+            console.warn('[Inventory] Falha ao emitir atividade:', error);
+        }
+    }
 
     try {
         const saved = JSON.parse(localStorage.getItem(inventoryKey) || 'null');
@@ -935,6 +946,10 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
         cursorCreativeSpawned = false;
         consumeCraftIngredients();
+        emitActivity('craft', {
+            item: result.type,
+            count: result.count
+        });
         markDirty();
     }
 
@@ -1387,7 +1402,15 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             drop.object.position.y += Math.sin(drop.age * 3.5) * 0.0015;
 
             if (drop.age > 0.3 && drop.object.position.distanceTo(eye) <= PICKUP_RADIUS) {
+                const previousCount = drop.count;
                 const remaining = addItem(drop.type, drop.count);
+                const pickedUp = Math.max(0, previousCount - remaining);
+                if (pickedUp > 0) {
+                    emitActivity('pickup', {
+                        item: drop.type,
+                        count: pickedUp
+                    });
+                }
                 if (remaining <= 0) {
                     scene.remove(drop.object);
                     drop.object.material.dispose();
@@ -1433,12 +1456,18 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             if (data.burn > 0 && canOutput) {
                 data.cook = (data.cook || 0) + delta;
                 if (data.cook >= (recipe.time || 10)) {
+                    const smeltedInput = input.type;
                     input.count -= 1;
                     if (input.count <= 0) data.slots[0] = null;
 
                     if (!data.slots[2]) data.slots[2] = { type: recipe.result, count: 1 };
                     else data.slots[2].count += 1;
 
+                    emitActivity('smelt', {
+                        input: smeltedInput,
+                        item: recipe.result,
+                        count: 1
+                    });
                     data.cook = 0;
                     dirty = true;
                     if (currentPanel === 'furnace') renderAll();

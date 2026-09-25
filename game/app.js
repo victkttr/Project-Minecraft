@@ -91,6 +91,10 @@ import {
     setupInventorySystem
 } from './items/inventory.js';
 
+import {
+    setupAchievementSystem
+} from './progression/achievements.js';
+
 const scene =
     new THREE.Scene();
 
@@ -351,6 +355,7 @@ else {
 }
 
 let inventorySystem = null;
+let achievementSystem = null;
 let multiplayerSystem = null;
 let cheatsSystem = null;
 let worldSaveDirty = false;
@@ -441,11 +446,27 @@ inventorySystem =
         player,
         renderer,
         blockMap,
-        gameMode: initialGameMode
+        gameMode: initialGameMode,
+        onActivity: activity => {
+            if (!activity?.type) return;
+            const { type, ...detail } = activity;
+            achievementSystem?.record?.(type, detail);
+        }
     });
 
 scene.userData.inventorySystem =
     inventorySystem;
+
+achievementSystem =
+    setupAchievementSystem({
+        scene,
+        player,
+        worldId:
+            activeWorld?.id ||
+            worldConfig.worldId ||
+            worldConfig.seed ||
+            'legacy-world'
+    });
 
 const playerVisuals =
     await createPlayerVisuals({
@@ -493,6 +514,24 @@ const blockSystem =
             cameraSystem,
             onBlockAction: action => {
                 markWorldDirty();
+
+                if (action?.type === 'remove') {
+                    achievementSystem?.record?.('block_break', {
+                        blockType: action.previousType || null,
+                        x: action.x,
+                        y: action.y,
+                        z: action.z
+                    });
+                }
+                else if (action?.type === 'place') {
+                    achievementSystem?.record?.('block_place', {
+                        blockType: action.blockType || null,
+                        x: action.x,
+                        y: action.y,
+                        z: action.z
+                    });
+                }
+
                 multiplayerSystem?.sendBlockAction?.(
                     action
                 );
@@ -857,6 +896,10 @@ function animate() {
             delta
         );
 
+        achievementSystem?.update?.(
+            delta
+        );
+
         cameraSystem
             .capturePlayerEyeHeight();
 
@@ -1057,6 +1100,9 @@ window.addEventListener(
 
         mobSystem
             .dispose();
+
+        achievementSystem
+            ?.dispose?.();
 
         heldItemSystem
             .dispose();
