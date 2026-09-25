@@ -642,8 +642,61 @@ export function setupHUD({
             )
             : [];
 
+    const hungerContainer =
+        document.getElementById(
+            'hunger'
+        );
+
+    const hungerIcons =
+        hungerContainer
+            ? Array.from(
+                hungerContainer.querySelectorAll(
+                    'img'
+                )
+            )
+            : [];
+
+    healthIcons.forEach((icon, index) => {
+        icon.classList.add('hud-heart');
+        icon.style.setProperty('--status-index', String(index));
+    });
+
+    hungerIcons.forEach((icon, index) => {
+        icon.classList.add('hud-food');
+        icon.style.setProperty('--status-index', String(index));
+    });
+
     let lastHealth = -1;
     let lastMaxHealth = -1;
+    let lastHunger = -1;
+    let lastMaxHunger = -1;
+
+    function retriggerStatusAnimation(
+        element,
+        className,
+        duration = 700
+    ) {
+
+        if (!element) {
+            return;
+        }
+
+        element.classList.remove(
+            className
+        );
+
+        void element.offsetWidth;
+
+        element.classList.add(
+            className
+        );
+
+        window.setTimeout(
+            () => element.classList.remove(className),
+            duration
+        );
+
+    }
 
     function syncHealthHud() {
 
@@ -674,6 +727,8 @@ export function setupHUD({
         ) {
             return;
         }
+
+        const previousHealth = lastHealth;
 
         lastHealth = health;
         lastMaxHealth = maxHealth;
@@ -716,6 +771,136 @@ export function setupHUD({
         healthContainer.setAttribute(
             'aria-label',
             healthContainer.title
+        );
+
+        const healthRatio =
+            maxHealth > 0
+                ? health / maxHealth
+                : 0;
+
+        healthContainer.classList.toggle(
+            'health-low',
+            health > 0 && healthRatio <= 0.3
+        );
+
+        if (previousHealth >= 0 && health < previousHealth) {
+            retriggerStatusAnimation(
+                healthContainer,
+                'health-damaged',
+                620
+            );
+        }
+        else if (previousHealth >= 0 && health > previousHealth) {
+            retriggerStatusAnimation(
+                healthContainer,
+                'health-healed',
+                760
+            );
+        }
+
+    }
+
+    function syncHungerHud() {
+
+        if (!hungerContainer || !hungerIcons.length) {
+            return;
+        }
+
+        const configuredMax =
+            Number(
+                player.userData.maxHunger ??
+                player.userData.maxFoodLevel ??
+                player.userData.maxFood
+            );
+
+        const maxHunger =
+            Math.max(
+                1,
+                Number.isFinite(configuredMax)
+                    ? configuredMax
+                    : 20
+            );
+
+        const configuredHunger =
+            Number(
+                player.userData.hunger ??
+                player.userData.foodLevel ??
+                player.userData.food
+            );
+
+        const hunger =
+            THREE.MathUtils.clamp(
+                Number.isFinite(configuredHunger)
+                    ? configuredHunger
+                    : maxHunger,
+                0,
+                maxHunger
+            );
+
+        if (
+            hunger === lastHunger &&
+            maxHunger === lastMaxHunger
+        ) {
+            return;
+        }
+
+        const previousHunger = lastHunger;
+        lastHunger = hunger;
+        lastMaxHunger = maxHunger;
+
+        const hungerPerIcon =
+            maxHunger / hungerIcons.length;
+
+        hungerIcons.forEach(
+            (icon, index) => {
+
+                const remaining =
+                    hunger -
+                    index * hungerPerIcon;
+
+                if (remaining <= 0) {
+                    icon.src =
+                        '/textures/gui/food_empty.png';
+                    icon.style.opacity = '0.72';
+                }
+                else if (remaining < hungerPerIcon) {
+                    icon.src =
+                        '/textures/gui/food_full.png';
+                    icon.style.opacity = '0.48';
+                }
+                else {
+                    icon.src =
+                        '/textures/gui/food_full.png';
+                    icon.style.opacity = '1';
+                }
+
+            }
+        );
+
+        const hungerRatio =
+            maxHunger > 0
+                ? hunger / maxHunger
+                : 0;
+
+        hungerContainer.classList.toggle(
+            'hunger-low',
+            hungerRatio <= 0.3
+        );
+
+        if (previousHunger >= 0 && hunger < previousHunger) {
+            retriggerStatusAnimation(
+                hungerContainer,
+                'hunger-consumed',
+                620
+            );
+        }
+
+        hungerContainer.title =
+            `${Math.ceil(hunger)}/${Math.ceil(maxHunger)} de fome`;
+
+        hungerContainer.setAttribute(
+            'aria-label',
+            hungerContainer.title
         );
 
     }
@@ -1376,6 +1561,7 @@ export function setupHUD({
     );
 
     syncHealthHud();
+    syncHungerHud();
 
     function update(
         delta,
@@ -1385,6 +1571,7 @@ export function setupHUD({
         void delta;
 
         syncHealthHud();
+        syncHungerHud();
 
         camera.getWorldDirection(
             tempDirection

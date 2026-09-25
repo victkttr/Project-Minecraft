@@ -1084,6 +1084,61 @@ function handleGlobalKeyDown(event) {
 
 }
 
+function parseTimeValue(
+    value
+) {
+
+    const text =
+        String(
+            value ?? ''
+        )
+            .trim()
+            .toLowerCase();
+
+    if (!text) {
+        return null;
+    }
+
+    const namedTimes = {
+        sunrise: 0,
+        dawn: 0,
+        day: 1000,
+        morning: 1000,
+        noon: 6000,
+        midday: 6000,
+        sunset: 12000,
+        dusk: 12000,
+        night: 13000,
+        midnight: 18000
+    };
+
+    if (
+        Object.prototype.hasOwnProperty.call(
+            namedTimes,
+            text
+        )
+    ) {
+        return namedTimes[text];
+    }
+
+    const normalized =
+        text.endsWith('t')
+            ? text.slice(0, -1)
+            : text;
+
+    const numeric =
+        Number(
+            normalized
+        );
+
+    if (!Number.isFinite(numeric)) {
+        return null;
+    }
+
+    return Math.trunc(numeric);
+
+}
+
 function commandTime(
     args
 ) {
@@ -1690,7 +1745,21 @@ function commandLighting() {
 
 }
 
-export function executeCheatCommand(
+function printHelp() {
+
+    print('Comandos disponíveis:', 'system');
+    print('/time set <day|noon|sunset|night|midnight|ticks>', 'system');
+    print('/time add <ticks> • /time speed <0-100>', 'system');
+    print('/weather <clear|rain|storm|thunder>', 'system');
+    print('/daycycle <on|off> • /wind <on|off>', 'system');
+    print('/clouds <on|off> • /stars <on|off> • /shadows <on|off>', 'system');
+    print('/gamemode <survival|creative>', 'system');
+    print('/tp <x> <y> <z> • /position • /seed • /lighting', 'system');
+    print('/clear', 'system');
+
+}
+
+function executeCheatCommandUnsafe(
     rawCommand
 ) {
 
@@ -2060,6 +2129,32 @@ export function executeCheatCommand(
 
             return true;
 
+    }
+
+}
+
+export function executeCheatCommand(
+    rawCommand
+) {
+
+    try {
+        return executeCheatCommandUnsafe(
+            rawCommand
+        );
+    }
+    catch (error) {
+        console.error(
+            '[Cheats] Falha ao executar comando:',
+            rawCommand,
+            error
+        );
+
+        print(
+            'O comando falhou internamente. Veja o console para detalhes.',
+            'error'
+        );
+
+        return true;
     }
 
 }

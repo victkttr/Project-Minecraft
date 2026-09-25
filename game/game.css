@@ -3024,3 +3024,397 @@ body.game-chat-open #hud {
     30% { filter: brightness(1.75); }
     100% { filter: brightness(1); }
 }
+
+/* =========================================================
+   V3.7 — animated adventure HUD + Journey screen polish
+   ========================================================= */
+
+#status {
+    top: 16px;
+    left: 18px;
+    gap: 5px;
+    filter:
+        drop-shadow(0 1px 0 rgba(0, 0, 0, .92))
+        drop-shadow(0 3px 5px rgba(0, 0, 0, .48));
+}
+
+#health,
+#hunger {
+    gap: 1px;
+    transform-origin: left center;
+}
+
+#health img.hud-heart {
+    width: 20px;
+    height: 20px;
+    transform-origin: 50% 62%;
+    animation:
+        adventure-heart-idle 4.8s ease-in-out infinite;
+    animation-delay:
+        calc(var(--status-index, 0) * 70ms);
+    will-change: transform, filter;
+}
+
+#hunger {
+    margin-left: 2px;
+    opacity: .94;
+}
+
+#hunger img.hud-food {
+    width: 15px;
+    height: 15px;
+    transform-origin: 50% 55%;
+    animation:
+        adventure-food-idle 5.4s ease-in-out infinite;
+    animation-delay:
+        calc(var(--status-index, 0) * 85ms + 420ms);
+    will-change: transform, filter;
+}
+
+#health.health-damaged img.hud-heart {
+    animation:
+        adventure-heart-hit .56s cubic-bezier(.16, .82, .35, 1) both;
+    animation-delay:
+        calc(var(--status-index, 0) * 22ms);
+}
+
+#health.health-healed img.hud-heart {
+    animation:
+        adventure-heart-heal .72s cubic-bezier(.2, .82, .26, 1) both;
+    animation-delay:
+        calc(var(--status-index, 0) * 34ms);
+}
+
+#health.health-low img.hud-heart {
+    animation:
+        adventure-heart-danger 1.08s ease-in-out infinite;
+    animation-delay:
+        calc(var(--status-index, 0) * 42ms);
+}
+
+#hunger.hunger-consumed img.hud-food {
+    animation:
+        adventure-food-use .56s cubic-bezier(.16, .82, .35, 1) both;
+    animation-delay:
+        calc(var(--status-index, 0) * 24ms);
+}
+
+#hunger.hunger-low img.hud-food {
+    animation:
+        adventure-food-low 1.5s ease-in-out infinite;
+    animation-delay:
+        calc(var(--status-index, 0) * 55ms);
+}
+
+@keyframes adventure-heart-idle {
+    0%, 84%, 100% {
+        transform: translateY(0) scale(1);
+        filter: brightness(1);
+    }
+    88% {
+        transform: translateY(-1px) scale(1.075);
+        filter: brightness(1.12);
+    }
+    92% {
+        transform: translateY(0) scale(.985);
+        filter: brightness(1.02);
+    }
+    96% {
+        transform: translateY(-.5px) scale(1.035);
+        filter: brightness(1.07);
+    }
+}
+
+@keyframes adventure-heart-hit {
+    0% {
+        transform: translate(0, 0) scale(1);
+        filter: brightness(1);
+    }
+    20% {
+        transform: translate(-2px, -1px) scale(1.28);
+        filter: brightness(1.9) saturate(1.35);
+    }
+    42% {
+        transform: translate(2px, 1px) scale(.9);
+        filter: brightness(.9);
+    }
+    66% {
+        transform: translate(-1px, 0) scale(1.08);
+    }
+    100% {
+        transform: translate(0, 0) scale(1);
+        filter: brightness(1);
+    }
+}
+
+@keyframes adventure-heart-heal {
+    0% {
+        transform: translateY(0) scale(1);
+        filter: brightness(1);
+    }
+    28% {
+        transform: translateY(-3px) scale(1.34);
+        filter: brightness(1.85) saturate(1.3);
+    }
+    58% {
+        transform: translateY(0) scale(.94);
+    }
+    100% {
+        transform: translateY(0) scale(1);
+        filter: brightness(1);
+    }
+}
+
+@keyframes adventure-heart-danger {
+    0%, 100% {
+        transform: scale(1);
+        filter: brightness(1);
+    }
+    38% {
+        transform: scale(1.16);
+        filter: brightness(1.42) saturate(1.2);
+    }
+    58% {
+        transform: scale(.97);
+        filter: brightness(.96);
+    }
+}
+
+@keyframes adventure-food-idle {
+    0%, 87%, 100% {
+        transform: translateY(0) rotate(0deg) scale(1);
+        filter: brightness(1);
+    }
+    91% {
+        transform: translateY(-1px) rotate(-3deg) scale(1.06);
+        filter: brightness(1.10);
+    }
+    95% {
+        transform: translateY(0) rotate(2deg) scale(.98);
+    }
+}
+
+@keyframes adventure-food-use {
+    0% { transform: scale(1) rotate(0deg); }
+    28% { transform: translateY(-2px) scale(1.20) rotate(-7deg); filter: brightness(1.45); }
+    55% { transform: translateY(1px) scale(.91) rotate(5deg); }
+    100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+}
+
+@keyframes adventure-food-low {
+    0%, 100% { transform: translateY(0) scale(1); opacity: .72; }
+    50% { transform: translateY(-1px) scale(1.08); opacity: 1; }
+}
+
+/* Journey is a real pause sub-screen now, not a card hidden behind the menu. */
+#pause-content.pause-modern {
+    transition:
+        opacity 150ms ease,
+        transform 180ms ease;
+}
+
+body.journey-open #pause-content.pause-modern {
+    opacity: 0;
+    transform: scale(.982);
+    pointer-events: none;
+}
+
+#achievement-panel {
+    z-index: 1120;
+    padding: 32px;
+    background:
+        linear-gradient(110deg, rgba(2, 6, 10, .72), rgba(5, 10, 16, .52));
+    backdrop-filter:
+        blur(11px)
+        brightness(.58)
+        saturate(.82);
+    -webkit-backdrop-filter:
+        blur(11px)
+        brightness(.58)
+        saturate(.82);
+}
+
+#achievement-panel.open .achievement-panel-window {
+    animation:
+        journey-screen-enter 180ms cubic-bezier(.2, .78, .25, 1) both;
+}
+
+.achievement-panel-window.achievement-journey-window {
+    width: min(1120px, calc(100vw - 64px));
+    height: min(700px, calc(100vh - 64px));
+    max-height: none;
+    border: 1px solid rgba(255, 255, 255, .16);
+    outline: none;
+    border-radius: 4px;
+    background:
+        linear-gradient(145deg, rgba(16, 22, 29, .985), rgba(7, 11, 16, .975));
+    box-shadow:
+        0 30px 90px rgba(0, 0, 0, .66),
+        inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+
+.achievement-panel-header {
+    padding: 20px 24px 16px;
+    border-bottom: 1px solid rgba(255,255,255,.075);
+    background:
+        linear-gradient(90deg, rgba(116, 152, 68, .09), transparent 38%),
+        rgba(9, 14, 18, .72);
+}
+
+.achievement-panel-eyebrow {
+    color: #9adf67;
+    font-size: 8px;
+    letter-spacing: 2.2px;
+}
+
+.achievement-panel-header h2 {
+    margin: 5px 0 5px;
+    font-size: 27px;
+    letter-spacing: .4px;
+}
+
+#achievement-panel-summary {
+    color: #aab5ae;
+    font-size: 9px;
+}
+
+#achievement-panel-close,
+#achievement-panel-back {
+    border: 1px solid rgba(255,255,255,.13);
+    background: rgba(255,255,255,.035);
+    color: #eef1eb;
+    cursor: pointer;
+}
+
+#achievement-panel-close:hover,
+#achievement-panel-close:focus-visible,
+#achievement-panel-back:hover,
+#achievement-panel-back:focus-visible {
+    border-color: rgba(160, 222, 103, .62);
+    background: rgba(116, 161, 70, .14);
+    outline: none;
+}
+
+#achievement-journey-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px 18px 20px;
+    background:
+        radial-gradient(circle at 50% -10%, rgba(98, 143, 61, .10), transparent 40%),
+        linear-gradient(180deg, rgba(7, 12, 15, .50), rgba(6, 9, 11, .84));
+    scrollbar-color: rgba(125, 160, 92, .62) rgba(255,255,255,.035);
+}
+
+.achievement-journey-legend {
+    margin: 0 3px 14px;
+}
+
+#achievement-panel-list.achievement-journey-lanes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.achievement-journey-lane {
+    border: 1px solid rgba(255,255,255,.075);
+    background:
+        linear-gradient(145deg, rgba(255,255,255,.033), rgba(255,255,255,.010));
+    box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.025),
+        0 8px 22px rgba(0,0,0,.16);
+}
+
+.achievement-journey-lane-header {
+    border-bottom-color: rgba(255,255,255,.06);
+}
+
+.achievement-journey-lane-header strong {
+    color: #badd8f;
+}
+
+.achievement-journey-path::before {
+    background:
+        linear-gradient(180deg, rgba(140, 190, 89, .62), rgba(72, 83, 58, .22));
+}
+
+.achievement-journey-node {
+    border-color: rgba(255,255,255,.07);
+    background: rgba(7, 11, 14, .84);
+}
+
+.achievement-journey-node.unlocked {
+    border-color: rgba(142, 191, 89, .50);
+    background:
+        linear-gradient(90deg, rgba(71, 103, 47, .64), rgba(15, 20, 20, .91));
+}
+
+.achievement-panel-footer {
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 8px 14px 8px 20px;
+    box-sizing: border-box;
+    border-top: 1px solid rgba(255,255,255,.07);
+    background: rgba(5, 9, 12, .88);
+}
+
+.achievement-panel-footer > span {
+    color: rgba(220, 227, 220, .45);
+    font-size: 7px;
+    letter-spacing: .55px;
+}
+
+#achievement-panel-back {
+    min-width: 112px;
+    height: 32px;
+    padding: 0 16px;
+    font-size: 8px;
+    letter-spacing: .65px;
+}
+
+@keyframes journey-screen-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(.992);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (max-width: 760px), (max-height: 560px) {
+    #status {
+        top: 10px;
+        left: 10px;
+        gap: 3px;
+    }
+
+    #health img.hud-heart {
+        width: 17px;
+        height: 17px;
+    }
+
+    #hunger img.hud-food {
+        width: 13px;
+        height: 13px;
+    }
+
+    #achievement-panel {
+        padding: 12px;
+    }
+
+    .achievement-panel-window.achievement-journey-window {
+        width: calc(100vw - 24px);
+        height: calc(100vh - 24px);
+    }
+
+    #achievement-panel-list.achievement-journey-lanes {
+        grid-template-columns: 1fr;
+    }
+
+    .achievement-panel-footer > span {
+        display: none;
+    }
+}

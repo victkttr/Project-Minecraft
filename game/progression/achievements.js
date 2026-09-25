@@ -430,12 +430,17 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
                 </div>
                 <div id="achievement-panel-list" class="achievement-journey-lanes"></div>
             </div>
+            <div class="achievement-panel-footer">
+                <span>ESC • VOLTAR AO MENU</span>
+                <button type="button" id="achievement-panel-back">VOLTAR</button>
+            </div>
         </div>`;
     document.body.appendChild(panel);
 
     const panelList = panel.querySelector('#achievement-panel-list');
     const panelSummary = panel.querySelector('#achievement-panel-summary');
     const panelClose = panel.querySelector('#achievement-panel-close');
+    const panelBack = panel.querySelector('#achievement-panel-back');
 
     function persist() {
         if (!dirty) return;
@@ -542,11 +547,20 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
         renderPanel();
         panel.classList.add('open');
         panel.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('journey-open');
+        requestAnimationFrame(() => panelClose?.focus());
     }
 
     function closePanel() {
         panel.classList.remove('open');
         panel.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('journey-open');
+
+        if (document.body.classList.contains('pause-open')) {
+            requestAnimationFrame(() => {
+                document.getElementById('advancements-button')?.focus();
+            });
+        }
     }
 
     function queueToast(achievement) {
@@ -719,6 +733,7 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
     }
 
     panelClose?.addEventListener('click', closePanel);
+    panelBack?.addEventListener('click', closePanel);
     panel.addEventListener('mousedown', event => {
         if (event.target === panel) closePanel();
     });
@@ -760,6 +775,7 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
             persist();
             xpHud.remove();
             toastHost.remove();
+            document.body.classList.remove('journey-open');
             panel.remove();
             if (scene?.userData?.achievementSystem === api) {
                 delete scene.userData.achievementSystem;

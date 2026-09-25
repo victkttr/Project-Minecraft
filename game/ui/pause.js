@@ -12,6 +12,11 @@ import {
     disposePlayerModel
 } from '../player/player_model.js';
 
+import {
+    setMusicVolume,
+    setSoundVolume
+} from '../audio/sound.js';
+
 let paused =
     false;
 
@@ -602,7 +607,29 @@ function loadSettings() {
 
 }
 
+function applyAudioSettings() {
+
+    setMusicVolume(
+        THREE.MathUtils.clamp(
+            Number(settings.musicVolume) / 100,
+            0,
+            1
+        )
+    );
+
+    setSoundVolume(
+        THREE.MathUtils.clamp(
+            Number(settings.soundVolume) / 100,
+            0,
+            1
+        )
+    );
+
+}
+
 function saveSettings() {
+
+    applyAudioSettings();
 
     localStorage.setItem(
 
@@ -2115,6 +2142,8 @@ export function setupPause(
     dispatchPauseState();
 
     applyFOV();
+
+    applyAudioSettings();
 
     applyLightingSettings();
 
