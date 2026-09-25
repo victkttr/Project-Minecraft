@@ -689,8 +689,8 @@ function applyPerformanceSettings() {
             lighting,
 
             fast
-                ? 512
-                : 1024
+                ? 1024
+                : 2048
         );
 
         // Point lights são um dos custos mais altos à noite em GPUs fracas.

@@ -64,6 +64,11 @@ import {
     random2D
 } from './world_seed.js';
 
+import {
+    createVoxelLightingSampler,
+    getNaturalBlockTone
+} from './voxel_lighting.js';
+
 export const CHUNK_SIZE = 16;
 
 export const SUPERFLAT_SURFACE_Y = 64;
@@ -2899,6 +2904,15 @@ function removeChunkRender(
                 object.dispose();
             }
 
+            if (
+                object.userData
+                    ?.ownsVoxelGeometry &&
+                object.geometry
+            ) {
+                object.geometry
+                    .dispose();
+            }
+
             // Fluid meshes own dynamically rebuilt BufferGeometry. Materials
             // are registry/cache resources and must stay shared.
             if (
@@ -3035,6 +3049,20 @@ function rebuildChunkRender(
     ) {
         return;
     }
+
+    const voxelLighting =
+        createVoxelLightingSampler(
+            blockMap,
+            {
+                getSurfaceY:
+                    (x, z) =>
+                        getTerrainProfileCached(
+                            scene,
+                            x,
+                            z
+                        ).height
+            }
+        );
 
     const byType =
         new Map();
@@ -3249,12 +3277,44 @@ if (
     continue;
 }
 
+const instanceGeometry =
+    renderGeometry.clone();
+
+const voxelLightA =
+    new Float32Array(
+        entries.length * 4
+    );
+
+const voxelLightB =
+    new Float32Array(
+        entries.length * 4
+    );
+
+instanceGeometry.setAttribute(
+    'instanceVoxelLightA',
+    new THREE.InstancedBufferAttribute(
+        voxelLightA,
+        4
+    )
+);
+
+instanceGeometry.setAttribute(
+    'instanceVoxelLightB',
+    new THREE.InstancedBufferAttribute(
+        voxelLightB,
+        4
+    )
+);
+
 const mesh =
     new THREE.InstancedMesh(
-        renderGeometry,
+        instanceGeometry,
         renderMaterial,
         entries.length
     );
+
+mesh.userData.ownsVoxelGeometry =
+    true;
 
 if (
     liquid
@@ -3281,14 +3341,6 @@ if (
         const instanceKeys =
             new Array(
                 entries.length
-            );
-
-        const hasTint =
-            entries.some(
-                entry =>
-                    entry.block
-                        .userData
-                        .tintType
             );
 
         for (
@@ -3320,21 +3372,96 @@ if (
             instanceKeys[index] =
                 key;
 
-            if (hasTint) {
-                instanceColor.setHex(
-                    block.userData
-                        .tintColor ??
-                        0xffffff
+            const light =
+                voxelLighting.sample(
+                    block.position.x,
+                    block.position.y,
+                    block.position.z
                 );
 
-                mesh.setColorAt(
-                    index,
-                    instanceColor
+            const lightOffset =
+                index * 4;
+
+            voxelLightA[
+                lightOffset
+            ] =
+                light.px;
+
+            voxelLightA[
+                lightOffset + 1
+            ] =
+                light.nx;
+
+            voxelLightA[
+                lightOffset + 2
+            ] =
+                light.py;
+
+            voxelLightA[
+                lightOffset + 3
+            ] =
+                light.ny;
+
+            voxelLightB[
+                lightOffset
+            ] =
+                light.pz;
+
+            voxelLightB[
+                lightOffset + 1
+            ] =
+                light.nz;
+
+            voxelLightB[
+                lightOffset + 2
+            ] =
+                1;
+
+            voxelLightB[
+                lightOffset + 3
+            ] =
+                1;
+
+            instanceColor.setHex(
+                block.userData
+                    .tintColor ??
+                    0xffffff
+            );
+
+            const naturalTone =
+                getNaturalBlockTone(
+                    blockType,
+                    block.position.x,
+                    block.position.y,
+                    block.position.z
                 );
-            }
+
+            instanceColor
+                .multiplyScalar(
+                    naturalTone
+                );
+
+            mesh.setColorAt(
+                index,
+                instanceColor
+            );
         }
 
         mesh.instanceMatrix
+            .needsUpdate =
+            true;
+
+        instanceGeometry
+            .getAttribute(
+                'instanceVoxelLightA'
+            )
+            .needsUpdate =
+            true;
+
+        instanceGeometry
+            .getAttribute(
+                'instanceVoxelLightB'
+            )
             .needsUpdate =
             true;
 

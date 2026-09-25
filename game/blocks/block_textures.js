@@ -25,6 +25,135 @@ const blockMaterialCache =
 const instancedResourceCache =
     new WeakMap();
 
+function enableVoxelAmbientMaterial(
+    material
+) {
+    if (
+        !material ||
+        material.userData
+            ?.voxelAmbientEnabled
+    ) {
+        return;
+    }
+
+    material.userData =
+        material.userData || {};
+
+    material.userData
+        .voxelAmbientEnabled =
+        true;
+
+    const previousCompile =
+        material.onBeforeCompile;
+
+    const previousCacheKey =
+        material.customProgramCacheKey;
+
+    material.onBeforeCompile =
+        shader => {
+            previousCompile?.(
+                shader
+            );
+
+            shader.vertexShader =
+                `
+                varying float vVoxelAmbient;
+
+                #ifdef USE_INSTANCING
+                    attribute vec4 instanceVoxelLightA;
+                    attribute vec4 instanceVoxelLightB;
+                #endif
+                ` +
+                shader.vertexShader;
+
+            shader.vertexShader =
+                shader.vertexShader.replace(
+                    '#include <beginnormal_vertex>',
+                    `
+                    #include <beginnormal_vertex>
+
+                    vVoxelAmbient = 1.0;
+
+                    #ifdef USE_INSTANCING
+                        vec3 voxelNormal =
+                            normalize(
+                                objectNormal
+                            );
+
+                        vec3 voxelAbsNormal =
+                            abs(
+                                voxelNormal
+                            );
+
+                        if (
+                            voxelAbsNormal.x >=
+                                voxelAbsNormal.y &&
+                            voxelAbsNormal.x >=
+                                voxelAbsNormal.z
+                        ) {
+                            vVoxelAmbient =
+                                voxelNormal.x >= 0.0
+                                    ? instanceVoxelLightA.x
+                                    : instanceVoxelLightA.y;
+                        }
+                        else if (
+                            voxelAbsNormal.y >=
+                                voxelAbsNormal.z
+                        ) {
+                            vVoxelAmbient =
+                                voxelNormal.y >= 0.0
+                                    ? instanceVoxelLightA.z
+                                    : instanceVoxelLightA.w;
+                        }
+                        else {
+                            vVoxelAmbient =
+                                voxelNormal.z >= 0.0
+                                    ? instanceVoxelLightB.x
+                                    : instanceVoxelLightB.y;
+                        }
+                    #endif
+                    `
+                );
+
+            shader.fragmentShader =
+                `
+                varying float vVoxelAmbient;
+                ` +
+                shader.fragmentShader;
+
+            shader.fragmentShader =
+                shader.fragmentShader.replace(
+                    '#include <lights_fragment_begin>',
+                    `
+                    #include <lights_fragment_begin>
+
+                    #if defined( RE_IndirectDiffuse )
+                        irradiance *=
+                            clamp(
+                                vVoxelAmbient,
+                                0.025,
+                                1.0
+                            );
+                    #endif
+                    `
+                );
+        };
+
+    material.customProgramCacheKey =
+        () => {
+            const base =
+                previousCacheKey
+                    ? previousCacheKey.call(
+                        material
+                    )
+                    : '';
+
+            return (
+                `${base}|voxel-ambient-v1`
+            );
+        };
+}
+
 function configureVerticalTextureSheet(
     texture,
     path
@@ -759,6 +888,10 @@ function createMaterial(
                     : 'gentle-plant-wind-v1';
 
     }
+
+    enableVoxelAmbientMaterial(
+        material
+    );
 
     materialCache.set(
         path,

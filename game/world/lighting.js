@@ -4016,7 +4016,7 @@ export function createLighting(
 
             0x34402d,
 
-            1.25
+            1.12
 
         );
 
@@ -4029,7 +4029,7 @@ export function createLighting(
 
             0xffffff,
 
-            0.18
+            0.10
 
         );
 
@@ -4042,7 +4042,7 @@ export function createLighting(
 
             0xffefd2,
 
-            2.8
+            3.05
 
         );
 
@@ -4052,21 +4052,21 @@ export function createLighting(
     sun.shadow
         .mapSize
         .set(
-            1024,
-            1024
+            2048,
+            2048
         );
 
     sun.shadow.camera.left =
-        -44;
+        -38;
 
     sun.shadow.camera.right =
-        44;
+        38;
 
     sun.shadow.camera.top =
-        44;
+        38;
 
     sun.shadow.camera.bottom =
-        -44;
+        -38;
 
     sun.shadow.camera.near =
         1;
@@ -4075,10 +4075,16 @@ export function createLighting(
         190;
 
     sun.shadow.bias =
-        -0.00035;
+        -0.00008;
 
     sun.shadow.normalBias =
-        0.025;
+        0.014;
+
+    sun.shadow.radius =
+        1.35;
+
+    sun.shadow.camera
+        .updateProjectionMatrix();
 
     scene.add(
         sun
@@ -4973,6 +4979,55 @@ export function updateLighting(
             ?.z ??
         0;
 
+    const shadowCamera =
+        lighting.sun
+            ?.shadow
+            ?.camera;
+
+    const shadowMapWidth =
+        Number(
+            lighting.sun
+                ?.shadow
+                ?.mapSize
+                ?.x
+        ) ||
+        2048;
+
+    const shadowWorldWidth =
+        shadowCamera
+            ? Math.abs(
+                shadowCamera.right -
+                shadowCamera.left
+            )
+            : 76;
+
+    const shadowTexelWorld =
+        Math.max(
+            0.01,
+            shadowWorldWidth /
+                shadowMapWidth
+        );
+
+    const shadowCenterX =
+        Math.round(
+            centerX /
+                shadowTexelWorld
+        ) *
+        shadowTexelWorld;
+
+    const shadowCenterY =
+        Math.round(
+            centerY * 4
+        ) /
+        4;
+
+    const shadowCenterZ =
+        Math.round(
+            centerZ /
+                shadowTexelWorld
+        ) *
+        shadowTexelWorld;
+
     lighting.sky
         .position
         .set(
@@ -4994,15 +5049,15 @@ export function updateLighting(
         .position
         .set(
 
-            centerX +
+            shadowCenterX +
                 sunDirection.x *
                     78,
 
-            centerY +
+            shadowCenterY +
                 sunDirection.y *
                     78,
 
-            centerZ +
+            shadowCenterZ +
                 sunDirection.z *
                     78
 
@@ -5011,9 +5066,9 @@ export function updateLighting(
     lighting.sun.target
         .position
         .set(
-            centerX,
-            centerY,
-            centerZ
+            shadowCenterX,
+            shadowCenterY,
+            shadowCenterZ
         );
 
     lighting.sunDisk
@@ -5143,26 +5198,9 @@ export function updateLighting(
 
         );
 
-    const skylight =
-        THREE.MathUtils.lerp(
-
-            0.42,
-
-            1,
-
-            Math.sqrt(
-                lighting.skyExposure
-            )
-
-        );
-
-    const skyExposureEase =
-        Math.sqrt(
-            clamp01(
-                lighting.skyExposure
-            )
-        );
-
+    // skyExposure now describes only the player's local enclosure.  It must
+    // never scale the scene's sun/ambient lights: doing that made the whole
+    // world darken when the camera stepped under a single roof block.
     const daylightEase =
         smoothstep(
             0.02,
@@ -5191,9 +5229,8 @@ export function updateLighting(
         (
             0.015 +
             daylight *
-                3.0
-        ) *
-        skylight;
+                3.05
+        );
 
     lighting.sun.visible =
         sunHeight >
@@ -5217,14 +5254,9 @@ export function updateLighting(
 
     lighting.moonLight.intensity =
         (
-            0.08 +
+            0.065 +
             night *
-                0.54
-        ) *
-        THREE.MathUtils.lerp(
-            0.55,
-            1,
-            skyExposureEase
+                0.46
         );
 
     lighting.hemisphere
@@ -5247,45 +5279,26 @@ export function updateLighting(
             daylightEase
         );
 
-    // A luz ambiente agora separa céu aberto de cavernas. À noite o luar
-    // mantém o terreno externo legível, mas locais sem acesso ao céu
-    // continuam escuros e dependentes de tochas/lanternas.
-    const skyAmbientFactor =
-        THREE.MathUtils.lerp(
-            0.12,
-            1,
-            skyExposureEase
-        );
-
+    // Global light describes the sky/time only. Per-voxel sky visibility and
+    // ambient occlusion are applied by the block shader, so a cave can be dark
+    // while the landscape visible through its entrance remains bright.
     lighting.hemisphere.intensity =
-        (
-            THREE.MathUtils.lerp(
-                0.34,
-                1.38,
-                daylightEase
-            ) +
-            night *
-                skyExposureEase *
-                0.10
-        ) *
-        skyAmbientFactor;
+        THREE.MathUtils.lerp(
+            0.20,
+            1.24,
+            daylightEase
+        ) +
+        night *
+            0.055;
 
     lighting.ambient.intensity =
-        (
-            THREE.MathUtils.lerp(
-                0.075,
-                0.30,
-                daylightEase
-            ) +
-            night *
-                skyExposureEase *
-                0.105
-        ) *
         THREE.MathUtils.lerp(
-            0.28,
-            1,
-            skyExposureEase
-        );
+            0.028,
+            0.18,
+            daylightEase
+        ) +
+        night *
+            0.035;
 
     lighting.sunDisk.visible =
         sunHeight >
@@ -5489,15 +5502,11 @@ export function updateLighting(
     ) {
 
         const targetExposure =
-            1.0 +
+            0.99 +
             daylightEase *
-                0.07 +
+                0.08 +
             night *
-                THREE.MathUtils.lerp(
-                    0.01,
-                    0.15,
-                    skyExposureEase
-                );
+                0.06;
 
         lighting.renderer
             .toneMappingExposure =
