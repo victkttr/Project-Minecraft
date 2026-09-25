@@ -19,13 +19,16 @@ import {
     updateMobModelAnimation
 } from './mob_model.js';
 
-const NATURAL_CREATURE_CAP = 34;
-const NATURAL_CHUNKS_PER_PASS = 5;
-const NATURAL_SPAWN_PASS_SECONDS = 0.65;
-const NATURAL_MIN_PLAYER_DISTANCE = 14;
-const NATURAL_MAX_PLAYER_DISTANCE = 72;
-const NATURAL_RELEASE_DISTANCE = 104;
-const NATURAL_CHUNK_SPAWN_CHANCE = 0.46;
+const NATURAL_CREATURE_CAP = 52;
+const NATURAL_CHUNKS_PER_PASS = 8;
+const NATURAL_SPAWN_PASS_SECONDS = 0.48;
+const NATURAL_MIN_PLAYER_DISTANCE = 26;
+const NATURAL_MAX_PLAYER_DISTANCE = 92;
+const NATURAL_RELEASE_DISTANCE = 124;
+const NATURAL_CHUNK_SPAWN_CHANCE = 0.76;
+const NATURAL_MAX_PER_ORIGIN_CHUNK = 5;
+const NATURAL_RETRY_EMPTY_SECONDS = 14;
+const NATURAL_RETRY_POPULATED_SECONDS = 34;
 
 const PASSIVE_GROUND_BLOCKS = new Set([
     'grass_block'
@@ -65,6 +68,8 @@ const NATURAL_PASSIVE_POOLS = Object.freeze({
     cherry_grove: COMMON_PASSIVE_POOL,
     savanna: COMMON_PASSIVE_POOL,
     windswept_hills: COMMON_PASSIVE_POOL,
+    dark_forest: COMMON_PASSIVE_POOL,
+    mountains: COLD_PASSIVE_POOL,
 
     taiga: COLD_PASSIVE_POOL,
     old_growth_taiga: COLD_PASSIVE_POOL,
@@ -76,6 +81,29 @@ const NATURAL_PASSIVE_POOLS = Object.freeze({
     swamp: CHICKEN_HEAVY_POOL,
     mangrove_swamp: CHICKEN_HEAVY_POOL
 });
+
+const NATURAL_BIOME_DENSITY = Object.freeze({
+    plains: 1.00,
+    sunflower_plains: 1.08,
+    meadow: 1.12,
+    flower_forest: 1.08,
+    forest: 0.90,
+    birch_forest: 0.92,
+    cherry_grove: 0.92,
+    dark_forest: 0.68,
+    savanna: 0.86,
+    windswept_hills: 0.72,
+    mountains: 0.66,
+    taiga: 0.80,
+    old_growth_taiga: 0.76,
+    snowy_taiga: 0.68,
+    snowy_plains: 0.62,
+    jungle: 0.82,
+    sparse_jungle: 0.88,
+    swamp: 0.58,
+    mangrove_swamp: 0.52
+});
+
 
 function getBlockType(blockMap, x, y, z) {
     return blockMap.get(getBlockKey(x, y, z))?.userData?.blockType || null;
@@ -189,7 +217,8 @@ function getChunkCenter(chunkX, chunkZ) {
 
 export function createMobSystem({ scene, player, enabled = true } = {}) {
     const entries = [];
-    const processedNaturalChunks = new Set();
+    const naturalChunkNextAttempt = new Map();
+    const naturalChunkAttemptSerial = new Map();
     const naturalPopulationByChunk = new Map();
     let elapsed = 0;
     let spawnSerial = 0;
@@ -215,9 +244,15 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         }
         else {
             naturalPopulationByChunk.delete(chunkKey);
-            // A chunk may produce a fresh passive pack if it is unloaded and
-            // visited again later in the same session.
-            processedNaturalChunks.delete(chunkKey);
+            // Let a depleted habitat recover after a short delay instead of
+            // permanently marking the chunk as empty for the whole session.
+            naturalChunkNextAttempt.set(
+                chunkKey,
+                Math.min(
+                    naturalChunkNextAttempt.get(chunkKey) ?? Infinity,
+                    elapsed + 8
+                )
+            );
         }
     }
 
@@ -268,7 +303,13 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             walking: false,
             phase: serial * 1.371,
             spawnReason,
-            naturalChunkKey: null
+            naturalChunkKey: null,
+            homeX: x,
+            homeZ: z,
+            idleLookYaw: 0,
+            nextLookAt: elapsed + 1.2 + ((serial * 0.47) % 2.4),
+            grazingUntil: 0,
+            nextGrazeAt: elapsed + 7 + ((serial * 1.73) % 11)
         };
 
         entries.push(entry);
@@ -309,7 +350,7 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         return count;
     }
 
-    function spawnNaturalPack(chunkKey, chunkX, chunkZ) {
+    function spawnNaturalPack(chunkKey, chunkX, chunkZ, attemptSerial = 0) {
         const blockMap = scene?.userData?.blockMap;
         if (!(blockMap instanceof Map)) return 0;
 
@@ -339,12 +380,26 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         const pool = getNaturalPoolForBiome(centerProfile.biome?.id);
         if (!pool) return 0;
 
-        const spawnRoll = random2D(chunkX, chunkZ, 94001);
-        if (spawnRoll > NATURAL_CHUNK_SPAWN_CHANCE) return 0;
+        if ((naturalPopulationByChunk.get(chunkKey) || 0) >= NATURAL_MAX_PER_ORIGIN_CHUNK) {
+            return 0;
+        }
+
+        const biomeDensity = NATURAL_BIOME_DENSITY[centerProfile.biome?.id] || 0.72;
+        const habitatPatch = 0.78 + random2D(
+            Math.floor(chunkX / 2),
+            Math.floor(chunkZ / 2),
+            93991
+        ) * 0.44;
+        const seedX = chunkX * 131 + attemptSerial * 17;
+        const seedZ = chunkZ * 137 - attemptSerial * 19;
+        const spawnRoll = random2D(seedX, seedZ, 94001);
+        if (spawnRoll > Math.min(0.94, NATURAL_CHUNK_SPAWN_CHANCE * biomeDensity * habitatPatch)) {
+            return 0;
+        }
 
         const species = chooseWeightedSpecies(
             pool,
-            random2D(chunkX, chunkZ, 94017)
+            random2D(seedX, seedZ, 94017)
         );
         const definition = MOB_DEFINITIONS[species];
         if (!definition) return 0;
@@ -352,17 +407,17 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         const remainingCap = NATURAL_CREATURE_CAP - countNaturalMobs();
         if (remainingCap <= 0) return -1;
 
-        const requestedPack = 2 + Math.floor(random2D(chunkX, chunkZ, 94031) * 3);
+        const requestedPack = 2 + Math.floor(random2D(seedX, seedZ, 94031) * 3);
         const packSize = Math.min(requestedPack, remainingCap);
-        const anchorX = chunkX * CHUNK_SIZE + 3 + Math.floor(random2D(chunkX, chunkZ, 94047) * (CHUNK_SIZE - 6));
-        const anchorZ = chunkZ * CHUNK_SIZE + 3 + Math.floor(random2D(chunkX, chunkZ, 94061) * (CHUNK_SIZE - 6));
+        const anchorX = chunkX * CHUNK_SIZE + 3 + Math.floor(random2D(seedX, seedZ, 94047) * (CHUNK_SIZE - 6));
+        const anchorZ = chunkZ * CHUNK_SIZE + 3 + Math.floor(random2D(seedX, seedZ, 94061) * (CHUNK_SIZE - 6));
         let spawned = 0;
 
         for (let index = 0; index < packSize; index++) {
-            const angle = random2D(chunkX * 31 + index, chunkZ * 37 - index, 94079) * Math.PI * 2;
+            const angle = random2D(seedX * 31 + index, seedZ * 37 - index, 94079) * Math.PI * 2;
             const radius = index === 0
                 ? 0
-                : 1.5 + random2D(chunkX * 41 - index, chunkZ * 43 + index, 94091) * 4.2;
+                : 1.5 + random2D(seedX * 41 - index, seedZ * 43 + index, 94091) * 4.2;
             const x = anchorX + Math.cos(angle) * radius;
             const z = anchorZ + Math.sin(angle) * radius;
 
@@ -400,11 +455,21 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                 continue;
             }
 
-            const heading = random2D(chunkX * 53 + index, chunkZ * 59 - index, 94103) * Math.PI * 2;
+            let nearbyNatural = 0;
+            for (const other of entries) {
+                if (other.spawnReason !== 'natural') continue;
+                const dx = other.model.position.x - x;
+                const dz = other.model.position.z - z;
+                if (dx * dx + dz * dz < 7.5 * 7.5) nearbyNatural++;
+                if (nearbyNatural >= 5) break;
+            }
+            if (nearbyNatural >= 5) continue;
+
+            const heading = random2D(seedX * 53 + index, seedZ * 59 - index, 94103) * Math.PI * 2;
             const entry = addMob(species, { x, y: groundY, z }, {
                 heading,
                 snapToGround: false,
-                entityId: `natural-${chunkX}-${chunkZ}-${species}-${index}`,
+                entityId: `natural-${chunkX}-${chunkZ}-${attemptSerial}-${species}-${index}`,
                 spawnReason: 'natural',
                 naturalChunkKey: chunkKey
             });
@@ -421,33 +486,78 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
 
         const loaded = scene?.userData?.loadedTerrainChunks;
         if (!(loaded instanceof Set) || loaded.size === 0) return;
-        if (countNaturalMobs() >= NATURAL_CREATURE_CAP) return;
+
+        // Scale the passive population with the amount of countryside that is
+        // actually loaded.  This keeps short render distances lively without
+        // letting large render distances turn into hundreds of meshes.
+        const populationTarget = Math.min(
+            NATURAL_CREATURE_CAP,
+            Math.max(18, Math.floor(loaded.size * 0.52))
+        );
+        if (countNaturalMobs() >= populationTarget) return;
 
         const chunkKeys = Array.from(loaded);
         if (chunkKeys.length === 0) return;
         naturalScanCursor %= chunkKeys.length;
 
+        // Drop cooldown records for terrain that has been gone for a while so
+        // long exploration sessions do not grow an unbounded map.
+        if (naturalChunkNextAttempt.size > Math.max(160, loaded.size * 5)) {
+            for (const key of naturalChunkNextAttempt.keys()) {
+                if (!loaded.has(key)) {
+                    naturalChunkNextAttempt.delete(key);
+                    naturalChunkAttemptSerial.delete(key);
+                }
+                if (naturalChunkNextAttempt.size <= loaded.size * 3) break;
+            }
+        }
+
         let visited = 0;
         let processed = 0;
-        while (visited < chunkKeys.length && processed < NATURAL_CHUNKS_PER_PASS) {
+        while (
+            visited < chunkKeys.length &&
+            processed < NATURAL_CHUNKS_PER_PASS &&
+            countNaturalMobs() < populationTarget
+        ) {
             const chunkKey = chunkKeys[naturalScanCursor];
             naturalScanCursor = (naturalScanCursor + 1) % chunkKeys.length;
             visited++;
 
-            if (processedNaturalChunks.has(chunkKey)) continue;
+            const nextAttempt = naturalChunkNextAttempt.get(chunkKey) || 0;
+            if (elapsed < nextAttempt) continue;
+
             const chunk = parseChunkKey(chunkKey);
             if (!chunk) {
-                processedNaturalChunks.add(chunkKey);
+                naturalChunkNextAttempt.set(chunkKey, elapsed + 60);
                 continue;
             }
 
-            const result = spawnNaturalPack(chunkKey, chunk.x, chunk.z);
-            // -1 means “not ready yet” (too close/far or cap reached), so retry
-            // later.  Any non-negative result is a completed deterministic
-            // spawn decision for this loaded chunk.
-            if (result >= 0) {
-                processedNaturalChunks.add(chunkKey);
+            const attemptSerial = (naturalChunkAttemptSerial.get(chunkKey) || 0) + 1;
+            naturalChunkAttemptSerial.set(chunkKey, attemptSerial);
+            const result = spawnNaturalPack(chunkKey, chunk.x, chunk.z, attemptSerial);
+            const jitter = random2D(chunk.x + attemptSerial, chunk.z - attemptSerial, 94201);
+
+            if (result < 0) {
+                // Too close/far from the player or currently at cap: revisit
+                // soon because the player's exploration ring is moving.
+                naturalChunkNextAttempt.set(chunkKey, elapsed + 2.5 + jitter * 3.5);
             }
+            else if (result > 0) {
+                naturalChunkNextAttempt.set(
+                    chunkKey,
+                    elapsed + NATURAL_RETRY_POPULATED_SECONDS + jitter * 24
+                );
+            }
+            else {
+                // Empty spawn rolls are not permanent.  Retrying later is what
+                // prevents long animal-free stretches while still leaving
+                // believable quiet pockets in the landscape.
+                naturalChunkNextAttempt.set(
+                    chunkKey,
+                    elapsed + NATURAL_RETRY_EMPTY_SECONDS + jitter * 18
+                );
+            }
+
             processed++;
         }
     }
@@ -485,12 +595,41 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         for (const entry of entries) {
             const { model, definition } = entry;
             if (elapsed >= entry.nextTurnAt) {
-                entry.heading += Math.sin(entry.phase + elapsed * 0.53) * 1.25;
-                entry.nextTurnAt = elapsed + 3.4 + (entry.phase % 1.8);
+                const homeDx = entry.homeX - model.position.x;
+                const homeDz = entry.homeZ - model.position.z;
+                const homeDistance = Math.hypot(homeDx, homeDz);
+
+                if (homeDistance > 13) {
+                    const homeHeading = Math.atan2(-homeDx, -homeDz);
+                    entry.heading = THREE.MathUtils.lerp(entry.heading, homeHeading, 0.72);
+                }
+                else {
+                    entry.heading += Math.sin(entry.phase + elapsed * 0.53) * 1.15;
+                }
+                entry.nextTurnAt = elapsed + 2.8 + (entry.phase % 2.2);
+            }
+
+            if (elapsed >= entry.nextLookAt) {
+                entry.idleLookYaw = (Math.sin(entry.phase * 2.17 + elapsed) * 0.34);
+                entry.nextLookAt = elapsed + 1.6 + ((entry.phase * 1.91) % 2.8);
             }
 
             const distanceToPlayer = model.position.distanceTo(player.position);
-            const shouldWalk = distanceToPlayer < 46 && Math.sin(elapsed * 0.55 + entry.phase) > -0.35;
+
+            if (
+                entry.species === 'sheep' &&
+                elapsed >= entry.nextGrazeAt &&
+                distanceToPlayer > 4.5
+            ) {
+                entry.grazingUntil = elapsed + 2.1 + ((entry.phase * 0.73) % 1.2);
+                entry.nextGrazeAt = elapsed + 12 + ((entry.phase * 2.31) % 13);
+            }
+
+            const grazing = entry.species === 'sheep' && elapsed < entry.grazingUntil;
+            const shouldWalk =
+                !grazing &&
+                distanceToPlayer < 72 &&
+                Math.sin(elapsed * 0.51 + entry.phase) > -0.48;
             entry.walking = shouldWalk;
 
             let actualSpeed = 0;
@@ -535,8 +674,9 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                 time: elapsed + entry.phase,
                 walking: entry.walking && actualSpeed > 0,
                 speed: actualSpeed,
-                headYaw: distanceToPlayer < 10 ? localTargetYaw : 0,
-                headPitch: distanceToPlayer < 10 ? lookPitch : 0
+                headYaw: distanceToPlayer < 10 ? localTargetYaw : entry.idleLookYaw,
+                headPitch: distanceToPlayer < 10 ? lookPitch : 0,
+                grazing
             });
         }
     }
@@ -544,7 +684,8 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
     function dispose() {
         for (const entry of entries) disposeMobModel(entry.model);
         entries.length = 0;
-        processedNaturalChunks.clear();
+        naturalChunkNextAttempt.clear();
+        naturalChunkAttemptSerial.clear();
         naturalPopulationByChunk.clear();
         if (scene?.userData?.mobEntities === entries) delete scene.userData.mobEntities;
         if (scene?.userData?.mobSystem === api) delete scene.userData.mobSystem;

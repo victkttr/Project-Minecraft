@@ -1183,6 +1183,26 @@ const BUTTERFLY_BIOMES = new Set([
     'sparse_jungle'
 ]);
 
+
+const DAY_LEAF_BIOMES = new Set([
+    'plains',
+    'sunflower_plains',
+    'meadow',
+    'forest',
+    'flower_forest',
+    'birch_forest',
+    'cherry_grove',
+    'dark_forest',
+    'taiga',
+    'old_growth_taiga',
+    'jungle',
+    'sparse_jungle',
+    'savanna',
+    'windswept_hills'
+]);
+
+const ambientLifeTextureLoader = new THREE.TextureLoader();
+
 function getAmbientBlock(scene, x, y, z) {
     const blockMap = scene?.userData?.blockMap;
 
@@ -1383,7 +1403,7 @@ function getButterflyTimeFactor(time) {
 }
 
 function createFireflySystem() {
-    const count = 18;
+    const count = 24;
     const positions =
         new Float32Array(
             count * 3
@@ -1680,8 +1700,176 @@ function updateFireflies(
         .needsUpdate = true;
 }
 
+function getDayLeafTimeFactor(time) {
+    if (time >= 0.52) return 0;
+
+    return (
+        smoothstep(0.018, 0.075, time) *
+        (1 - smoothstep(0.43, 0.515, time))
+    );
+}
+
+function createDayLeafMoteSystem() {
+    const count = 30;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const states = [];
+    const palette = [
+        new THREE.Color(0x91b75d),
+        new THREE.Color(0x7ca552),
+        new THREE.Color(0xb2b866),
+        new THREE.Color(0x84a86a),
+        new THREE.Color(0xc0a66a)
+    ];
+
+    for (let index = 0; index < count; index++) {
+        positions[index * 3 + 1] = -9999;
+        const color = palette[index % palette.length];
+        colors[index * 3] = color.r;
+        colors[index * 3 + 1] = color.g;
+        colors[index * 3 + 2] = color.b;
+        states.push({
+            active: false,
+            baseX: 0,
+            baseY: 0,
+            baseZ: 0,
+            age: 0,
+            lifetime: 0,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.35 + Math.random() * 0.55,
+            orbit: 0.25 + Math.random() * 0.55,
+            driftX: 0,
+            driftZ: 0
+        });
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const leafTexture = ambientLifeTextureLoader.load('/textures/block/oak_leaves.png');
+    leafTexture.colorSpace = THREE.SRGBColorSpace;
+    leafTexture.magFilter = THREE.NearestFilter;
+    leafTexture.minFilter = THREE.NearestFilter;
+    leafTexture.generateMipmaps = false;
+
+    const material = new THREE.PointsMaterial({
+        map: leafTexture,
+        size: 0.16,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        alphaTest: 0.14,
+        depthWrite: false,
+        depthTest: true,
+        fog: true
+    });
+
+    const points = new THREE.Points(geometry, material);
+    points.name = 'ambient-day-leaf-motes';
+    points.visible = false;
+    points.frustumCulled = false;
+
+    return {
+        points,
+        positions,
+        states
+    };
+}
+
+function spawnDayLeafMote(lighting, player, state) {
+    const point = findNatureGroundPoint(
+        lighting.scene,
+        player,
+        DAY_LEAF_BIOMES,
+        2.8,
+        19,
+        18
+    );
+
+    if (!point) {
+        state.active = false;
+        return false;
+    }
+
+    state.active = true;
+    state.baseX = point.x + (Math.random() - 0.5) * 1.2;
+    state.baseY = point.y + 0.8 + Math.random() * 3.6;
+    state.baseZ = point.z + (Math.random() - 0.5) * 1.2;
+    state.age = 0;
+    state.lifetime = 12 + Math.random() * 22;
+    state.phase = Math.random() * Math.PI * 2;
+    state.speed = 0.35 + Math.random() * 0.55;
+    state.orbit = 0.25 + Math.random() * 0.55;
+
+    const windHeading = lighting.ambienceTime * 0.035 + state.phase * 0.17;
+    const drift = 0.025 + Math.random() * 0.055;
+    state.driftX = Math.cos(windHeading) * drift;
+    state.driftZ = Math.sin(windHeading) * drift;
+    return true;
+}
+
+function updateDayLeafMotes(lighting, player, delta) {
+    const system = lighting.ambientLife?.dayLeafMotes;
+    if (!system || !player) return;
+
+    const timeFactor = getDayLeafTimeFactor(lighting.time);
+    const weatherFactor = lighting.weather === 'thunder'
+        ? 0.08
+        : lighting.weather === 'rain'
+            ? 0.34
+            : 1;
+    const visibility = timeFactor * weatherFactor;
+
+    system.points.visible = visibility > 0.015;
+    system.points.material.opacity = visibility * 0.62;
+
+    if (!system.points.visible) return;
+
+    for (let index = 0; index < system.states.length; index++) {
+        const state = system.states[index];
+        const dx = state.baseX - player.position.x;
+        const dz = state.baseZ - player.position.z;
+
+        if (
+            !state.active ||
+            state.age >= state.lifetime ||
+            dx * dx + dz * dz > 25 * 25
+        ) {
+            spawnDayLeafMote(lighting, player, state);
+        }
+
+        const arrayIndex = index * 3;
+        if (!state.active) {
+            system.positions[arrayIndex + 1] = -9999;
+            continue;
+        }
+
+        state.age += delta;
+        state.baseX += state.driftX * delta;
+        state.baseZ += state.driftZ * delta;
+
+        const phase = state.phase + state.age * state.speed;
+        system.positions[arrayIndex] =
+            state.baseX +
+            Math.sin(phase * 1.13) * state.orbit +
+            Math.sin(phase * 0.41) * 0.18;
+        system.positions[arrayIndex + 1] =
+            state.baseY +
+            Math.sin(phase * 1.71) * 0.28 +
+            Math.cos(phase * 0.63) * 0.12;
+        system.positions[arrayIndex + 2] =
+            state.baseZ +
+            Math.cos(phase * 1.07) * state.orbit +
+            Math.sin(phase * 0.52) * 0.15;
+    }
+
+    system.points.geometry.attributes.position.needsUpdate = true;
+}
+
 function createFallingLeafSystem() {
-    const count = 10;
+    const count = 16;
     const positions =
         new Float32Array(
             count * 3
@@ -1783,8 +1971,8 @@ function createFallingLeafSystem() {
         colors,
         states,
         spawnTimer:
-            1.5 +
-            Math.random() * 2.0
+            0.8 +
+            Math.random() * 1.4
     };
 }
 
@@ -1961,8 +2149,8 @@ function updateFallingLeaves(
         );
 
         system.spawnTimer =
-            1.9 +
-            Math.random() * 3.1;
+            0.9 +
+            Math.random() * 1.8;
     }
 
     system.points.material.opacity =
@@ -2140,8 +2328,8 @@ function createBirdSystem() {
         birds,
         active: false,
         timer:
-            38 +
-            Math.random() * 52,
+            24 +
+            Math.random() * 38,
         age: 0,
         duration: 0,
         startX: 0,
@@ -2256,8 +2444,8 @@ function stopBirdFlock(system) {
     system.active = false;
     system.group.visible = false;
     system.timer =
-        48 +
-        Math.random() * 78;
+        32 +
+        Math.random() * 54;
 
     for (const bird of system.birds) {
         bird.mesh.visible = false;
@@ -2398,7 +2586,9 @@ function createButterflySystem() {
     const colors = [
         0xf5d86e,
         0xe7a66d,
-        0x8db7d9
+        0x8db7d9,
+        0xd9a5d8,
+        0xa8cf76
     ];
     const bodyMaterial =
         new THREE.MeshBasicMaterial({
@@ -2418,7 +2608,7 @@ function createButterflySystem() {
 
     for (
         let index = 0;
-        index < 3;
+        index < 5;
         index++
     ) {
         const itemGroup =
@@ -2749,6 +2939,8 @@ function updateButterflies(
 function createAmbientLife(scene) {
     const fireflies =
         createFireflySystem();
+    const dayLeafMotes =
+        createDayLeafMoteSystem();
     const fallingLeaves =
         createFallingLeafSystem();
     const birds =
@@ -2758,6 +2950,7 @@ function createAmbientLife(scene) {
 
     scene.add(
         fireflies.points,
+        dayLeafMotes.points,
         fallingLeaves.points,
         birds.group,
         butterflies.group
@@ -2765,6 +2958,7 @@ function createAmbientLife(scene) {
 
     return {
         fireflies,
+        dayLeafMotes,
         fallingLeaves,
         birds,
         butterflies
@@ -2784,6 +2978,12 @@ function updateAmbientLife(
         delta;
 
     updateFireflies(
+        lighting,
+        player,
+        delta
+    );
+
+    updateDayLeafMotes(
         lighting,
         player,
         delta

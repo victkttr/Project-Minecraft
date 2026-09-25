@@ -148,6 +148,7 @@ function buildGeometryLayer(root, definition, geometryDefinition, textureInfo, s
             // Converting model Y-down to Three.js Y-up mirrors the coordinate
             // system. X/Z rotation signs therefore invert; Y keeps its sign.
             bone.rotation.set(-rx, ry, -rz);
+            bone.userData.basePosition = bone.position.clone();
             root.add(bone);
             bones[name] = bone;
         }
@@ -228,7 +229,8 @@ export function updateMobModelAnimation(root, {
     walking = false,
     speed = 0,
     headYaw = 0,
-    headPitch = 0
+    headPitch = 0,
+    grazing = false
 } = {}) {
     const definition = root?.userData?.mobDefinition;
     const bones = root?.userData?.bones;
@@ -255,8 +257,17 @@ export function updateMobModelAnimation(root, {
 
     if (bones.head) {
         const yaw = THREE.MathUtils.clamp(headYaw, -0.75, 0.75);
-        const pitch = THREE.MathUtils.clamp(headPitch, -0.55, 0.55);
-        bones.head.rotation.y += (yaw - bones.head.rotation.y) * smooth;
+        const vanillaGraze = grazing && definition.id === 'sheep';
+        const pitch = vanillaGraze
+            ? -0.92
+            : THREE.MathUtils.clamp(headPitch, -0.55, 0.55);
+        bones.head.rotation.y += ((vanillaGraze ? 0 : yaw) - bones.head.rotation.y) * smooth;
         bones.head.rotation.x += (pitch - bones.head.rotation.x) * smooth;
+
+        const baseY = bones.head.userData?.basePosition?.y;
+        if (Number.isFinite(baseY)) {
+            const targetY = vanillaGraze ? baseY - 0.24 : baseY;
+            bones.head.position.y += (targetY - bones.head.position.y) * smooth;
+        }
     }
 }

@@ -3487,20 +3487,20 @@ function refreshAroundChunk(
 }
 
 const BIOME_DECORATION_DENSITY = Object.freeze({
-    plains: 1.55,
-    sunflower_plains: 1.55,
-    meadow: 1.65,
-    cherry_grove: 1.35,
-    forest: 1.35,
-    flower_forest: 1.60,
-    birch_forest: 1.35,
-    savanna: 1.30,
-    taiga: 1.20,
-    old_growth_taiga: 1.20,
-    jungle: 1.25,
-    sparse_jungle: 1.25,
-    swamp: 1.30,
-    mangrove_swamp: 1.25
+    plains: 2.00,
+    sunflower_plains: 2.18,
+    meadow: 2.32,
+    cherry_grove: 1.78,
+    forest: 1.58,
+    flower_forest: 2.45,
+    birch_forest: 1.62,
+    savanna: 1.48,
+    taiga: 1.36,
+    old_growth_taiga: 1.34,
+    jungle: 1.42,
+    sparse_jungle: 1.52,
+    swamp: 1.48,
+    mangrove_swamp: 1.38
 });
 
 function chooseBiomeDecoration(
@@ -3529,11 +3529,31 @@ function chooseBiomeDecoration(
             7103
         );
 
-    const density =
+    const baseDensity =
         BIOME_DECORATION_DENSITY[
             biome?.id
         ] ||
         1;
+
+    // Keep the landscape lush without turning every column into uniform noise.
+    // Broad deterministic fertility patches create flower/grass-rich pockets
+    // separated by calmer breathing spaces, closer to a hand-authored RPG map.
+    const broadFertility = random2D(
+        Math.floor(x / 18),
+        Math.floor(z / 18),
+        7121
+    );
+    const localFertility = random2D(
+        Math.floor(x / 7),
+        Math.floor(z / 7),
+        7133
+    );
+    const fertility = THREE.MathUtils.clamp(
+        0.70 + broadFertility * 0.48 + (localFertility - 0.5) * 0.20,
+        0.62,
+        1.34
+    );
+    const density = baseDensity * fertility;
 
     let cursor =
         0;

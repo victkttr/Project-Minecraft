@@ -13,13 +13,13 @@ import {
 } from './structures.js';
 
 const DETAIL_REGION_SIZE =
-    104;
+    80;
 
 const DETAIL_CHANCE =
-    0.38;
+    0.88;
 
 const DETAIL_CACHE_LIMIT =
-    700;
+    1000;
 
 const detailRegionCache =
     new Map();
@@ -87,6 +87,7 @@ const RURAL_BIOMES =
         'meadow',
 
         'forest',
+        'flower_forest',
         'birch_forest',
 
         'cherry_grove',
@@ -94,7 +95,8 @@ const RURAL_BIOMES =
         'taiga',
         'old_growth_taiga',
 
-        'savanna'
+        'savanna',
+        'windswept_hills'
 
     ]);
 
@@ -273,7 +275,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.54
+            0.58
         ) {
 
             return 'wheat_field';
@@ -282,7 +284,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.72
+            0.80
         ) {
 
             return 'mixed_garden';
@@ -291,7 +293,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.82
+            0.89
         ) {
 
             return 'orchard';
@@ -300,7 +302,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.94
+            0.96
         ) {
 
             return 'country_trail';
@@ -349,15 +351,30 @@ function chooseDetailType(
 
     if (
         biomeId ===
-            'forest' ||
-
-        biomeId ===
-            'birch_forest'
+        'flower_forest'
     ) {
 
         if (
             roll <
-            0.34
+            0.38
+        ) {
+
+            return 'mixed_garden';
+
+        }
+
+        if (
+            roll <
+            0.66
+        ) {
+
+            return 'wheat_field';
+
+        }
+
+        if (
+            roll <
+            0.84
         ) {
 
             return 'orchard';
@@ -366,7 +383,55 @@ function chooseDetailType(
 
         if (
             roll <
-            0.72
+            0.95
+        ) {
+
+            return 'country_trail';
+
+        }
+
+        return 'wayside_rest';
+
+    }
+
+    if (
+        biomeId ===
+            'forest' ||
+
+        biomeId ===
+            'birch_forest'
+    ) {
+
+        if (
+            roll <
+            0.14
+        ) {
+
+            return 'wheat_field';
+
+        }
+
+        if (
+            roll <
+            0.31
+        ) {
+
+            return 'mixed_garden';
+
+        }
+
+        if (
+            roll <
+            0.54
+        ) {
+
+            return 'orchard';
+
+        }
+
+        if (
+            roll <
+            0.83
         ) {
 
             return 'country_trail';
@@ -387,6 +452,15 @@ function chooseDetailType(
 
         if (
             roll <
+            0.16
+        ) {
+
+            return 'mixed_garden';
+
+        }
+
+        if (
+            roll <
             0.58
         ) {
 
@@ -396,10 +470,55 @@ function chooseDetailType(
 
         if (
             roll <
-            0.78
+            0.82
         ) {
 
             return 'orchard';
+
+        }
+
+        return 'wayside_rest';
+
+    }
+
+    if (
+        biomeId ===
+        'windswept_hills'
+    ) {
+
+        if (
+            roll <
+            0.42
+        ) {
+
+            return 'wheat_field';
+
+        }
+
+        if (
+            roll <
+            0.68
+        ) {
+
+            return 'mixed_garden';
+
+        }
+
+        if (
+            roll <
+            0.82
+        ) {
+
+            return 'orchard';
+
+        }
+
+        if (
+            roll <
+            0.95
+        ) {
+
+            return 'country_trail';
 
         }
 
@@ -414,7 +533,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.52
+            0.64
         ) {
 
             return 'wheat_field';
@@ -423,7 +542,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.68
+            0.84
         ) {
 
             return 'country_trail';
@@ -728,7 +847,7 @@ function createDetailCandidate(
         );
 
     let maximumSpread =
-        5;
+        6;
 
     if (
         type ===
@@ -1645,12 +1764,9 @@ function buildCropPatch(
                     point.z,
 
                     borderRoll <
-                        0.22
-                        ? 'mossy_cobblestone'
-                        : borderRoll <
-                            0.40
-                            ? 'coarse_dirt'
-                            : 'dirt_path'
+                        0.34
+                        ? 'coarse_dirt'
+                        : 'dirt_path'
                 );
 
                 continue;
@@ -2140,6 +2256,24 @@ function buildWheatField(
         84121
     );
 
+    buildFlowerCluster(
+        writer,
+        detail,
+        16,
+        10,
+        4,
+        84139
+    );
+
+    buildFlowerCluster(
+        writer,
+        detail,
+        -17,
+        -8,
+        4,
+        84157
+    );
+
 }
 
 function buildMixedGarden(
@@ -2285,6 +2419,15 @@ function buildMixedGarden(
         detail,
         0,
         10
+    );
+
+    buildFlowerCluster(
+        writer,
+        detail,
+        1,
+        14,
+        4,
+        85103
     );
 
 }
