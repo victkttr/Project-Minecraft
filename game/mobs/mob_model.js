@@ -43,8 +43,11 @@ const BOX_FACE_INDEX = Object.freeze({
     left: 1,
     top: 2,
     bottom: 3,
-    front: 4,
-    back: 5
+    // Minecraft model space faces forward toward -Z (NORTH). Three.js
+    // BoxGeometry group 5 is -Z and group 4 is +Z, so keep the mob's
+    // face/chest textures on the same side as the vanilla geometry.
+    front: 5,
+    back: 4
 });
 
 function applyCubeFaceUV(geometry, faceName, rect, textureWidth, textureHeight, { mirror = false } = {}) {

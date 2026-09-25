@@ -16,7 +16,7 @@ const DETAIL_REGION_SIZE =
     104;
 
 const DETAIL_CHANCE =
-    0.27;
+    0.38;
 
 const DETAIL_CACHE_LIMIT =
     700;
@@ -273,7 +273,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.46
+            0.54
         ) {
 
             return 'wheat_field';
@@ -282,7 +282,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.64
+            0.72
         ) {
 
             return 'mixed_garden';
@@ -291,7 +291,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.78
+            0.82
         ) {
 
             return 'orchard';
@@ -300,7 +300,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.92
+            0.94
         ) {
 
             return 'country_trail';
@@ -414,7 +414,7 @@ function chooseDetailType(
 
         if (
             roll <
-            0.42
+            0.52
         ) {
 
             return 'wheat_field';
@@ -1867,67 +1867,15 @@ function buildLowWall(
     salt
 ) {
 
-    const transform =
-        createTransform(
-            detail.x,
-            detail.z,
-            detail.rotation
-        );
-
-    for (
-        let localX =
-            fromX;
-
-        localX <=
-            toX;
-
-        localX++
-    ) {
-
-        if (
-            random2D(
-                detail.x +
-                    localX,
-                detail.z +
-                    localZ,
-                salt
-            ) <
-            0.15
-        ) {
-
-            continue;
-
-        }
-
-        const point =
-            transform(
-                localX,
-                localZ
-            );
-
-        const profile =
-            writer.profile(
-                point.x,
-                point.z
-            );
-
-        writer.set(
-            point.x,
-            profile.height + 1,
-            point.z,
-
-            random2D(
-                point.x,
-                point.z,
-                salt +
-                    11
-            ) <
-            0.38
-                ? 'mossy_cobblestone'
-                : 'cobblestone'
-        );
-
-    }
+    // V3.3: rural details keep their fields, paths, lanterns and hay piles,
+    // but no longer place the freestanding cobblestone/mossy-cobblestone
+    // strips that looked like random stone walls across the landscape.
+    void writer;
+    void detail;
+    void fromX;
+    void toX;
+    void localZ;
+    void salt;
 
 }
 

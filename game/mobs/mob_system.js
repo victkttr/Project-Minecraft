@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 
-import { isBlockSolid } from '../blocks/block_properties.js';
-import { getBlockKey } from '../world/world_generator.js';
+import {
+    isBlockLiquid,
+    isBlockSolid
+} from '../blocks/block_properties.js';
+
+import {
+    CHUNK_SIZE,
+    getBlockKey,
+    getTerrainInfo
+} from '../world/world_generator.js';
+
+import { random2D } from '../world/world_seed.js';
 import { MOB_DEFINITIONS } from './mob_definitions.js';
 import {
     createMobModel,
@@ -9,7 +19,63 @@ import {
     updateMobModelAnimation
 } from './mob_model.js';
 
-const INITIAL_SPECIES = ['pig', 'cow', 'sheep', 'chicken'];
+const NATURAL_CREATURE_CAP = 34;
+const NATURAL_CHUNKS_PER_PASS = 5;
+const NATURAL_SPAWN_PASS_SECONDS = 0.65;
+const NATURAL_MIN_PLAYER_DISTANCE = 14;
+const NATURAL_MAX_PLAYER_DISTANCE = 72;
+const NATURAL_RELEASE_DISTANCE = 104;
+const NATURAL_CHUNK_SPAWN_CHANCE = 0.46;
+
+const PASSIVE_GROUND_BLOCKS = new Set([
+    'grass_block'
+]);
+
+// Vanilla's passive-creature pool is weighted (sheep 12, pigs/chickens 10,
+// cows 8 in the common grassland pool).  Keep that relationship here while
+// limiting species to the four models that have already been validated.
+const COMMON_PASSIVE_POOL = Object.freeze([
+    Object.freeze({ species: 'sheep', weight: 12 }),
+    Object.freeze({ species: 'pig', weight: 10 }),
+    Object.freeze({ species: 'chicken', weight: 10 }),
+    Object.freeze({ species: 'cow', weight: 8 })
+]);
+
+const CHICKEN_HEAVY_POOL = Object.freeze([
+    Object.freeze({ species: 'chicken', weight: 16 }),
+    Object.freeze({ species: 'pig', weight: 8 }),
+    Object.freeze({ species: 'cow', weight: 5 }),
+    Object.freeze({ species: 'sheep', weight: 5 })
+]);
+
+const COLD_PASSIVE_POOL = Object.freeze([
+    Object.freeze({ species: 'sheep', weight: 16 }),
+    Object.freeze({ species: 'cow', weight: 7 }),
+    Object.freeze({ species: 'pig', weight: 6 }),
+    Object.freeze({ species: 'chicken', weight: 5 })
+]);
+
+const NATURAL_PASSIVE_POOLS = Object.freeze({
+    plains: COMMON_PASSIVE_POOL,
+    sunflower_plains: COMMON_PASSIVE_POOL,
+    meadow: COMMON_PASSIVE_POOL,
+    forest: COMMON_PASSIVE_POOL,
+    flower_forest: COMMON_PASSIVE_POOL,
+    birch_forest: COMMON_PASSIVE_POOL,
+    cherry_grove: COMMON_PASSIVE_POOL,
+    savanna: COMMON_PASSIVE_POOL,
+    windswept_hills: COMMON_PASSIVE_POOL,
+
+    taiga: COLD_PASSIVE_POOL,
+    old_growth_taiga: COLD_PASSIVE_POOL,
+    snowy_taiga: COLD_PASSIVE_POOL,
+    snowy_plains: COLD_PASSIVE_POOL,
+
+    jungle: CHICKEN_HEAVY_POOL,
+    sparse_jungle: CHICKEN_HEAVY_POOL,
+    swamp: CHICKEN_HEAVY_POOL,
+    mangrove_swamp: CHICKEN_HEAVY_POOL
+});
 
 function getBlockType(blockMap, x, y, z) {
     return blockMap.get(getBlockKey(x, y, z))?.userData?.blockType || null;
@@ -61,22 +127,106 @@ function findGround(blockMap, x, z, aroundY) {
     return null;
 }
 
+function getGroundBlockType(blockMap, x, y, z) {
+    return getBlockType(
+        blockMap,
+        Math.round(x),
+        Math.round(y - 0.5),
+        Math.round(z)
+    );
+}
+
+function isDryMobSpace(blockMap, x, y, z) {
+    const bx = Math.round(x);
+    const bz = Math.round(z);
+    const feetBlock = getBlockType(blockMap, bx, Math.round(y + 0.5), bz);
+    const bodyBlock = getBlockType(blockMap, bx, Math.round(y + 1.5), bz);
+    return !isBlockLiquid(feetBlock) && !isBlockLiquid(bodyBlock);
+}
+
+function canNaturallyStand(blockMap, x, y, z, definition) {
+    return (
+        PASSIVE_GROUND_BLOCKS.has(getGroundBlockType(blockMap, x, y, z)) &&
+        isDryMobSpace(blockMap, x, y, z) &&
+        canOccupy(blockMap, x, y, z, definition.collisionBox)
+    );
+}
+
 function finiteOr(value, fallback) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
 }
 
+function parseChunkKey(chunkKey) {
+    const [x, z] = String(chunkKey || '').split(',').map(Number);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    return { x, z };
+}
+
+function chooseWeightedSpecies(pool, roll) {
+    if (!Array.isArray(pool) || pool.length === 0) return null;
+    const total = pool.reduce((sum, entry) => sum + Math.max(0, entry.weight || 0), 0);
+    if (!(total > 0)) return null;
+
+    let cursor = THREE.MathUtils.clamp(roll, 0, 0.999999) * total;
+    for (const entry of pool) {
+        cursor -= Math.max(0, entry.weight || 0);
+        if (cursor < 0) return entry.species;
+    }
+    return pool[pool.length - 1].species;
+}
+
+function getNaturalPoolForBiome(biomeId) {
+    return NATURAL_PASSIVE_POOLS[String(biomeId || '').toLowerCase()] || null;
+}
+
+function getChunkCenter(chunkX, chunkZ) {
+    return {
+        x: chunkX * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+        z: chunkZ * CHUNK_SIZE + CHUNK_SIZE * 0.5
+    };
+}
+
 export function createMobSystem({ scene, player, enabled = true } = {}) {
     const entries = [];
-    let spawnRetry = 0;
+    const processedNaturalChunks = new Set();
+    const naturalPopulationByChunk = new Map();
     let elapsed = 0;
-    let initialized = false;
     let spawnSerial = 0;
+    let naturalSpawnTimer = 0;
+    let naturalScanCursor = 0;
+
+    function trackNaturalEntry(entry, chunkKey) {
+        if (!entry || !chunkKey) return;
+        entry.naturalChunkKey = chunkKey;
+        naturalPopulationByChunk.set(
+            chunkKey,
+            (naturalPopulationByChunk.get(chunkKey) || 0) + 1
+        );
+    }
+
+    function releaseNaturalEntry(entry) {
+        const chunkKey = entry?.naturalChunkKey;
+        if (!chunkKey) return;
+
+        const next = Math.max(0, (naturalPopulationByChunk.get(chunkKey) || 0) - 1);
+        if (next > 0) {
+            naturalPopulationByChunk.set(chunkKey, next);
+        }
+        else {
+            naturalPopulationByChunk.delete(chunkKey);
+            // A chunk may produce a fresh passive pack if it is unloaded and
+            // visited again later in the same session.
+            processedNaturalChunks.delete(chunkKey);
+        }
+    }
 
     function addMob(species, position, {
         heading = 0,
         snapToGround = true,
-        entityId = null
+        entityId = null,
+        spawnReason = 'command',
+        naturalChunkKey = null
     } = {}) {
         if (!enabled) return null;
 
@@ -105,6 +255,7 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         model.userData.entityId = entityId || `local-${definition.id}-${serial}`;
         model.userData.mobState = 'idle';
         model.userData.mobSpecies = definition.id;
+        model.userData.spawnReason = spawnReason;
         scene.add(model);
 
         const entry = {
@@ -115,40 +266,25 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             heading: model.rotation.y,
             nextTurnAt: elapsed + 2.2 + ((serial * 0.71) % 2.6),
             walking: false,
-            phase: serial * 1.371
+            phase: serial * 1.371,
+            spawnReason,
+            naturalChunkKey: null
         };
 
         entries.push(entry);
+        if (spawnReason === 'natural' && naturalChunkKey) {
+            trackNaturalEntry(entry, naturalChunkKey);
+        }
         scene.userData.mobEntities = entries;
         return entry;
     }
 
-    function trySpawnInitialMob(species, index, blockMap) {
-        const angle = (index / INITIAL_SPECIES.length) * Math.PI * 2 + 0.45;
-        const radius = 6 + index * 1.35;
-        const x = player.position.x + Math.cos(angle) * radius;
-        const z = player.position.z + Math.sin(angle) * radius;
-        const groundY = findGround(blockMap, x, z, player.position.y);
-        if (groundY == null) return null;
-
-        return addMob(species, { x, y: groundY, z }, {
-            heading: angle + Math.PI,
-            snapToGround: false,
-            entityId: `local-${species}-initial-${index}`
-        });
-    }
-
-    function trySpawnInitialSet() {
-        if (!enabled || initialized) return;
-        const blockMap = scene?.userData?.blockMap;
-        if (!(blockMap instanceof Map) || blockMap.size === 0) return;
-
-        let spawned = 0;
-        INITIAL_SPECIES.forEach((species, index) => {
-            if (trySpawnInitialMob(species, index, blockMap)) spawned++;
-        });
-
-        if (spawned > 0) initialized = true;
+    function removeMobAt(index) {
+        const entry = entries[index];
+        if (!entry) return;
+        releaseNaturalEntry(entry);
+        disposeMobModel(entry.model);
+        entries.splice(index, 1);
     }
 
     function spawn(species, position, options = {}) {
@@ -159,19 +295,189 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         const id = String(itemId || '').toLowerCase();
         if (!id.endsWith('_spawn_egg')) return null;
         const species = id.slice(0, -'_spawn_egg'.length);
-        return addMob(species, position, options);
+        return addMob(species, position, {
+            ...options,
+            spawnReason: options.spawnReason || 'spawn_egg'
+        });
+    }
+
+    function countNaturalMobs() {
+        let count = 0;
+        for (const entry of entries) {
+            if (entry.spawnReason === 'natural') count++;
+        }
+        return count;
+    }
+
+    function spawnNaturalPack(chunkKey, chunkX, chunkZ) {
+        const blockMap = scene?.userData?.blockMap;
+        if (!(blockMap instanceof Map)) return 0;
+
+        const center = getChunkCenter(chunkX, chunkZ);
+        const centerDistance = Math.hypot(
+            center.x - player.position.x,
+            center.z - player.position.z
+        );
+
+        if (
+            centerDistance < NATURAL_MIN_PLAYER_DISTANCE ||
+            centerDistance > NATURAL_MAX_PLAYER_DISTANCE
+        ) {
+            return -1;
+        }
+
+        const centerProfile = getTerrainInfo(scene, center.x, center.z);
+        if (
+            !centerProfile ||
+            centerProfile.isOcean ||
+            centerProfile.isRiver ||
+            centerProfile.hasSurfaceWater
+        ) {
+            return 0;
+        }
+
+        const pool = getNaturalPoolForBiome(centerProfile.biome?.id);
+        if (!pool) return 0;
+
+        const spawnRoll = random2D(chunkX, chunkZ, 94001);
+        if (spawnRoll > NATURAL_CHUNK_SPAWN_CHANCE) return 0;
+
+        const species = chooseWeightedSpecies(
+            pool,
+            random2D(chunkX, chunkZ, 94017)
+        );
+        const definition = MOB_DEFINITIONS[species];
+        if (!definition) return 0;
+
+        const remainingCap = NATURAL_CREATURE_CAP - countNaturalMobs();
+        if (remainingCap <= 0) return -1;
+
+        const requestedPack = 2 + Math.floor(random2D(chunkX, chunkZ, 94031) * 3);
+        const packSize = Math.min(requestedPack, remainingCap);
+        const anchorX = chunkX * CHUNK_SIZE + 3 + Math.floor(random2D(chunkX, chunkZ, 94047) * (CHUNK_SIZE - 6));
+        const anchorZ = chunkZ * CHUNK_SIZE + 3 + Math.floor(random2D(chunkX, chunkZ, 94061) * (CHUNK_SIZE - 6));
+        let spawned = 0;
+
+        for (let index = 0; index < packSize; index++) {
+            const angle = random2D(chunkX * 31 + index, chunkZ * 37 - index, 94079) * Math.PI * 2;
+            const radius = index === 0
+                ? 0
+                : 1.5 + random2D(chunkX * 41 - index, chunkZ * 43 + index, 94091) * 4.2;
+            const x = anchorX + Math.cos(angle) * radius;
+            const z = anchorZ + Math.sin(angle) * radius;
+
+            if (
+                x < chunkX * CHUNK_SIZE + 1 ||
+                x > (chunkX + 1) * CHUNK_SIZE - 1 ||
+                z < chunkZ * CHUNK_SIZE + 1 ||
+                z > (chunkZ + 1) * CHUNK_SIZE - 1
+            ) {
+                continue;
+            }
+
+            const profile = getTerrainInfo(scene, x, z);
+            if (
+                !profile ||
+                profile.isOcean ||
+                profile.isRiver ||
+                profile.hasSurfaceWater ||
+                !getNaturalPoolForBiome(profile.biome?.id)
+            ) {
+                continue;
+            }
+
+            const distanceToPlayer = Math.hypot(
+                x - player.position.x,
+                z - player.position.z
+            );
+            if (distanceToPlayer < NATURAL_MIN_PLAYER_DISTANCE) continue;
+
+            const groundY = findGround(blockMap, x, z, profile.height + 1.5);
+            if (
+                groundY == null ||
+                !canNaturallyStand(blockMap, x, groundY, z, definition)
+            ) {
+                continue;
+            }
+
+            const heading = random2D(chunkX * 53 + index, chunkZ * 59 - index, 94103) * Math.PI * 2;
+            const entry = addMob(species, { x, y: groundY, z }, {
+                heading,
+                snapToGround: false,
+                entityId: `natural-${chunkX}-${chunkZ}-${species}-${index}`,
+                spawnReason: 'natural',
+                naturalChunkKey: chunkKey
+            });
+            if (entry) spawned++;
+        }
+
+        return spawned;
+    }
+
+    function updateNaturalSpawning(delta) {
+        naturalSpawnTimer -= delta;
+        if (naturalSpawnTimer > 0) return;
+        naturalSpawnTimer = NATURAL_SPAWN_PASS_SECONDS;
+
+        const loaded = scene?.userData?.loadedTerrainChunks;
+        if (!(loaded instanceof Set) || loaded.size === 0) return;
+        if (countNaturalMobs() >= NATURAL_CREATURE_CAP) return;
+
+        const chunkKeys = Array.from(loaded);
+        if (chunkKeys.length === 0) return;
+        naturalScanCursor %= chunkKeys.length;
+
+        let visited = 0;
+        let processed = 0;
+        while (visited < chunkKeys.length && processed < NATURAL_CHUNKS_PER_PASS) {
+            const chunkKey = chunkKeys[naturalScanCursor];
+            naturalScanCursor = (naturalScanCursor + 1) % chunkKeys.length;
+            visited++;
+
+            if (processedNaturalChunks.has(chunkKey)) continue;
+            const chunk = parseChunkKey(chunkKey);
+            if (!chunk) {
+                processedNaturalChunks.add(chunkKey);
+                continue;
+            }
+
+            const result = spawnNaturalPack(chunkKey, chunk.x, chunk.z);
+            // -1 means “not ready yet” (too close/far or cap reached), so retry
+            // later.  Any non-negative result is a completed deterministic
+            // spawn decision for this loaded chunk.
+            if (result >= 0) {
+                processedNaturalChunks.add(chunkKey);
+            }
+            processed++;
+        }
+    }
+
+    function releaseFarNaturalMobs() {
+        const loaded = scene?.userData?.loadedTerrainChunks;
+        if (!(loaded instanceof Set)) return;
+
+        for (let index = entries.length - 1; index >= 0; index--) {
+            const entry = entries[index];
+            if (entry.spawnReason !== 'natural') continue;
+
+            const distance = entry.model.position.distanceTo(player.position);
+            if (distance < NATURAL_RELEASE_DISTANCE) continue;
+
+            const mobChunkX = Math.floor(entry.model.position.x / CHUNK_SIZE);
+            const mobChunkZ = Math.floor(entry.model.position.z / CHUNK_SIZE);
+            if (loaded.has(`${mobChunkX},${mobChunkZ}`)) continue;
+
+            removeMobAt(index);
+        }
     }
 
     function update(delta) {
         if (!enabled) return;
         const safeDelta = Math.min(0.05, Math.max(0, Number(delta) || 0));
         elapsed += safeDelta;
-        spawnRetry -= safeDelta;
 
-        if (!initialized && spawnRetry <= 0) {
-            spawnRetry = 1;
-            trySpawnInitialSet();
-        }
+        updateNaturalSpawning(safeDelta);
+        releaseFarNaturalMobs();
 
         const blockMap = scene?.userData?.blockMap;
         if (!(blockMap instanceof Map)) return;
@@ -199,7 +505,8 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                 if (
                     groundY != null &&
                     Math.abs(groundY - model.position.y) <= 1.05 &&
-                    canOccupy(blockMap, nx, groundY, nz, definition.collisionBox)
+                    canOccupy(blockMap, nx, groundY, nz, definition.collisionBox) &&
+                    isDryMobSpace(blockMap, nx, groundY, nz)
                 ) {
                     model.position.set(nx, groundY, nz);
                     model.rotation.y = entry.heading;
@@ -237,6 +544,8 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
     function dispose() {
         for (const entry of entries) disposeMobModel(entry.model);
         entries.length = 0;
+        processedNaturalChunks.clear();
+        naturalPopulationByChunk.clear();
         if (scene?.userData?.mobEntities === entries) delete scene.userData.mobEntities;
         if (scene?.userData?.mobSystem === api) delete scene.userData.mobSystem;
     }

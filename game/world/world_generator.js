@@ -3486,6 +3486,23 @@ function refreshAroundChunk(
     }
 }
 
+const BIOME_DECORATION_DENSITY = Object.freeze({
+    plains: 1.55,
+    sunflower_plains: 1.55,
+    meadow: 1.65,
+    cherry_grove: 1.35,
+    forest: 1.35,
+    flower_forest: 1.60,
+    birch_forest: 1.35,
+    savanna: 1.30,
+    taiga: 1.20,
+    old_growth_taiga: 1.20,
+    jungle: 1.25,
+    sparse_jungle: 1.25,
+    swamp: 1.30,
+    mangrove_swamp: 1.25
+});
+
 function chooseBiomeDecoration(
     biome,
     x,
@@ -3512,6 +3529,12 @@ function chooseBiomeDecoration(
             7103
         );
 
+    const density =
+        BIOME_DECORATION_DENSITY[
+            biome?.id
+        ] ||
+        1;
+
     let cursor =
         0;
 
@@ -3521,10 +3544,13 @@ function chooseBiomeDecoration(
     ) {
 
         cursor +=
-            Number(
-                decoration.chance
-            ) ||
-            0;
+            (
+                Number(
+                    decoration.chance
+                ) ||
+                0
+            ) *
+            density;
 
         if (
             roll <
