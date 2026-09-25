@@ -167,6 +167,36 @@ pauseMenu.innerHTML = `
                 </button>
 
                 <button
+                    id="advancements-button"
+                    class="pause-action pause-action-journey"
+                    type="button"
+                >
+
+                    <span class="pause-action-icon">
+                        ✦
+                    </span>
+
+                    <span class="pause-action-copy">
+
+                        <strong>
+                            JOURNEY
+                        </strong>
+
+                        <small>
+                            <span id="pause-journey-progress">Conquistas</span>
+                            <span class="pause-journey-separator">•</span>
+                            <span id="pause-journey-level">Nível 0</span>
+                        </small>
+
+                    </span>
+
+                    <span class="pause-action-arrow">
+                        ›
+                    </span>
+
+                </button>
+
+                <button
                     id="options-button"
                     class="pause-action"
                     type="button"

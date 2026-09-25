@@ -1,5 +1,9 @@
 const STORAGE_PREFIX = 'projectMinecraft.progression.v1.';
 
+const ACHIEVEMENT_SOUND_PATH = '/sounds/ui/achievement.ogg';
+const ACHIEVEMENT_SOUND_FALLBACK = '/sounds/random/click.ogg';
+
+
 const ACHIEVEMENTS = Object.freeze([
     {
         id: 'new_journey',
@@ -191,6 +195,60 @@ const ACHIEVEMENTS = Object.freeze([
         xp: 15,
         when: ({ stats }) => ['pig', 'cow', 'sheep', 'chicken'].every(species => stats.mobsSeen.includes(species))
     }
+
+]);
+
+const JOURNEY_TRACKS = Object.freeze([
+    {
+        id: 'beginnings',
+        title: 'COMEÇO DA JORNADA',
+        subtitle: 'Dos primeiros passos à Idade da Pedra.',
+        achievements: [
+            'new_journey',
+            'first_break',
+            'getting_wood',
+            'crafting_table',
+            'first_pickaxe',
+            'stone_age'
+        ]
+    },
+    {
+        id: 'depths',
+        title: 'PROFUNDEZAS',
+        subtitle: 'Mineração, metal e tesouros raros.',
+        achievements: [
+            'coal_miner',
+            'iron_age',
+            'golden_glow',
+            'diamonds',
+            'emerald_hunter'
+        ]
+    },
+    {
+        id: 'settlement',
+        title: 'VIDA NO MUNDO',
+        subtitle: 'Construção, ofícios e colheitas.',
+        achievements: [
+            'builder',
+            'master_builder',
+            'crafter',
+            'smelter',
+            'gardener',
+            'harvest'
+        ]
+    },
+    {
+        id: 'wilds',
+        title: 'EXPLORAÇÃO & NATUREZA',
+        subtitle: 'Descubra o mundo e seus habitantes.',
+        achievements: [
+            'explorer',
+            'wanderer',
+            'diver',
+            'neighbors',
+            'animal_friend'
+        ]
+    }
 ]);
 
 function createDefaultState() {
@@ -273,6 +331,50 @@ function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
 }
 
+function getConfiguredSoundVolume() {
+    try {
+        const settings = JSON.parse(localStorage.getItem('minecraftSettings') || '{}');
+        const percentage = Number(settings.soundVolume);
+        const normalized = Number.isFinite(percentage)
+            ? clamp(percentage / 100, 0, 1)
+            : 1;
+        return normalized * 0.55;
+    }
+    catch {
+        return 0.55;
+    }
+}
+
+function playAchievementUnlockSound() {
+    const volume = getConfiguredSoundVolume();
+    if (volume <= 0) return;
+
+    let fallbackStarted = false;
+
+    const playFallback = () => {
+        if (fallbackStarted) return;
+        fallbackStarted = true;
+
+        try {
+            const fallback = new Audio(ACHIEVEMENT_SOUND_FALLBACK);
+            fallback.volume = Math.min(1, volume * 0.55);
+            fallback.play().catch(() => {});
+        }
+        catch {}
+    };
+
+    try {
+        const audio = new Audio(ACHIEVEMENT_SOUND_PATH);
+        audio.preload = 'auto';
+        audio.volume = volume;
+        audio.addEventListener('error', playFallback, { once: true });
+        audio.play().catch(playFallback);
+    }
+    catch {
+        playFallback();
+    }
+}
+
 export function setupAchievementSystem({ scene, player, worldId } = {}) {
     const identity = String(worldId || 'legacy-world');
     const storageKey = `${STORAGE_PREFIX}${identity}`;
@@ -312,16 +414,22 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
     panel.id = 'achievement-panel';
     panel.setAttribute('aria-hidden', 'true');
     panel.innerHTML = `
-        <div class="achievement-panel-window" role="dialog" aria-modal="true" aria-label="Conquistas">
+        <div class="achievement-panel-window achievement-journey-window" role="dialog" aria-modal="true" aria-label="Trajetória de conquistas">
             <div class="achievement-panel-header">
                 <div>
-                    <div class="achievement-panel-eyebrow">JORNADA</div>
-                    <h2>Conquistas</h2>
+                    <div class="achievement-panel-eyebrow">JOURNEY MAP</div>
+                    <h2>Trajetória de Conquistas</h2>
                     <div id="achievement-panel-summary"></div>
                 </div>
                 <button type="button" id="achievement-panel-close" aria-label="Fechar">×</button>
             </div>
-            <div id="achievement-panel-list"></div>
+            <div id="achievement-journey-scroll">
+                <div class="achievement-journey-legend">
+                    <span><i class="journey-dot journey-dot-unlocked"></i> desbloqueada</span>
+                    <span><i class="journey-dot journey-dot-locked"></i> bloqueada</span>
+                </div>
+                <div id="achievement-panel-list" class="achievement-journey-lanes"></div>
+            </div>
         </div>`;
     document.body.appendChild(panel);
 
@@ -349,27 +457,85 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
         barEl.title = `${Math.floor(levelState.current)}/${levelState.needed} XP para o próximo nível`;
     }
 
+    function updatePauseJourneySummary() {
+        const unlockedCount = ACHIEVEMENTS.reduce(
+            (total, achievement) => total + (state.unlocked[achievement.id] ? 1 : 0),
+            0
+        );
+        const levelState = getLevelState(state.xp);
+        const progressEl = document.getElementById('pause-journey-progress');
+        const levelEl = document.getElementById('pause-journey-level');
+
+        if (progressEl) {
+            progressEl.textContent = `${unlockedCount}/${ACHIEVEMENTS.length} conquistas`;
+        }
+        if (levelEl) {
+            levelEl.textContent = `Nível ${levelState.level}`;
+        }
+    }
+
     function renderPanel() {
         if (!panelList) return;
-        const unlockedCount = ACHIEVEMENTS.reduce((total, achievement) => total + (state.unlocked[achievement.id] ? 1 : 0), 0);
-        const levelState = getLevelState(state.xp);
 
-        panelSummary.textContent = `${unlockedCount}/${ACHIEVEMENTS.length} desbloqueadas • Nível ${levelState.level} • ${Math.floor(state.xp)} XP`;
+        const unlockedCount = ACHIEVEMENTS.reduce(
+            (total, achievement) => total + (state.unlocked[achievement.id] ? 1 : 0),
+            0
+        );
+        const levelState = getLevelState(state.xp);
+        const achievementById = new Map(
+            ACHIEVEMENTS.map(achievement => [achievement.id, achievement])
+        );
+
+        panelSummary.textContent =
+            `${unlockedCount}/${ACHIEVEMENTS.length} desbloqueadas • ` +
+            `Nível ${levelState.level} • ${Math.floor(state.xp)} XP`;
         panelList.replaceChildren();
 
-        for (const achievement of ACHIEVEMENTS) {
-            const unlocked = Boolean(state.unlocked[achievement.id]);
-            const item = document.createElement('article');
-            item.className = `achievement-list-item${unlocked ? ' unlocked' : ''}`;
-            item.innerHTML = `
-                <div class="achievement-list-icon"><img src="${achievement.icon}" alt=""></div>
-                <div class="achievement-list-copy">
-                    <strong>${achievement.title}</strong>
-                    <span>${unlocked ? achievement.description : '??? • continue explorando o mundo'}</span>
-                </div>
-                <div class="achievement-list-xp">+${achievement.xp} XP</div>`;
-            panelList.appendChild(item);
+        for (const track of JOURNEY_TRACKS) {
+            const lane = document.createElement('section');
+            lane.className = `achievement-journey-lane journey-${track.id}`;
+
+            const header = document.createElement('header');
+            header.className = 'achievement-journey-lane-header';
+            header.innerHTML = `
+                <strong>${track.title}</strong>
+                <span>${track.subtitle}</span>`;
+            lane.appendChild(header);
+
+            const path = document.createElement('div');
+            path.className = 'achievement-journey-path';
+
+            track.achievements.forEach((achievementId, index) => {
+                const achievement = achievementById.get(achievementId);
+                if (!achievement) return;
+
+                const unlocked = Boolean(state.unlocked[achievement.id]);
+                const node = document.createElement('article');
+                node.className =
+                    `achievement-journey-node${unlocked ? ' unlocked' : ' locked'}`;
+                node.dataset.achievementId = achievement.id;
+                node.innerHTML = `
+                    <div class="achievement-journey-step">${index + 1}</div>
+                    <div class="achievement-list-icon">
+                        <img src="${achievement.icon}" alt="">
+                    </div>
+                    <div class="achievement-list-copy">
+                        <strong>${achievement.title}</strong>
+                        <span>${
+                            unlocked
+                                ? achievement.description
+                                : 'Ainda não desbloqueada'
+                        }</span>
+                    </div>
+                    <div class="achievement-list-xp">+${achievement.xp} XP</div>`;
+                path.appendChild(node);
+            });
+
+            lane.appendChild(path);
+            panelList.appendChild(lane);
         }
+
+        updatePauseJourneySummary();
     }
 
     function openPanel() {
@@ -405,12 +571,7 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
         toastTimer = 0;
         requestAnimationFrame(() => card.classList.add('visible'));
 
-        try {
-            const audio = new Audio('/sounds/random/click.ogg');
-            audio.volume = 0.22;
-            audio.play().catch(() => {});
-        }
-        catch {}
+        playAchievementUnlockSound();
     }
 
     function grantXp(amount) {
