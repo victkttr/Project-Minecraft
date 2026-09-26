@@ -256,28 +256,28 @@ export const BIOMES =
                         block:
                             'short_grass',
                         chance:
-                            0.18
+                            0.26
                     },
 
                     {
                         block:
                             'dandelion',
                         chance:
-                            0.018
+                            0.026
                     },
 
                     {
                         block:
                             'poppy',
                         chance:
-                            0.012
+                            0.018
                     },
 
                     {
                         block:
                             'cornflower',
                         chance:
-                            0.008
+                            0.012
                     }
                 ],
 
@@ -372,28 +372,28 @@ export const BIOMES =
                         block:
                             'short_grass',
                         chance:
-                            0.14
+                            0.22
                     },
 
                     {
                         block:
                             'dandelion',
                         chance:
-                            0.028
+                            0.036
                     },
 
                     {
                         block:
                             'poppy',
                         chance:
-                            0.024
+                            0.032
                     },
 
                     {
                         block:
                             'cornflower',
                         chance:
-                            0.025
+                            0.034
                     },
 
                     {
@@ -445,14 +445,14 @@ export const BIOMES =
                         block:
                             'pink_petals',
                         chance:
-                            0.12
+                            0.20
                     },
 
                     {
                         block:
                             'short_grass',
                         chance:
-                            0.13
+                            0.18
                     },
 
                     {
@@ -504,14 +504,14 @@ export const BIOMES =
                         block:
                             'short_grass',
                         chance:
-                            0.12
+                            0.18
                     },
 
                     {
                         block:
                             'fern',
                         chance:
-                            0.055
+                            0.082
                     },
 
                     {
@@ -564,42 +564,42 @@ export const BIOMES =
                         block:
                             'short_grass',
                         chance:
-                            0.12
+                            0.18
                     },
 
                     {
                         block:
                             'dandelion',
                         chance:
-                            0.030
+                            0.040
                     },
 
                     {
                         block:
                             'poppy',
                         chance:
-                            0.030
+                            0.040
                     },
 
                     {
                         block:
                             'cornflower',
                         chance:
-                            0.028
+                            0.038
                     },
 
                     {
                         block:
                             'azure_bluet',
                         chance:
-                            0.025
+                            0.034
                     },
 
                     {
                         block:
                             'oxeye_daisy',
                         chance:
-                            0.025
+                            0.034
                     },
 
                     {
@@ -799,11 +799,18 @@ export const BIOMES =
                 tree:
                     'spruce',
 
+                treeVariants: [
+                    'giant_spruce',
+                    'spruce',
+                    'giant_spruce',
+                    'spruce'
+                ],
+
                 treeChance:
                     0.075,
 
                 treeMinDistance:
-                    3,
+                    4,
 
                 decorations: [
                     {
@@ -1101,9 +1108,23 @@ export const BIOMES =
                 decorations: [
                     {
                         block:
+                            'cactus',
+                        chance:
+                            0.030
+                    },
+
+                    {
+                        block:
                             'dead_bush',
                         chance:
-                            0.022
+                            0.034
+                    },
+
+                    {
+                        block:
+                            'short_dry_grass',
+                        chance:
+                            0.050
                     }
                 ],
 
@@ -1290,35 +1311,35 @@ export const BIOMES =
                         block:
                             'short_grass',
                         chance:
-                            0.16
+                            0.24
                     },
 
                     {
                         block:
                             'allium',
                         chance:
+                            0.070
+                    },
+
+                    {
+                        block:
+                            'cornflower',
+                        chance:
                             0.034
                     },
 
                     {
                         block:
-                            'lilac',
+                            'azure_bluet',
                         chance:
-                            0.018
-                    },
-
-                    {
-                        block:
-                            'peony',
-                        chance:
-                            0.014
+                            0.030
                     },
 
                     {
                         block:
                             'pink_tulip',
                         chance:
-                            0.018
+                            0.030
                     }
                 ],
 
@@ -1338,34 +1359,40 @@ export const BIOMES =
                     'conifer_forest',
 
                 tree:
-                    'spruce',
+                    'giant_spruce',
+
+                treeVariants: [
+                    'giant_spruce',
+                    'giant_spruce',
+                    'spruce'
+                ],
 
                 treeChance:
-                    0.082,
+                    0.052,
 
                 treeMinDistance:
-                    3,
+                    5,
 
                 decorations: [
                     {
                         block:
                             'fern',
                         chance:
-                            0.15
+                            0.20
                     },
 
                     {
                         block:
                             'short_grass',
                         chance:
-                            0.08
+                            0.12
                     },
 
                     {
                         block:
                             'tall_grass',
                         chance:
-                            0.028
+                            0.040
                     },
 
                     {
@@ -1635,24 +1662,18 @@ export function getBiomeFromClimate(
     } =
         climate;
 
-    if (
-        continentalness <
-        -0.18
-    ) {
-
-        return BIOMES.desert;
-
-    }
-
+    // Low continentalness represents lowland/coastal terrain, not an
+    // automatic desert. Desert now comes from actual hot + dry climate below,
+    // which prevents enormous sand regions from dominating most seeds.
     if (
         terrainHeight <=
             SEA_LEVEL +
                 2 &&
         continentalness <
-            -0.015
+            -0.12
     ) {
 
-        return BIOMES.desert;
+        return BIOMES.beach;
 
     }
 
@@ -1664,12 +1685,12 @@ export function getBiomeFromClimate(
     const mountainous =
         terrainHeight >
             SEA_LEVEL +
-                34 ||
+                46 ||
         (
             peaks >
-                0.73 &&
+                0.80 &&
             erosion <
-                0.52
+                0.48
         );
 
     if (veryHigh) {
@@ -1765,18 +1786,18 @@ export function getBiomeFromClimate(
 
     if (
         temperature >
-            0.46 &&
+            0.44 &&
         temperature <
-            0.70 &&
+            0.62 &&
         humidity >
-            0.60 &&
+            0.52 &&
         humidity <
-            0.83 &&
+            0.76 &&
         weirdness >
-            0.48 &&
+            0.38 &&
         terrainHeight <=
             SEA_LEVEL +
-                22
+                28
     ) {
 
         return BIOMES
@@ -1786,21 +1807,21 @@ export function getBiomeFromClimate(
 
     if (
         temperature <
-            0.44 &&
+            0.48 &&
         humidity >
-            0.44 &&
+            0.40 &&
         humidity <
-            0.70 &&
+            0.76 &&
         terrainHeight >
             SEA_LEVEL +
-                8 &&
+                5 &&
         terrainHeight <=
             SEA_LEVEL +
-                34 &&
+                40 &&
         weirdness >
-            0.24 &&
+            0.18 &&
         weirdness <
-            0.64
+            0.72
     ) {
 
         return BIOMES
@@ -1841,9 +1862,9 @@ export function getBiomeFromClimate(
 
     if (
         temperature >
-            0.68 &&
+            0.62 &&
         humidity <
-            0.34
+            0.40
     ) {
 
         if (
@@ -2204,6 +2225,62 @@ export function getTerrainProfile(
                 )
             )
         );
+
+    }
+
+    if (biome.id === 'desert') {
+
+        const dunes =
+            ridgeNoise2D(
+                x * 0.0105 + 341,
+                z * 0.0105 - 229,
+                {
+                    octaves:
+                        3,
+
+                    gain:
+                        0.52,
+
+                    salt:
+                        1777
+                }
+            );
+
+        const duneLift =
+            Math.pow(
+                dunes,
+                2.0
+            ) *
+            9;
+
+        const duneUndulation =
+            (rolling - 0.5) *
+            5;
+
+        height +=
+            Math.round(
+                duneLift +
+                duneUndulation
+            );
+
+    }
+
+    if (
+        biome.id === 'forest' ||
+        biome.id === 'flower_forest' ||
+        biome.id === 'birch_forest' ||
+        biome.id === 'cherry_grove' ||
+        biome.id === 'lavender_fields' ||
+        biome.id === 'conifer_forest'
+    ) {
+
+        // Temperate biomes keep broad readable valleys but gain enough local
+        // relief to avoid feeling like a flat decoration layer.
+        height +=
+            Math.round(
+                (rolling - 0.5) * 3 +
+                Math.pow(hills, 2.2) * 4 * roughness
+            );
 
     }
 

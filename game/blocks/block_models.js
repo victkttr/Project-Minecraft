@@ -30,6 +30,7 @@ const CROSS_PLANT_EXACT = new Set([
     'fern',
     'large_fern',
     'dead_bush',
+    'cactus_flower',
     'dandelion',
     'poppy',
     'cornflower',

@@ -13,10 +13,10 @@ import {
 } from './structures.js';
 
 const DETAIL_REGION_SIZE =
-    72;
+    112;
 
 const DETAIL_CHANCE =
-    0.95;
+    0.66;
 
 const DETAIL_CACHE_LIMIT =
     1000;

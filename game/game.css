@@ -3412,9 +3412,7 @@ body.game-chat-open #hud {
 
 body.inventory-open #hud,
 body.inventory-open #weapon-view {
-    /* Match Minecraft: while an inventory/container is open the HUD should
-       not remain faintly visible behind the GUI. */
-    opacity: 0;
+    opacity: .16;
 }
 
 @media (max-width: 620px), (max-height: 560px) {

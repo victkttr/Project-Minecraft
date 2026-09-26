@@ -1400,6 +1400,20 @@ export function getNaturalBlockTone(
             0x1937
         );
 
+    if (
+        normalized.includes(
+            'leaves'
+        )
+    ) {
+        // A wider but still subtle per-block range breaks up large canopies
+        // into readable clusters without adding draw calls or extra textures.
+        return (
+            0.94 +
+            random *
+                0.10
+        );
+    }
+
     return (
         0.965 +
         random *

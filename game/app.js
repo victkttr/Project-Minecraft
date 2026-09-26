@@ -651,9 +651,10 @@ scene.userData
     .requestShadowUpdate =
     () => {
 
-        renderer
-            .shadowMap
-            .needsUpdate =
+        // Chunk streaming can finish several chunks back-to-back. Mark the
+        // shadow atlas dirty and let the normal shadow cadence batch those
+        // updates instead of forcing an expensive shadow render per chunk.
+        scene.userData.shadowMapDirty =
             true;
 
     };
@@ -662,7 +663,7 @@ let renderDistanceBlocks =
     48;
 
 let shadowRefreshInterval =
-    0.12;
+    0.28;
 
 let shadowTimer =
     0;
@@ -779,10 +780,10 @@ function applyPerformanceSettings() {
 
         shadowRefreshInterval =
             fast
-                ? 0.25
+                ? 0.55
                 : cinematic
-                    ? 1 / 30
-                    : 0.10;
+                    ? 0.18
+                    : 0.28;
 
         renderer
             .shadowMap
@@ -1116,6 +1117,9 @@ function animate() {
                     .shadowMap
                     .needsUpdate =
                     true;
+
+                scene.userData.shadowMapDirty =
+                    false;
 
             }
 

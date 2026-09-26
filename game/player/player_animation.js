@@ -3209,30 +3209,19 @@ export function createPlayerAnimationController({
 
         }
 
-        // Weapon-ready stance is deliberately separate from the normal
-        // Minecraft item pose. It keeps the blade clear of the torso and gives
-        // attacks a readable anticipation pose without changing tool mining.
+        // Idle equipment stance is shared by every held item. Swords now
+        // rest exactly like pickaxes/tools instead of forcing a combat-ready
+        // pose. Dedicated combat clips still take over once an attack starts.
         if (
             input.holdingItem &&
             !input.swimming &&
             !state.action
         ) {
-            const weaponProfile = getWeaponProfile(input.heldItem);
-            if (weaponProfile) {
-                pose.bones.body.ry -= 0.075;
-                pose.bones.rightArm.rx = pose.bones.rightArm.rx * 0.24 - 0.70;
-                pose.bones.rightArm.ry = -0.18;
-                pose.bones.rightArm.rz = -0.10;
-                pose.bones.leftArm.rx *= 0.42;
-                pose.bones.leftArm.rz -= 0.06;
-            }
-            else {
-                pose.bones.rightArm.rx =
-                    pose.bones.rightArm.rx *
-                        0.5 -
-                    Math.PI / 10;
-                pose.bones.rightArm.ry = 0;
-            }
+            pose.bones.rightArm.rx =
+                pose.bones.rightArm.rx *
+                    0.5 -
+                Math.PI / 10;
+            pose.bones.rightArm.ry = 0;
         }
 
         if (
@@ -3541,14 +3530,8 @@ export function createPlayerAnimationController({
 
         }
 
-        if (getWeaponProfile(input.heldItem) && !state.action) {
-            x += 0.035;
-            y += 0.018;
-            z -= 0.045;
-            armX -= 0.10;
-            armY -= 0.10;
-            armZ += 0.055;
-        }
+        // Do not offset melee weapons while idle: first-person swords use
+        // the same neutral hand motion as pickaxes and the other tools.
 
         handModel.position.set(
             x,

@@ -80,9 +80,11 @@ export const SUPERFLAT_BEDROCK_Y =
     1;
 
 const SURFACE_DEPTH = 11;
-const STREAMING_FRAME_BUDGET_MOVING_MS = 5.5;
-const STREAMING_FRAME_BUDGET_IDLE_MS = 10.0;
-const STREAMING_IDLE_AFTER_MS = 180;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 3.8;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 13.5;
+const STREAMING_IDLE_AFTER_MS = 150;
+const FULL_CAVE_STREAM_RADIUS_SQ = 9;
+const CAVE_UPGRADE_RADIUS_SQ = 6.25;
 const STREAMING_LOOKAHEAD_BLOCKS = CHUNK_SIZE * 1.35;
 const MAX_STREAM_STEPS_PER_FRAME = 28;
 const SURFACE_COLUMNS_PER_STEP = 8;
@@ -818,6 +820,7 @@ function ensureWorldStores(scene) {
     scene.userData.blockRenderMeshes ??= [];
     scene.userData.loadedTerrainChunks ??= new Set();
     scene.userData.generatingTerrainChunks ??= new Set();
+    scene.userData.deferredUndergroundChunks ??= new Set();
     scene.userData.worldEditsByChunk ??= new Map();
     scene.userData.terrainProfileCache ??= new Map();
 
@@ -1969,6 +1972,14 @@ function getTreeBlocks(
                 'spruce_leaves'
         },
 
+        giant_spruce: {
+            log:
+                'spruce_log',
+
+            leaves:
+                'spruce_leaves'
+        },
+
         acacia: {
             log:
                 'acacia_log',
@@ -2169,6 +2180,214 @@ function generateTree(
             z,
             5003
         );
+
+    if (
+        treeType ===
+        'giant_spruce'
+    ) {
+
+        const treeHeight =
+            14 +
+            Math.floor(
+                randomHeight *
+                9
+            );
+
+        // Tall readable trunk like old-growth conifers. The lower trunk stays
+        // relatively clean so the silhouette reads from far away.
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + y,
+                z,
+                log
+            );
+        }
+
+        const canopyStart =
+            Math.max(
+                6,
+                treeHeight - 12
+            );
+
+        for (
+            let level = canopyStart;
+            level <= treeHeight;
+            level += 2
+        ) {
+            const fromTop =
+                treeHeight - level;
+
+            const radius =
+                fromTop >= 9
+                    ? 4
+                    : fromTop >= 5
+                        ? 3
+                        : fromTop >= 2
+                            ? 2
+                            : 1;
+
+            const worldY =
+                groundY + level;
+
+            // Layered, irregular conifer skirts. Remove corners and a
+            // deterministic subset of edge leaves to keep the canopy detailed
+            // instead of looking like stacked solid discs.
+            for (
+                let dx = -radius;
+                dx <= radius;
+                dx++
+            ) {
+                for (
+                    let dz = -radius;
+                    dz <= radius;
+                    dz++
+                ) {
+                    const manhattan =
+                        Math.abs(dx) +
+                        Math.abs(dz);
+
+                    if (
+                        manhattan >
+                        radius + 1
+                    ) {
+                        continue;
+                    }
+
+                    if (
+                        Math.abs(dx) === radius &&
+                        Math.abs(dz) === radius
+                    ) {
+                        continue;
+                    }
+
+                    if (
+                        manhattan >= radius + 1 &&
+                        random2D(
+                            x + dx + level * 7,
+                            z + dz - level * 5,
+                            5219
+                        ) < 0.42
+                    ) {
+                        continue;
+                    }
+
+                    if (dx === 0 && dz === 0) {
+                        continue;
+                    }
+
+                    addGeneratedBlock(
+                        scene,
+                        blocks,
+                        x + dx,
+                        worldY,
+                        z + dz,
+                        leaves
+                    );
+
+                    if (
+                        radius >= 3 &&
+                        manhattan <= radius &&
+                        random2D(
+                            x + dx,
+                            z + dz,
+                            5231 + level
+                        ) > 0.68
+                    ) {
+                        addGeneratedBlock(
+                            scene,
+                            blocks,
+                            x + dx,
+                            worldY - 1,
+                            z + dz,
+                            leaves
+                        );
+                    }
+                }
+            }
+
+            // Visible branch bones on alternating levels add the same layered
+            // structure seen in real spruce/pine silhouettes.
+            const branchLength =
+                Math.max(
+                    1,
+                    radius - 1
+                );
+
+            const branchAxis =
+                (
+                    Math.floor(
+                        random2D(
+                            x,
+                            z,
+                            5251 + level
+                        ) * 2
+                    )
+                ) === 0;
+
+            for (
+                let step = 1;
+                step <= branchLength;
+                step++
+            ) {
+                const bx =
+                    branchAxis
+                        ? step
+                        : 0;
+                const bz =
+                    branchAxis
+                        ? 0
+                        : step;
+
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+                    x + bx,
+                    worldY,
+                    z + bz,
+                    log
+                );
+
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+                    x - bx,
+                    worldY,
+                    z - bz,
+                    log
+                );
+            }
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight + 1,
+            z,
+            1,
+            5297
+        );
+
+        addGeneratedBlock(
+            scene,
+            blocks,
+            x,
+            groundY + treeHeight + 2,
+            z,
+            leaves
+        );
+
+        return;
+
+    }
 
     if (
         treeType ===
@@ -2792,6 +3011,122 @@ function generateTree(
 
     }
 
+    if (
+        treeType === 'oak' ||
+        treeType === 'birch'
+    ) {
+
+        const birch =
+            treeType === 'birch';
+
+        const treeHeight =
+            (birch ? 6 : 5) +
+            Math.floor(
+                randomHeight *
+                (birch ? 4 : 3)
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + y,
+                z,
+                log
+            );
+        }
+
+        const branchCount =
+            birch
+                ? 2
+                : 3;
+
+        for (
+            let index = 0;
+            index < branchCount;
+            index++
+        ) {
+            const angleIndex =
+                Math.floor(
+                    random2D(
+                        x + index * 19,
+                        z - index * 23,
+                        6953
+                    ) * 4
+                );
+
+            const directions = [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1]
+            ];
+
+            const [dx, dz] =
+                directions[angleIndex];
+
+            const branchY =
+                groundY +
+                treeHeight -
+                2 +
+                (index % 2);
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x + dx,
+                branchY,
+                z + dz,
+                log
+            );
+
+            addLeafBlob(
+                scene,
+                blocks,
+                leaves,
+                x + dx * 2,
+                branchY + 1,
+                z + dz * 2,
+                birch
+                    ? 1
+                    : index === 0
+                        ? 2
+                        : 1,
+                6971 + index * 17
+            );
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight,
+            z,
+            2,
+            7013
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight + 2,
+            z,
+            1,
+            7027
+        );
+
+        return;
+
+    }
+
     const treeHeight =
         TREE_MIN_HEIGHT +
         Math.floor(
@@ -3307,6 +3642,24 @@ function rebuildChunkRender(
             chunkZ
         );
 
+    const shadowCenter =
+        scene.userData.blockRenderCenter;
+
+    const chunkCenterX =
+        originX +
+        CHUNK_SIZE * 0.5;
+
+    const chunkCenterZ =
+        originZ +
+        CHUNK_SIZE * 0.5;
+
+    const nearLeafShadow =
+        !shadowCenter ||
+        (
+            (chunkCenterX - shadowCenter.x) ** 2 +
+            (chunkCenterZ - shadowCenter.z) ** 2
+        ) <= 56 * 56;
+
     for (
         const [
             blockType,
@@ -3492,7 +3845,11 @@ if (
 
         mesh.castShadow =
     !liquid &&
-    !decorativePlant;
+    !decorativePlant &&
+    (
+        !String(blockType).includes('leaves') ||
+        nearLeafShadow
+    );
 
         mesh.receiveShadow =
             true;
@@ -3793,7 +4150,8 @@ const BIOME_DECORATION_DENSITY = Object.freeze({
     jungle: 1.42,
     sparse_jungle: 1.52,
     swamp: 1.48,
-    mangrove_swamp: 1.38
+    mangrove_swamp: 1.38,
+    desert: 1.35
 });
 
 function chooseBiomeDecoration(
@@ -3955,6 +4313,52 @@ function generateSurfaceDecoration(
 
         return;
 
+    }
+
+    if (blockType === 'cactus') {
+        const height =
+            2 +
+            Math.floor(
+                random2D(
+                    x,
+                    z,
+                    7351
+                ) * 3
+            );
+
+        for (
+            let offsetY = 1;
+            offsetY <= height;
+            offsetY++
+        ) {
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + offsetY,
+                z,
+                'cactus'
+            );
+        }
+
+        if (
+            random2D(
+                x,
+                z,
+                7369
+            ) > 0.78
+        ) {
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + height + 1,
+                z,
+                'cactus_flower'
+            );
+        }
+
+        return;
     }
 
     addGeneratedBlock(
@@ -4802,7 +5206,8 @@ function createChunkGenerationJob(
     scene,
     blocks,
     chunkX,
-    chunkZ
+    chunkZ,
+    options = {}
 ) {
     ensureWorldStores(scene);
 
@@ -4833,6 +5238,12 @@ function createChunkGenerationJob(
         chunkX,
         chunkZ,
         chunkKey,
+
+        includeUnderground:
+            options.includeUnderground !== false,
+
+        undergroundUpgrade:
+            false,
 
         startX:
             chunkX *
@@ -5237,6 +5648,113 @@ function applySavedChunkEdit(
     );
 }
 
+function createUndergroundUpgradeJob(
+    scene,
+    blocks,
+    chunkX,
+    chunkZ
+) {
+    ensureWorldStores(scene);
+
+    const chunkKey =
+        getChunkKey(
+            chunkX,
+            chunkZ
+        );
+
+    if (
+        !scene.userData.loadedTerrainChunks.has(chunkKey) ||
+        !scene.userData.deferredUndergroundChunks.has(chunkKey) ||
+        scene.userData.generatingTerrainChunks.has(chunkKey)
+    ) {
+        return null;
+    }
+
+    scene.userData.generatingTerrainChunks.add(chunkKey);
+
+    return {
+        scene,
+        blocks,
+        chunkX,
+        chunkZ,
+        chunkKey,
+        includeUnderground:
+            true,
+        undergroundUpgrade:
+            true,
+        startX:
+            chunkX * CHUNK_SIZE,
+        startZ:
+            chunkZ * CHUNK_SIZE,
+        phase:
+            'cave-details',
+        surfaceColumn:
+            CHUNK_SIZE * CHUNK_SIZE,
+        caveDetailColumn:
+            0,
+        caveSurfaceColumn:
+            0,
+        treeCandidates:
+            [],
+        decorationCandidates:
+            [],
+        treeIndex:
+            0,
+        decorationIndex:
+            0,
+        editIterator:
+            null,
+        visibilityIterator:
+            null
+    };
+}
+
+function findUndergroundUpgradeCandidate(
+    scene,
+    centerX,
+    centerZ
+) {
+    const deferred =
+        scene.userData.deferredUndergroundChunks;
+
+    if (
+        !(deferred instanceof Set) ||
+        deferred.size === 0
+    ) {
+        return null;
+    }
+
+    let best = null;
+    let bestDistance = Infinity;
+
+    for (const chunkKey of deferred) {
+        if (
+            scene.userData.generatingTerrainChunks.has(chunkKey)
+        ) {
+            continue;
+        }
+
+        const [chunkX, chunkZ] =
+            chunkKey.split(',').map(Number);
+        const dx =
+            chunkX - centerX;
+        const dz =
+            chunkZ - centerZ;
+        const distance =
+            dx * dx + dz * dz;
+
+        if (
+            distance <= CAVE_UPGRADE_RADIUS_SQ &&
+            distance < bestDistance
+        ) {
+            bestDistance = distance;
+            best = { x: chunkX, z: chunkZ };
+        }
+    }
+
+    return best;
+}
+
 function processChunkGenerationJob(
     job
 ) {
@@ -5246,6 +5764,23 @@ function processChunkGenerationJob(
         chunkX,
         chunkZ
     } = job;
+
+    if (
+        job.undergroundUpgrade &&
+        !scene.userData
+            .loadedTerrainChunks
+            .has(job.chunkKey)
+    ) {
+        scene.userData
+            .generatingTerrainChunks
+            .delete(job.chunkKey);
+        scene.userData
+            .deferredUndergroundChunks
+            .delete(job.chunkKey);
+        job.phase =
+            'done';
+        return true;
+    }
 
     if (
         job.phase ===
@@ -5264,7 +5799,9 @@ function processChunkGenerationJob(
             job.phase =
                 isSuperflatWorld(scene)
                     ? 'edits'
-                    : 'cave-details';
+                    : job.includeUnderground
+                        ? 'cave-details'
+                        : 'structures';
         }
 
         return false;
@@ -5325,7 +5862,9 @@ function processChunkGenerationJob(
                 borderSize
         ) {
             job.phase =
-                'structures';
+                job.undergroundUpgrade
+                    ? 'visibility'
+                    : 'structures';
         }
 
         return false;
@@ -5543,6 +6082,24 @@ function processChunkGenerationJob(
                 job.chunkKey
             );
 
+        if (
+            !job.includeUnderground &&
+            !isSuperflatWorld(scene)
+        ) {
+            scene.userData
+                .deferredUndergroundChunks
+                .add(
+                    job.chunkKey
+                );
+        }
+        else {
+            scene.userData
+                .deferredUndergroundChunks
+                .delete(
+                    job.chunkKey
+                );
+        }
+
         scene.userData
             .generatingTerrainChunks
             .delete(
@@ -5621,6 +6178,12 @@ function unloadChunk(
     scene.userData
         .loadedTerrainChunks
         .delete(chunkKey);
+
+    scene.userData
+        .deferredUndergroundChunks
+        ?.delete(
+            chunkKey
+        );
 
     removeChunkRender(
         scene,
@@ -6185,6 +6748,41 @@ export function updateBlockRenderDistance(
                 group.userData
                     .chunkZ
             );
+
+        const groupCenterX =
+            group.userData.chunkX *
+                CHUNK_SIZE +
+            CHUNK_SIZE * 0.5;
+
+        const groupCenterZ =
+            group.userData.chunkZ *
+                CHUNK_SIZE +
+            CHUNK_SIZE * 0.5;
+
+        const leafShadowNear =
+            (
+                groupCenterX -
+                playerPosition.x
+            ) ** 2 +
+            (
+                groupCenterZ -
+                playerPosition.z
+            ) ** 2 <=
+            56 * 56;
+
+        for (const child of group.children) {
+            if (
+                child.isInstancedMesh &&
+                String(
+                    child.userData
+                        ?.blockType ||
+                    ''
+                ).includes('leaves')
+            ) {
+                child.castShadow =
+                    leafShadowNear;
+            }
+        }
     }
 }
 
@@ -6644,10 +7242,39 @@ export function updateWorldStreaming(
                 .activeChunkGenerationJob;
 
         if (!job) {
+            const upgrade =
+                (
+                    idleLongEnough ||
+                    queue.length === 0
+                )
+                    ? findUndergroundUpgradeCandidate(
+                        scene,
+                        centerX,
+                        centerZ
+                    )
+                    : null;
+
+            if (upgrade) {
+                job =
+                    createUndergroundUpgradeJob(
+                        scene,
+                        blocks,
+                        upgrade.x,
+                        upgrade.z
+                    );
+
+                if (job) {
+                    scene.userData
+                        .activeChunkGenerationJob =
+                        job;
+                }
+            }
+
             let chunk =
                 null;
 
             while (
+                !job &&
                 queue.length >
                 0 &&
                 !chunk
@@ -6676,24 +7303,31 @@ export function updateWorldStreaming(
                     candidate;
             }
 
-            if (!chunk) {
-                break;
-            }
-
-            job =
-                createChunkGenerationJob(
-                    scene,
-                    blocks,
-                    chunk.x,
-                    chunk.z
-                );
-
-            scene.userData
-                .activeChunkGenerationJob =
-                job;
-
             if (!job) {
-                continue;
+                if (!chunk) {
+                    break;
+                }
+
+                job =
+                    createChunkGenerationJob(
+                        scene,
+                        blocks,
+                        chunk.x,
+                        chunk.z,
+                        {
+                            includeUnderground:
+                                chunk.distance <=
+                                FULL_CAVE_STREAM_RADIUS_SQ
+                        }
+                    );
+
+                scene.userData
+                    .activeChunkGenerationJob =
+                    job;
+
+                if (!job) {
+                    continue;
+                }
             }
         }
 
@@ -6750,114 +7384,122 @@ export function getVisibleBlockRenderMeshes(
 }
 
 function findSpawn(scene) {
+    const spawnBiomeScore = Object.freeze({
+        plains: 82,
+        sunflower_plains: 86,
+        meadow: 88,
+        forest: 84,
+        flower_forest: 90,
+        birch_forest: 82,
+        cherry_grove: 88,
+        lavender_fields: 90,
+        conifer_forest: 84,
+        taiga: 76,
+        old_growth_taiga: 72,
+        jungle: 70,
+        sparse_jungle: 74,
+        savanna: 70,
+        swamp: 54,
+        mangrove_swamp: 48,
+        snowy_taiga: 44,
+        snowy_plains: 40,
+        desert: 34,
+        badlands: 26,
+        windswept_hills: 52,
+        stony_peaks: 28,
+        frozen_peaks: 20,
+        mountains: 24
+    });
+
     let best = null;
+    let bestScore = -Infinity;
+
+    // Sample a coarse area instead of accepting the first valid coordinate.
+    // This prevents seeds from repeatedly spawning beside huge deserts while
+    // keeping the spawn deterministic and cheap enough for world creation.
+    const searchRadius = 160;
+    const spacing = 16;
 
     for (
-        let radius = 0;
-        radius <= 96;
-        radius += 4
+        let x = -searchRadius;
+        x <= searchRadius;
+        x += spacing
     ) {
         for (
-            let x = -radius;
-            x <= radius;
-            x += 2
+            let z = -searchRadius;
+            z <= searchRadius;
+            z += spacing
         ) {
-            for (
-                const z of
-                [
-                    -radius,
-                    radius
-                ]
+            const distance =
+                Math.hypot(x, z);
+
+            if (distance > searchRadius) {
+                continue;
+            }
+
+            const profile =
+                getTerrainProfileCached(
+                    scene,
+                    x,
+                    z
+                );
+
+            if (
+                profile.isOcean ||
+                profile.height < SEA_LEVEL + 1 ||
+                profile.height > 94
             ) {
-                const profile =
-                    getTerrainProfileCached(
-                        scene,
-                        x,
-                        z
-                    );
-
-                if (
-                    !profile.isOcean &&
-                    profile.biome.id !==
-                        'mountains' &&
-                    profile.height >=
-                        SEA_LEVEL +
-                            1 &&
-                    profile.height <=
-                        88
-                ) {
-                    best = {
-                        x,
-                        z,
-                        profile
-                    };
-
-                    break;
-                }
+                continue;
             }
 
-            if (best) {
-                break;
+            const biomeId =
+                profile.biome?.id ||
+                'plains';
+
+            const biomeScore =
+                spawnBiomeScore[biomeId] ??
+                62;
+
+            const heightScore =
+                16 -
+                Math.min(
+                    16,
+                    Math.abs(
+                        profile.height -
+                        (SEA_LEVEL + 15)
+                    ) * 0.75
+                );
+
+            const seedVariety =
+                random2D(
+                    x,
+                    z,
+                    9901
+                ) * 18;
+
+            const distancePenalty =
+                distance * 0.095;
+
+            const score =
+                biomeScore +
+                heightScore +
+                seedVariety -
+                distancePenalty;
+
+            if (score > bestScore) {
+                bestScore = score;
+                best = {
+                    x,
+                    z,
+                    profile
+                };
             }
-        }
-
-        if (best) {
-            break;
-        }
-
-        for (
-            let z = -radius;
-            z <= radius;
-            z += 2
-        ) {
-            for (
-                const x of
-                [
-                    -radius,
-                    radius
-                ]
-            ) {
-                const profile =
-                    getTerrainProfileCached(
-                        scene,
-                        x,
-                        z
-                    );
-
-                if (
-                    !profile.isOcean &&
-                    profile.biome.id !==
-                        'mountains' &&
-                    profile.height >=
-                        SEA_LEVEL +
-                            1 &&
-                    profile.height <=
-                        88
-                ) {
-                    best = {
-                        x,
-                        z,
-                        profile
-                    };
-
-                    break;
-                }
-            }
-
-            if (best) {
-                break;
-            }
-        }
-
-        if (best) {
-            break;
         }
     }
 
     best ??= {
         x: 0,
         z: 0,
-
         profile:
             getTerrainProfileCached(
                 scene,
@@ -6901,6 +7543,9 @@ export function generateTerrain(
         new Set();
 
     scene.userData.generatingTerrainChunks =
+        new Set();
+
+    scene.userData.deferredUndergroundChunks =
         new Set();
 
     scene.userData.activeChunkGenerationJob =

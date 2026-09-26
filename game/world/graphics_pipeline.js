@@ -105,13 +105,13 @@ function getQualityProfile(
             gtaoBlend:
                 0.46,
             gtaoSamples:
-                16,
+                12,
             gtaoRadius:
                 0.34,
             gtaoScale:
-                0.92,
+                0.88,
             denoiseSamples:
-                16,
+                12,
             bloomStrength:
                 0.075,
             bloomRadius:
@@ -135,13 +135,13 @@ function getQualityProfile(
         gtaoBlend:
             0.31,
         gtaoSamples:
-            8,
+            6,
         gtaoRadius:
             0.28,
         gtaoScale:
-            0.78,
+            0.74,
         denoiseSamples:
-            8,
+            6,
         bloomStrength:
             0.045,
         bloomRadius:
