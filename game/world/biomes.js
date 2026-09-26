@@ -39,6 +39,9 @@ function createBiome({
     tree =
         null,
 
+    treeVariants =
+        null,
+
     treeChance =
         0,
 
@@ -70,6 +73,11 @@ function createBiome({
         subsurface,
 
         tree,
+
+        treeVariants:
+            Array.isArray(treeVariants) && treeVariants.length
+                ? Object.freeze(treeVariants.map(entry => String(entry)))
+                : null,
 
         treeChance,
 
@@ -348,6 +356,11 @@ export const BIOMES =
                 tree:
                     'oak',
 
+                treeVariants: [
+                    'oak',
+                    'birch'
+                ],
+
                 treeChance:
                     0.008,
 
@@ -416,6 +429,11 @@ export const BIOMES =
                 tree:
                     'cherry',
 
+                treeVariants: [
+                    'cherry',
+                    'birch'
+                ],
+
                 treeChance:
                     0.052,
 
@@ -470,6 +488,11 @@ export const BIOMES =
                 tree:
                     'oak',
 
+                treeVariants: [
+                    'oak',
+                    'birch'
+                ],
+
                 treeChance:
                     0.068,
 
@@ -523,6 +546,12 @@ export const BIOMES =
 
                 tree:
                     'oak',
+
+                treeVariants: [
+                    'oak',
+                    'birch',
+                    'cherry'
+                ],
 
                 treeChance:
                     0.045,
@@ -1236,6 +1265,134 @@ export const BIOMES =
                     0x536db0
             }),
 
+
+        lavender_fields:
+            createBiome({
+                id:
+                    'lavender_fields',
+
+                tree:
+                    'birch',
+
+                treeVariants: [
+                    'birch',
+                    'cherry'
+                ],
+
+                treeChance:
+                    0.012,
+
+                treeMinDistance:
+                    7,
+
+                decorations: [
+                    {
+                        block:
+                            'short_grass',
+                        chance:
+                            0.16
+                    },
+
+                    {
+                        block:
+                            'allium',
+                        chance:
+                            0.034
+                    },
+
+                    {
+                        block:
+                            'lilac',
+                        chance:
+                            0.018
+                    },
+
+                    {
+                        block:
+                            'peony',
+                        chance:
+                            0.014
+                    },
+
+                    {
+                        block:
+                            'pink_tulip',
+                        chance:
+                            0.018
+                    }
+                ],
+
+                grassColor:
+                    0x8dcf71,
+
+                foliageColor:
+                    0x75bc63,
+
+                waterColor:
+                    0x5aa8ef
+            }),
+
+        conifer_forest:
+            createBiome({
+                id:
+                    'conifer_forest',
+
+                tree:
+                    'spruce',
+
+                treeChance:
+                    0.082,
+
+                treeMinDistance:
+                    3,
+
+                decorations: [
+                    {
+                        block:
+                            'fern',
+                        chance:
+                            0.15
+                    },
+
+                    {
+                        block:
+                            'short_grass',
+                        chance:
+                            0.08
+                    },
+
+                    {
+                        block:
+                            'tall_grass',
+                        chance:
+                            0.028
+                    },
+
+                    {
+                        block:
+                            'cornflower',
+                        chance:
+                            0.008
+                    },
+
+                    {
+                        block:
+                            'brown_mushroom',
+                        chance:
+                            0.010
+                    }
+                ],
+
+                grassColor:
+                    0x78b57b,
+
+                foliageColor:
+                    0x5d965f,
+
+                waterColor:
+                    0x4c90d8
+            }),
+
         mountains:
             createBiome({
                 id:
@@ -1275,8 +1432,8 @@ export function getClimateAt(
 
     const continentalnessRaw =
         signedNoise2D(
-            x * 0.0020,
-            z * 0.0020,
+            x * 0.00115,
+            z * 0.00115,
             {
                 octaves:
                     5,
@@ -1316,10 +1473,10 @@ export function getClimateAt(
     const temperature =
         clamp01(
             fbm2D(
-                x * 0.0027 +
+                x * 0.00135 +
                     47.2,
 
-                z * 0.0027 -
+                z * 0.00135 -
                     91.7,
 
                 {
@@ -1338,10 +1495,10 @@ export function getClimateAt(
     const humidity =
         clamp01(
             fbm2D(
-                x * 0.0028 -
+                x * 0.0014 -
                     18.5,
 
-                z * 0.0028 +
+                z * 0.0014 +
                     63.9,
 
                 {
@@ -1360,10 +1517,10 @@ export function getClimateAt(
     const erosion =
         clamp01(
             fbm2D(
-                x * 0.0030 +
+                x * 0.0017 +
                     13,
 
-                z * 0.0030 -
+                z * 0.0017 -
                     17,
 
                 {
@@ -1382,8 +1539,8 @@ export function getClimateAt(
     const peaks =
         clamp01(
             ridgeNoise2D(
-                x * 0.0043,
-                z * 0.0043,
+                x * 0.0022,
+                z * 0.0022,
                 {
                     octaves:
                         5,
@@ -1400,10 +1557,10 @@ export function getClimateAt(
     const weirdness =
         clamp01(
             fbm2D(
-                x * 0.0037 +
+                x * 0.0019 +
                     173,
 
-                z * 0.0037 -
+                z * 0.0019 -
                     219,
 
                 {
@@ -1422,10 +1579,10 @@ export function getClimateAt(
     const river =
         Math.abs(
             signedNoise2D(
-                x * 0.0026 +
+                x * 0.0033 +
                     311,
 
-                z * 0.0026 -
+                z * 0.0033 -
                     147,
 
                 {
@@ -1603,6 +1760,51 @@ export function getBiomeFromClimate(
 
         return BIOMES
             .snowy_plains;
+
+    }
+
+    if (
+        temperature >
+            0.46 &&
+        temperature <
+            0.70 &&
+        humidity >
+            0.60 &&
+        humidity <
+            0.83 &&
+        weirdness >
+            0.48 &&
+        terrainHeight <=
+            SEA_LEVEL +
+                22
+    ) {
+
+        return BIOMES
+            .lavender_fields;
+
+    }
+
+    if (
+        temperature <
+            0.44 &&
+        humidity >
+            0.44 &&
+        humidity <
+            0.70 &&
+        terrainHeight >
+            SEA_LEVEL +
+                8 &&
+        terrainHeight <=
+            SEA_LEVEL +
+                34 &&
+        weirdness >
+            0.24 &&
+        weirdness <
+            0.64
+    ) {
+
+        return BIOMES
+            .conifer_forest;
 
     }
 
@@ -1821,8 +2023,8 @@ export function getTerrainProfile(
 
     const broad =
         fbm2D(
-            x * 0.0052,
-            z * 0.0052,
+            x * 0.00335,
+            z * 0.00335,
             {
                 octaves:
                     5,
@@ -1837,8 +2039,8 @@ export function getTerrainProfile(
 
     const detail =
         fbm2D(
-            x * 0.020,
-            z * 0.020,
+            x * 0.0135,
+            z * 0.0135,
             {
                 octaves:
                     3,
@@ -1853,10 +2055,10 @@ export function getTerrainProfile(
 
     const rolling =
         fbm2D(
-            x * 0.0105 +
+            x * 0.0068 +
                 71,
 
-            z * 0.0105 -
+            z * 0.0068 -
                 93,
 
             {
@@ -1873,8 +2075,8 @@ export function getTerrainProfile(
 
     const hills =
         ridgeNoise2D(
-            x * 0.0080,
-            z * 0.0080,
+            x * 0.0055,
+            z * 0.0055,
             {
                 octaves:
                     4,
@@ -1924,26 +2126,26 @@ export function getTerrainProfile(
             broad -
             0.5
         ) *
-        18 +
+        24 +
 
         (
             detail -
             0.5
         ) *
-        4 +
+        5 +
 
         (
             rolling -
             0.5
         ) *
-        7;
+        10;
 
     height +=
         Math.pow(
             climate.peaks,
             2.75
         ) *
-        84 *
+        96 *
         mountainStrength;
 
     height +=
@@ -1951,7 +2153,7 @@ export function getTerrainProfile(
             hills,
             2.35
         ) *
-        18 *
+        22 *
         inlandStrength *
         roughness;
 

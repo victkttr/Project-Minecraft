@@ -13,10 +13,10 @@ import {
 } from './structures.js';
 
 const DETAIL_REGION_SIZE =
-    80;
+    72;
 
 const DETAIL_CHANCE =
-    0.88;
+    0.95;
 
 const DETAIL_CACHE_LIMIT =
     1000;
@@ -85,8 +85,10 @@ const RURAL_BIOMES =
         'plains',
         'sunflower_plains',
         'meadow',
+        'lavender_fields',
 
         'forest',
+        'conifer_forest',
         'flower_forest',
         'birch_forest',
 

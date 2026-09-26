@@ -1894,6 +1894,51 @@ function isTreeCandidate(
     return true;
 }
 
+function chooseBiomeTreeType(
+    biome,
+    x,
+    z
+) {
+
+    if (!biome) {
+        return 'oak';
+    }
+
+    const variants =
+        Array.isArray(
+            biome.treeVariants
+        ) &&
+        biome.treeVariants.length
+            ? biome.treeVariants
+            : (
+                biome.tree
+                    ? [biome.tree]
+                    : []
+            );
+
+    if (!variants.length) {
+        return 'oak';
+    }
+
+    const index = Math.min(
+        variants.length - 1,
+        Math.floor(
+            random2D(
+                x,
+                z,
+                4017
+            ) * variants.length
+        )
+    );
+
+    return (
+        variants[index] ||
+        biome.tree ||
+        'oak'
+    );
+
+}
+
 function getTreeBlocks(
     treeType
 ) {
@@ -3737,7 +3782,9 @@ const BIOME_DECORATION_DENSITY = Object.freeze({
     sunflower_plains: 2.18,
     meadow: 2.32,
     cherry_grove: 1.78,
+    lavender_fields: 2.62,
     forest: 1.58,
+    conifer_forest: 1.72,
     flower_forest: 2.45,
     birch_forest: 1.62,
     savanna: 1.48,
@@ -4958,7 +5005,11 @@ function generateChunkSurfaceColumns(
                 groundY:
                     profile.height,
                 treeType:
-                    profile.biome.tree
+                    chooseBiomeTreeType(
+                        profile.biome,
+                        x,
+                        z
+                    )
             });
         }
 
