@@ -2844,377 +2844,654 @@ body.game-chat-open #hud {
     100% { filter: brightness(1); }
 }
 
-
 /* ================================================================
-   HUD Premium Overhaul (V3.12)
+   V3.13 - Official container GUI + fluid inventory interactions
    ================================================================ */
-#status {
-    padding: 8px 10px 8px;
-    border: 1px solid rgba(236, 226, 189, 0.1);
-    border-radius: 8px;
-    background:
-        linear-gradient(180deg, rgba(5, 10, 14, 0.44), rgba(4, 7, 10, 0.16));
-    box-shadow:
-        0 12px 28px rgba(0, 0, 0, 0.16),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    backdrop-filter: blur(2px);
+#mc-inventory-root {
+    background: rgba(0, 0, 0, .56);
+    backdrop-filter: blur(1px) brightness(.84);
+    -webkit-backdrop-filter: blur(1px) brightness(.84);
 }
 
-#health,
-#hunger {
-    gap: 1px;
-}
-
-#health {
+#mc-inventory-root .mc-inventory-window {
+    --slot-size: 36px;
     position: relative;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    color: #3f3f3f;
+    background: transparent;
+    border: 0;
+    box-shadow: 0 20px 54px rgba(0, 0, 0, .54);
+    image-rendering: pixelated;
 }
 
-#health::before,
-#hunger::before {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    margin-right: 7px;
-    padding: 3px 4px 2px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 3px;
-    background: rgba(9, 12, 15, 0.5);
-    color: rgba(244, 241, 232, 0.82);
-    font-size: 7px;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
+#mc-inventory-root .mc-standard-screen {
+    position: relative;
+    width: 352px;
+    height: 332px;
+    background-repeat: no-repeat;
+    background-position: 0 0;
+    background-size: 512px 512px;
+    image-rendering: pixelated;
 }
 
-#health::before {
-    content: "HP";
+#mc-inventory-root[data-panel="inventory"] .mc-standard-screen {
+    background-image: url("/textures/gui/container/inventory.png");
 }
 
-#hunger::before {
-    content: "FOOD";
+#mc-inventory-root[data-panel="crafting_table"] .mc-standard-screen {
+    background-image: url("/textures/gui/container/crafting_table.png");
 }
 
-#health img,
-#hunger img {
-    transition:
-        transform 140ms steps(2, end),
-        opacity 140ms linear,
-        filter 180ms linear;
-    filter:
-        drop-shadow(0 1px 0 rgba(0, 0, 0, 0.85))
-        drop-shadow(0 1px 2px rgba(0, 0, 0, 0.48));
+#mc-inventory-root[data-panel="furnace"] .mc-standard-screen {
+    background-image: url("/textures/gui/container/furnace.png");
 }
 
-#health img {
-    transform-origin: center bottom;
+#mc-inventory-root[data-panel="blast_furnace"] .mc-standard-screen {
+    background-image: url("/textures/gui/container/blast_furnace.png");
 }
 
-#hunger img {
-    transform-origin: center center;
+#mc-inventory-root[data-panel="smoker"] .mc-standard-screen {
+    background-image: url("/textures/gui/container/smoker.png");
 }
 
-#health.critical img {
-    animation: hud-heartbeat 1s steps(2, end) infinite;
+#mc-inventory-root[data-panel="chest"] .mc-standard-screen,
+#mc-inventory-root[data-panel="barrel"] .mc-standard-screen {
+    width: 352px;
+    height: 444px;
+    background-image: url("/textures/gui/container/generic_54.png");
 }
 
-#hunger.low img {
-    animation: hud-hunger-alert 1.15s steps(2, end) infinite;
-}
-
-#status.damage-flash #health img {
-    animation: hud-hit-flash .28s steps(2, end) 1;
-}
-
-#status.heal-flash #health img {
-    animation: hud-heal-flash .42s steps(2, end) 1;
-}
-
-#hud-compass {
+#mc-inventory-root .mc-inventory-header {
+    position: absolute;
+    z-index: 8;
     top: 10px;
-    width: 420px;
-    height: 42px;
-    border: 1px solid rgba(250, 240, 209, 0.08);
-    border-radius: 999px;
-    background:
-        linear-gradient(180deg, rgba(8, 13, 17, 0.72), rgba(4, 8, 12, 0.2));
-    box-shadow:
-        0 8px 22px rgba(0, 0, 0, 0.16),
-        inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    backdrop-filter: blur(2px);
+    left: 16px;
+    right: 16px;
+    min-height: 0;
+    margin: 0;
+    display: block;
+    pointer-events: none;
+    font-size: 10px;
+    line-height: 1;
+    color: #404040;
+    text-shadow: 1px 1px 0 rgba(255,255,255,.18);
 }
 
-#hud-compass::after {
-    content: "";
+#mc-inventory-root[data-panel="inventory"] .mc-inventory-header {
+    top: 146px;
+}
+
+#mc-mode-label {
+    display: none !important;
+}
+
+#mc-inventory-root .mc-section-label,
+#mc-inventory-root .mc-crafting-wrap .mc-section-label,
+#mc-inventory-root .mc-craft-arrow,
+#mc-inventory-root .mc-creative-divider {
+    display: none !important;
+}
+
+#mc-inventory-root .mc-slot-grid {
+    gap: 0;
+}
+
+#mc-inventory-root .mc-slot {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    padding: 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #fff;
+    image-rendering: pixelated;
+    cursor: pointer;
+    outline: none;
+}
+
+#mc-inventory-root .mc-slot:hover {
+    background: rgba(255, 255, 255, .22);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.12);
+}
+
+#mc-inventory-root .mc-slot:active {
+    background: rgba(30, 30, 30, .16);
+}
+
+#mc-inventory-root .mc-slot.selected {
+    background: rgba(255, 255, 255, .12);
+    box-shadow:
+        inset 0 0 0 2px rgba(255,255,255,.76),
+        inset 0 0 0 3px rgba(55,55,55,.72);
+}
+
+#mc-inventory-root .mc-item-icon {
+    width: 32px;
+    height: 32px;
+    filter: drop-shadow(2px 2px 0 rgba(0,0,0,.34));
+}
+
+#mc-inventory-root .mc-item-count {
+    right: 0;
+    bottom: 0;
+    font-size: 10px;
+    text-shadow: 2px 2px 0 #3f3f3f;
+}
+
+#mc-inventory-root .mc-inventory-grid,
+#mc-inventory-root .mc-hotbar-grid {
     position: absolute;
-    inset: 4px 16px 12px;
-    border-radius: 999px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    z-index: 6;
+    left: 16px;
+    width: 324px;
+    margin: 0;
+    grid-template-columns: repeat(9, 36px);
+    justify-content: start;
+}
+
+#mc-inventory-root .mc-inventory-grid {
+    top: 168px;
+    grid-template-rows: repeat(3, 36px);
+}
+
+#mc-inventory-root .mc-hotbar-grid {
+    top: 284px;
+    height: 36px;
+}
+
+#mc-inventory-root[data-panel="chest"] .mc-inventory-grid,
+#mc-inventory-root[data-panel="barrel"] .mc-inventory-grid {
+    top: 280px;
+}
+
+#mc-inventory-root[data-panel="chest"] .mc-hotbar-grid,
+#mc-inventory-root[data-panel="barrel"] .mc-hotbar-grid {
+    top: 396px;
+}
+
+#mc-container-area,
+#mc-crafting-area {
+    position: static;
+}
+
+#mc-inventory-root .mc-crafting-wrap {
+    position: static;
+    display: block;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+}
+
+#mc-inventory-root .mc-crafting-grid,
+#mc-inventory-root .mc-crafting-wrap > .mc-output-slot {
+    position: absolute;
+    z-index: 7;
+}
+
+#mc-inventory-root[data-panel="inventory"] .mc-crafting-grid {
+    left: 196px;
+    top: 36px;
+}
+
+#mc-inventory-root[data-panel="inventory"] .mc-crafting-wrap > .mc-output-slot {
+    left: 308px;
+    top: 56px;
+}
+
+#mc-inventory-root[data-panel="crafting_table"] .mc-crafting-grid {
+    left: 60px;
+    top: 34px;
+}
+
+#mc-inventory-root[data-panel="crafting_table"] .mc-crafting-wrap > .mc-output-slot {
+    left: 248px;
+    top: 70px;
+}
+
+#mc-inventory-root .mc-chest-grid {
+    position: absolute;
+    z-index: 7;
+    left: 16px;
+    top: 36px;
+    width: 324px;
+    display: grid;
+    grid-template-columns: repeat(9, 36px);
+    grid-template-rows: repeat(6, 36px);
+    justify-content: start;
+}
+
+#mc-inventory-root .mc-furnace-grid {
+    position: static;
+    display: block;
+    margin: 0;
+}
+
+#mc-inventory-root .mc-furnace-grid > .mc-slot {
+    position: absolute;
+    z-index: 8;
+}
+
+#mc-inventory-root .mc-furnace-grid > .mc-slot[data-role="input"] {
+    left: 112px;
+    top: 34px;
+}
+
+#mc-inventory-root .mc-furnace-grid > .mc-slot[data-role="fuel"] {
+    left: 112px;
+    top: 106px;
+}
+
+#mc-inventory-root .mc-furnace-grid > .mc-output-slot {
+    left: 232px;
+    top: 70px;
+}
+
+.mc-furnace-flame {
+    position: absolute;
+    z-index: 4;
+    left: 116px;
+    top: 74px;
+    width: 24px;
+    height: 26px;
+    transform-origin: center bottom;
+    transform: scaleY(var(--mc-burn-progress, 0));
+    opacity: calc(.22 + var(--mc-burn-progress, 0) * .72);
+    background: linear-gradient(to top, #ff6b20 0%, #ffad2e 54%, #ffe56a 100%);
+    clip-path: polygon(50% 0%, 66% 28%, 82% 46%, 88% 69%, 75% 100%, 25% 100%, 10% 67%, 19% 45%, 36% 28%);
+    filter: drop-shadow(0 0 3px rgba(255,135,30,.38));
     pointer-events: none;
 }
 
-#hud-compass::before {
-    top: 29px;
-    height: 7px;
-}
-
-#hud-compass-canvas {
-    width: 420px;
-    height: 42px;
-}
-
-#hud-location-anchor {
+.mc-furnace-progress {
     position: absolute;
-    top: 58px;
-    left: 50%;
-    width: min(440px, calc(100vw - 32px));
-    transform: translateX(-50%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    z-index: 24;
+    z-index: 4;
+    left: 158px;
+    top: 72px;
+    width: 46px;
+    height: 24px;
+    transform-origin: left center;
+    transform: scaleX(var(--mc-cook-progress, 0));
+    background: rgba(226, 226, 226, .86);
+    clip-path: polygon(0 28%, 68% 28%, 68% 4%, 100% 50%, 68% 96%, 68% 72%, 0 72%);
     pointer-events: none;
 }
 
-#hud-location-current {
-    padding: 4px 12px 3px;
-    border: 1px solid rgba(250, 240, 209, 0.12);
-    border-radius: 999px;
-    background: rgba(7, 11, 16, 0.34);
-    color: rgba(245, 243, 234, 0.9);
-    font-size: 9px;
-    letter-spacing: 1.7px;
-    text-transform: uppercase;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.95);
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
-    backdrop-filter: blur(2px);
+.mc-furnace-status {
+    display: none;
 }
 
-#hud-location-discovery {
-    min-width: 240px;
-    max-width: min(420px, calc(100vw - 36px));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    padding: 12px 18px 10px;
-    border: 1px solid rgba(244, 229, 181, 0.12);
-    border-radius: 8px;
-    background:
-        linear-gradient(180deg, rgba(9, 14, 18, 0.78), rgba(7, 10, 15, 0.46));
-    box-shadow:
-        0 20px 42px rgba(0, 0, 0, 0.22),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+.mc-player-preview-host {
+    position: absolute;
+    z-index: 5;
+    left: 52px;
+    top: 16px;
+    width: 98px;
+    height: 140px;
+    overflow: hidden;
+    pointer-events: none;
+    image-rendering: pixelated;
+}
+
+.mc-player-preview-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
     opacity: 0;
-    transform: translateY(-8px) scale(0.98);
-    transition:
-        opacity .38s ease,
-        transform .42s cubic-bezier(.2,.8,.2,1);
-    backdrop-filter: blur(3px);
+    image-rendering: pixelated;
+    transition: opacity .14s linear;
 }
 
-#hud-location-discovery.visible {
+.mc-player-preview-canvas.active {
     opacity: 1;
-    transform: translateY(0) scale(1);
 }
 
-.hud-location-overline {
-    color: rgba(235, 207, 127, 0.92);
-    font-size: 8px;
-    letter-spacing: 2.2px;
-    text-transform: uppercase;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
+/* --- Creative inventory: official panel textures --- */
+#mc-inventory-root.creative-inventory .mc-inventory-window {
+    width: 390px;
+    padding: 0;
+    border: 0;
+    box-shadow: 0 20px 54px rgba(0,0,0,.54);
 }
 
-#hud-location-title {
-    color: #ffffff;
-    font-size: 19px;
-    line-height: 1.1;
-    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.9);
+.mc-creative-screen {
+    position: relative;
+    width: 390px;
+    height: 272px;
 }
 
-#hud-location-subtitle {
-    color: rgba(215, 216, 220, 0.88);
-    font-size: 9px;
-    line-height: 1.25;
-    text-align: center;
-}
-
-#minimap {
-    width: 156px;
-    height: 156px;
-    border: 2px solid rgba(233, 224, 196, 0.84);
-    outline: 1px solid rgba(0, 0, 0, 0.88);
-    background:
-        radial-gradient(circle at 50% 45%, rgba(22, 30, 36, 0.95), rgba(5, 8, 11, 0.9));
-    box-shadow:
-        0 10px 28px rgba(0, 0, 0, 0.18),
-        inset 0 0 0 1px rgba(255, 255, 255, 0.05),
-        inset 0 0 18px rgba(0, 0, 0, 0.3);
-}
-
-#minimap::before,
-#minimap::after {
-    content: "";
+.mc-creative-panel {
     position: absolute;
-    inset: 6px;
-    border-radius: 50%;
-    pointer-events: none;
-}
-
-#minimap::before {
-    border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-#minimap::after {
-    inset: 3px;
-    border: 1px solid rgba(244, 230, 167, 0.12);
-}
-
-#hotbar {
-    bottom: 12px;
-    width: 382px;
-    height: 52px;
-    padding: 5px 11px;
+    inset: 0;
+    width: 390px;
+    height: 272px;
+    min-height: 0;
+    padding: 0;
     box-sizing: border-box;
-    grid-template-columns: repeat(9, 40px);
-    align-items: center;
-    justify-items: center;
-    border-radius: 10px;
-    background-image:
-        linear-gradient(180deg, rgba(6, 10, 14, 0.72), rgba(4, 7, 10, 0.28)),
-        url("/textures/gui/hotbar.png");
-    background-repeat: no-repeat, no-repeat;
-    background-size: 100% 100%, 100% 100%;
-    box-shadow:
-        0 14px 30px rgba(0, 0, 0, 0.22),
-        inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    background-image: url("/textures/gui/container/creative_inventory/tab_items.png");
+    background-repeat: no-repeat;
+    background-position: 0 0;
+    background-size: 512px 512px;
+    image-rendering: pixelated;
 }
 
-#hotbar::before {
+.mc-creative-panel.mc-creative-search-mode {
+    background-image: url("/textures/gui/container/creative_inventory/tab_item_search.png");
+}
+
+.mc-creative-panel.mc-creative-inventory-mode {
+    background-image: url("/textures/gui/container/creative_inventory/tab_inventory.png");
+}
+
+.mc-creative-tabs {
+    position: absolute;
+    z-index: 12;
+    left: 2px;
+    top: -38px;
+    width: 386px;
+    height: 42px;
+    transform: none;
+    margin: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 1px;
+    overflow: visible;
+}
+
+.mc-creative-tab,
+.mc-creative-tab:nth-last-child(-n + 3) {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    margin-left: 0;
+    padding: 2px;
+    border: 2px solid;
+    border-color: #f3f3f3 #555 #555 #f3f3f3;
+    background: #a9a9a9;
+}
+
+.mc-creative-tab.active {
+    height: 38px;
+    transform: translateY(2px);
+    background: #c6c6c6;
+    border-bottom-color: #c6c6c6;
+}
+
+.mc-creative-tab .mc-item-icon {
+    width: 27px;
+    height: 27px;
+}
+
+.mc-creative-toolbar {
+    position: absolute;
+    z-index: 8;
+    left: 16px;
+    top: 8px;
+    right: 16px;
+    height: 24px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+}
+
+#mc-creative-title {
+    font-size: 9px;
+    font-weight: normal;
+}
+
+.mc-creative-search-wrap {
+    display: none;
+}
+
+.mc-creative-search-mode .mc-creative-toolbar {
+    left: 160px;
+    right: auto;
+    top: 8px;
+    width: 178px;
+    height: 22px;
+}
+
+.mc-creative-search-mode #mc-creative-title {
+    display: none;
+}
+
+.mc-creative-search-mode .mc-creative-search-wrap {
+    width: 178px;
+    height: 22px;
+    padding: 1px 5px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
+    background: transparent;
+    color: #575757;
+    box-sizing: border-box;
+}
+
+#mc-creative-search {
+    color: #303030;
+    text-shadow: none;
+    font-size: 8px;
+}
+
+#mc-creative-search::placeholder {
+    color: #737373;
+}
+
+.mc-creative-catalog {
+    position: absolute;
+    z-index: 7;
+    left: 16px;
+    top: 36px;
+    width: 342px;
+    height: 180px;
+    margin: 0;
+    padding: 0 18px 0 0;
+    box-sizing: content-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: grid;
+    grid-template-columns: repeat(9, 36px);
+    grid-auto-rows: 36px;
+    align-content: start;
+    background: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: #c6c6c6 #555;
+}
+
+.mc-creative-catalog::-webkit-scrollbar {
+    width: 16px;
+}
+
+.mc-creative-catalog::-webkit-scrollbar-track {
+    background: rgba(55,55,55,.7);
+}
+
+.mc-creative-catalog::-webkit-scrollbar-thumb {
+    background: #c6c6c6;
+    border: 2px solid;
+    border-color: #fff #555 #555 #fff;
+}
+
+.mc-creative-hotbar {
+    position: absolute !important;
+    z-index: 8;
+    left: 16px !important;
+    top: 224px !important;
+    width: 324px !important;
+    height: 36px;
+    margin: 0 !important;
+}
+
+.mc-creative-inventory-view {
+    position: absolute;
+    z-index: 7;
+    inset: 0;
+}
+
+.mc-creative-inventory-view[hidden] {
+    display: none !important;
+}
+
+.mc-player-preview-host-creative {
+    left: 146px;
+    top: 12px;
+    width: 64px;
+    height: 86px;
+}
+
+.mc-creative-survival-grid,
+.mc-creative-survival-hotbar {
+    position: absolute;
+    z-index: 8;
+    left: 16px;
+    width: 324px;
+    display: grid;
+    grid-template-columns: repeat(9, 36px);
+    justify-content: start;
+}
+
+.mc-creative-survival-grid {
+    top: 108px;
+    grid-template-rows: repeat(3, 36px);
+}
+
+.mc-creative-survival-hotbar {
+    top: 224px;
+    height: 36px;
+}
+
+#mc-creative-trash {
+    position: absolute;
+    z-index: 10;
+    left: 350px;
+    top: 228px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    image-rendering: pixelated;
+}
+
+#mc-creative-trash:hover {
+    background: rgba(255, 255, 255, .26);
+    outline: 1px solid rgba(255,255,255,.45);
+}
+
+.mc-inventory-hint {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -26px;
+    margin: 0;
+    text-align: center;
+    color: rgba(255,255,255,.86);
+    font-size: 7px;
+    line-height: 1.35;
+    text-shadow: 1px 1px 2px #000, 0 0 6px #000;
+    white-space: nowrap;
+}
+
+#mc-cursor-stack {
+    --slot-size: 36px;
+    width: 36px;
+    height: 36px;
+}
+
+#mc-cursor-stack .mc-item-icon {
+    width: 32px;
+    height: 32px;
+}
+
+body.inventory-open #hud,
+body.inventory-open #weapon-view {
+    opacity: .16;
+}
+
+@media (max-width: 620px), (max-height: 560px) {
+    #mc-inventory-root .mc-inventory-window {
+        transform: scale(.84);
+    }
+
+    #mc-inventory-root.creative-inventory .mc-inventory-window {
+        transform: scale(.84);
+    }
+
+    .mc-inventory-hint {
+        font-size: 6px;
+    }
+}
+
+/* V3.13 creative has twelve categories; keep every tab on one line. */
+.mc-creative-tab,
+.mc-creative-tab:nth-last-child(-n + 3) {
+    width: 31px;
+    flex-basis: 31px;
+}
+
+.mc-creative-tab .mc-item-icon {
+    width: 24px;
+    height: 24px;
+}
+
+/* Single chest/barrel use 27 slots. Compose the official generic_54 atlas
+   into a 176x166-style panel by stitching the first three rows to the
+   official player-inventory section. */
+#mc-inventory-root[data-panel="chest"] .mc-standard-screen,
+#mc-inventory-root[data-panel="barrel"] .mc-standard-screen {
+    width: 352px;
+    height: 332px;
+    background-image: none;
+}
+
+#mc-inventory-root[data-panel="chest"] .mc-standard-screen::before,
+#mc-inventory-root[data-panel="barrel"] .mc-standard-screen::before,
+#mc-inventory-root[data-panel="chest"] .mc-standard-screen::after,
+#mc-inventory-root[data-panel="barrel"] .mc-standard-screen::after {
     content: "";
     position: absolute;
-    inset: 4px;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    left: 0;
+    width: 352px;
+    background-image: url("/textures/gui/container/generic_54.png");
+    background-repeat: no-repeat;
+    background-size: 512px 512px;
+    image-rendering: pixelated;
     pointer-events: none;
+    z-index: 0;
 }
 
-.hotbar-slot {
-    width: 40px;
-    height: 40px;
-    border-radius: 4px;
+#mc-inventory-root[data-panel="chest"] .mc-standard-screen::before,
+#mc-inventory-root[data-panel="barrel"] .mc-standard-screen::before {
+    top: 0;
+    height: 168px;
+    background-position: 0 0;
 }
 
-.hotbar-slot.selected {
-    background-image:
-        linear-gradient(180deg, rgba(246, 233, 188, 0.09), rgba(87, 121, 171, 0.16)),
-        url("/textures/gui/hotbar_selection.png");
-    box-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.06),
-        0 0 12px rgba(98, 176, 255, 0.14);
-    animation: hotbar-selected-pulse 1.8s ease-in-out infinite;
+#mc-inventory-root[data-panel="chest"] .mc-standard-screen::after,
+#mc-inventory-root[data-panel="barrel"] .mc-standard-screen::after {
+    top: 168px;
+    height: 164px;
+    background-position: 0 -280px;
 }
 
-#hotbar .mc-item-icon {
-    filter:
-        drop-shadow(0 2px 0 rgba(0, 0, 0, 0.78))
-        drop-shadow(0 3px 4px rgba(0, 0, 0, 0.24));
+#mc-inventory-root[data-panel="chest"] .mc-chest-grid,
+#mc-inventory-root[data-panel="barrel"] .mc-chest-grid {
+    grid-template-rows: repeat(3, 36px);
 }
 
-#experience-hud {
-    bottom: 68px;
-    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.32));
+#mc-inventory-root[data-panel="chest"] .mc-inventory-grid,
+#mc-inventory-root[data-panel="barrel"] .mc-inventory-grid {
+    top: 168px;
 }
 
-#experience-level {
-    bottom: 7px;
-    text-shadow:
-        2px 0 #163d08,
-        -2px 0 #163d08,
-        0 2px #163d08,
-        0 -2px #163d08,
-        2px 2px #0b2104,
-        0 0 8px rgba(127, 255, 72, 0.16);
-}
-
-@keyframes hud-heartbeat {
-    0%, 100% { transform: translateY(0) scale(1); }
-    16% { transform: translateY(-1px) scale(1.08); }
-    28% { transform: translateY(0) scale(1.02); }
-    40% { transform: translateY(-1px) scale(1.1); }
-    58% { transform: translateY(0) scale(1); }
-}
-
-@keyframes hud-hunger-alert {
-    0%, 100% { transform: translateX(0); }
-    18% { transform: translateX(-1px); }
-    36% { transform: translateX(1px); }
-    54% { transform: translateX(-1px); }
-    72% { transform: translateX(1px); }
-}
-
-@keyframes hud-hit-flash {
-    0% { filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.48)); }
-    40% { filter: brightness(1.8) saturate(1.4) drop-shadow(0 0 4px rgba(255, 70, 70, 0.4)); }
-    100% { filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.48)); }
-}
-
-@keyframes hud-heal-flash {
-    0% { filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.48)); }
-    45% { filter: brightness(1.55) saturate(1.18) drop-shadow(0 0 5px rgba(110, 255, 170, 0.34)); }
-    100% { filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.48)); }
-}
-
-@keyframes hotbar-selected-pulse {
-    0%, 100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 12px rgba(98, 176, 255, 0.14); }
-    50% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 18px rgba(98, 176, 255, 0.22); }
-}
-
-@media (max-width: 760px), (max-height: 560px) {
-    #hud-compass {
-        width: 332px;
-        height: 38px;
-    }
-
-    #hud-compass-canvas {
-        width: 332px;
-        height: 38px;
-    }
-
-    #hud-location-anchor {
-        top: 50px;
-        width: min(330px, calc(100vw - 20px));
-    }
-
-    #hud-location-current {
-        font-size: 8px;
-    }
-
-    #hud-location-title {
-        font-size: 15px;
-    }
-
-    #minimap {
-        width: 122px;
-        height: 122px;
-    }
-
-    #hotbar {
-        width: 331px;
-        height: 46px;
-        padding: 5px 8px;
-        grid-template-columns: repeat(9, 35px);
-    }
-
-    .hotbar-slot {
-        width: 35px;
-        height: 35px;
-    }
-
-    #experience-hud {
-        width: 315px;
-        bottom: 60px;
-    }
+#mc-inventory-root[data-panel="chest"] .mc-hotbar-grid,
+#mc-inventory-root[data-panel="barrel"] .mc-hotbar-grid {
+    top: 284px;
 }

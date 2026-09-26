@@ -17,6 +17,7 @@ export const CREATIVE_CATEGORIES = Object.freeze([
     { id: 'food', label: 'Comidas e bebidas', icon: 'golden_apple' },
     { id: 'ingredients', label: 'Ingredientes', icon: 'iron_ingot' },
     { id: 'spawn_eggs', label: 'Ovos geradores', icon: 'pig_spawn_egg' },
+    { id: 'inventory', label: 'Inventário', icon: 'chest' },
     { id: 'search', label: 'Pesquisar itens', icon: 'compass' }
 ]);
 

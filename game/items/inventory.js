@@ -12,6 +12,7 @@ import {
     buildCreativeCatalog,
     formatCreativeItemName
 } from './creative_catalog.js';
+import { createInventoryPlayerPreview } from '../ui/inventory_player_preview.js';
 
 const INVENTORY_SIZE = 36;
 const HOTBAR_SIZE = 9;
@@ -680,6 +681,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     let cursorCreativeSpawned = false;
     let currentPanel = null;
     let currentContainerKey = null;
+    let currentBlockType = null;
     let craftingSize = 2;
     let crafting = Array(4).fill(null);
     let containers = {};
@@ -688,6 +690,10 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     let autosave = 0;
     let creativeCategory = 'building';
     let creativeSearch = '';
+    let hoveredSlot = null;
+    let lastPointerEvent = null;
+    let dragState = null;
+    const playerPreview = createInventoryPlayerPreview();
     const activitySink = typeof onActivity === 'function' ? onActivity : null;
 
     function emitActivity(type, detail = {}) {
@@ -728,10 +734,10 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                     <span id="mc-mode-label"></span>
                 </div>
 
+                <div id="mc-player-preview-host" class="mc-player-preview-host"></div>
                 <div id="mc-container-area"></div>
                 <div id="mc-crafting-area"></div>
 
-                <div class="mc-section-label">Inventário</div>
                 <div id="mc-inventory-grid" class="mc-slot-grid mc-inventory-grid"></div>
                 <div id="mc-inventory-hotbar" class="mc-slot-grid mc-hotbar-grid"></div>
             </section>
@@ -739,7 +745,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             <section id="mc-creative-screen" class="mc-creative-screen" aria-label="Inventário criativo">
                 <div id="mc-creative-tabs" class="mc-creative-tabs" role="tablist"></div>
 
-                <div class="mc-creative-panel">
+                <div id="mc-creative-panel" class="mc-creative-panel">
                     <div class="mc-creative-toolbar">
                         <strong id="mc-creative-title">Blocos de construção</strong>
                         <label class="mc-creative-search-wrap" aria-label="Buscar itens">
@@ -749,12 +755,18 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                     </div>
 
                     <div id="mc-creative-catalog" class="mc-creative-catalog" role="grid"></div>
-                    <div class="mc-creative-divider"></div>
                     <div id="mc-creative-hotbar" class="mc-slot-grid mc-hotbar-grid mc-creative-hotbar"></div>
+
+                    <div id="mc-creative-inventory-view" class="mc-creative-inventory-view" hidden>
+                        <div id="mc-creative-player-preview-host" class="mc-player-preview-host mc-player-preview-host-creative"></div>
+                        <div id="mc-creative-inventory-grid" class="mc-slot-grid mc-creative-survival-grid"></div>
+                        <div id="mc-creative-inventory-hotbar" class="mc-slot-grid mc-hotbar-grid mc-creative-survival-hotbar"></div>
+                        <button id="mc-creative-trash" type="button" aria-label="Descartar item" title="Lixeira: clique com item no cursor ou arraste até aqui"></button>
+                    </div>
                 </div>
             </section>
 
-            <div class="mc-inventory-hint">E fecha • clique esquerdo pega/move • clique direito divide ou pega 1</div>
+            <div class="mc-inventory-hint">Shift+clique move rápido • Q descarta 1 • Ctrl+Q descarta a pilha • clique fora descarta o cursor</div>
         </div>`;
     document.body.appendChild(root);
 
@@ -766,11 +778,18 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     const craftingArea = root.querySelector('#mc-crafting-area');
     const inventoryGrid = root.querySelector('#mc-inventory-grid');
     const inventoryHotbar = root.querySelector('#mc-inventory-hotbar');
+    const playerPreviewHost = root.querySelector('#mc-player-preview-host');
     const creativeTabs = root.querySelector('#mc-creative-tabs');
+    const creativePanel = root.querySelector('#mc-creative-panel');
     const creativeTitle = root.querySelector('#mc-creative-title');
     const creativeSearchInput = root.querySelector('#mc-creative-search');
     const creativeCatalogEl = root.querySelector('#mc-creative-catalog');
     const creativeHotbar = root.querySelector('#mc-creative-hotbar');
+    const creativeInventoryView = root.querySelector('#mc-creative-inventory-view');
+    const creativeInventoryGrid = root.querySelector('#mc-creative-inventory-grid');
+    const creativeInventoryHotbar = root.querySelector('#mc-creative-inventory-hotbar');
+    const creativePlayerPreviewHost = root.querySelector('#mc-creative-player-preview-host');
+    const creativeTrash = root.querySelector('#mc-creative-trash');
 
     const cursorEl = document.createElement('div');
     cursorEl.id = 'mc-cursor-stack';
@@ -833,8 +852,230 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         renderStack(cursorEl, cursor);
     }
 
-    function handleSlot(slots, index, button = 0, readOnly = false) {
+    function getOpenContainerData() {
+        if (!currentContainerKey || !currentPanel) return null;
+        if (currentPanel !== 'chest' && currentPanel !== 'furnace') return null;
+        return ensureContainer(currentContainerKey, currentPanel);
+    }
+
+    function mergeIntoSpecificSlot(slots, index, stack) {
+        if (!stack || stack.count <= 0) return 0;
+        const target = slots[index];
+        const max = getItemMaxStack(stack.type);
+
+        if (!target) {
+            const amount = Math.min(max, stack.count);
+            slots[index] = { type: stack.type, count: amount };
+            return stack.count - amount;
+        }
+
+        if (target.type !== stack.type || target.count >= max) {
+            return stack.count;
+        }
+
+        const amount = Math.min(max - target.count, stack.count);
+        target.count += amount;
+        return stack.count - amount;
+    }
+
+    function shiftMoveSlot(slots, index) {
+        const source = slots[index];
+        if (!source) return false;
+
+        let remaining = source.count;
+
+        if (slots === inventory) {
+            const container = getOpenContainerData();
+
+            if (currentPanel === 'chest' && container) {
+                remaining = addIntoSlots(container.slots, source.type, source.count);
+            }
+            else if (currentPanel === 'furnace' && container) {
+                if (fuelSeconds(source.type) > 0) {
+                    remaining = mergeIntoSpecificSlot(container.slots, 1, source);
+                }
+                else if (SMELTING_RECIPES[source.type]) {
+                    remaining = mergeIntoSpecificSlot(container.slots, 0, source);
+                }
+            }
+            else if (index < HOTBAR_SIZE) {
+                const temp = inventory.slice(9);
+                remaining = addIntoSlots(temp, source.type, source.count);
+                for (let i = 0; i < temp.length; i += 1) inventory[i + 9] = temp[i];
+            }
+            else {
+                const temp = inventory.slice(0, HOTBAR_SIZE);
+                remaining = addIntoSlots(temp, source.type, source.count);
+                for (let i = 0; i < HOTBAR_SIZE; i += 1) inventory[i] = temp[i];
+            }
+        }
+        else {
+            remaining = addIntoSlots(inventory, source.type, source.count);
+        }
+
+        if (remaining === source.count) return false;
+
+        source.count = remaining;
+        if (source.count <= 0) slots[index] = null;
+        markDirty();
+        return true;
+    }
+
+    function dropStackNearPlayer(type, count) {
+        if (!type || count <= 0 || mode === 'creative') return;
+
+        const direction = new THREE.Vector3(0, 0, -1);
+        direction.applyQuaternion(player.quaternion || new THREE.Quaternion());
+        direction.y = Math.max(-0.12, Math.min(0.12, direction.y));
+        direction.normalize();
+
+        const position = player.position.clone()
+            .add(new THREE.Vector3(0, 1.15, 0))
+            .addScaledVector(direction, 0.82);
+
+        const drop = spawnDrop(type, position, count, false);
+        if (drop) {
+            drop.age = -0.65;
+            drop.velocityY = 1.05;
+        }
+    }
+
+    function discardCursor(fullStack = false) {
+        if (!cursor) return false;
+        const amount = fullStack ? cursor.count : 1;
+
+        if (mode !== 'creative') {
+            dropStackNearPlayer(cursor.type, amount);
+        }
+
+        cursor.count -= amount;
+        if (cursor.count <= 0) {
+            cursor = null;
+            cursorCreativeSpawned = false;
+        }
+
+        updateCursor(lastPointerEvent);
+        markDirty();
+        return true;
+    }
+
+    function discardSlot(slots, index, fullStack = false) {
+        const stack = slots?.[index];
+        if (!stack) return false;
+        const amount = fullStack ? stack.count : 1;
+
+        if (mode !== 'creative') {
+            dropStackNearPlayer(stack.type, amount);
+        }
+
+        stack.count -= amount;
+        if (stack.count <= 0) slots[index] = null;
+        markDirty();
+        return true;
+    }
+
+    function collectMatchingToCursor(type) {
+        if (!type) return false;
+        const max = getItemMaxStack(type);
+        if (!cursor) cursor = { type, count: 0 };
+        if (cursor.type !== type || cursor.count >= max) return false;
+
+        const sources = [inventory, crafting];
+        const container = getOpenContainerData();
+        if (container?.slots) sources.push(container.slots);
+
+        let changed = false;
+        for (const slots of sources) {
+            for (let i = 0; i < slots.length && cursor.count < max; i += 1) {
+                const stack = slots[i];
+                if (!stack || stack.type !== type) continue;
+                const amount = Math.min(max - cursor.count, stack.count);
+                cursor.count += amount;
+                stack.count -= amount;
+                if (stack.count <= 0) slots[i] = null;
+                changed = changed || amount > 0;
+            }
+        }
+
+        if (changed) {
+            cursorCreativeSpawned = false;
+            markDirty();
+            updateCursor(lastPointerEvent);
+        }
+        return changed;
+    }
+
+    function canAcceptCursor(slots, index) {
+        if (!cursor) return false;
+        const target = slots[index];
+        if (!target) return true;
+        return target.type === cursor.type && target.count < getItemMaxStack(target.type);
+    }
+
+    function rememberDragSlot(slots, index) {
+        if (!dragState?.dragging || !canAcceptCursor(slots, index)) return;
+        const key = `${dragState.visited.length}:${index}`;
+        if (dragState.visited.some(entry => entry.slots === slots && entry.index === index)) return;
+        dragState.visited.push({ slots, index, key });
+    }
+
+    function placeCursorAmount(slots, index, requested) {
+        if (!cursor || requested <= 0) return 0;
+        const target = slots[index];
+        const max = getItemMaxStack(cursor.type);
+
+        if (!target) {
+            const amount = Math.min(requested, max, cursor.count);
+            slots[index] = { type: cursor.type, count: amount };
+            cursor.count -= amount;
+            return amount;
+        }
+
+        if (target.type !== cursor.type || target.count >= max) return 0;
+        const amount = Math.min(requested, max - target.count, cursor.count);
+        target.count += amount;
+        cursor.count -= amount;
+        return amount;
+    }
+
+    function finishCursorDrag() {
+        if (!dragState || !cursor || !dragState.visited.length) return false;
+        let changed = false;
+
+        if (dragState.button === 2) {
+            for (const entry of dragState.visited) {
+                if (!cursor || cursor.count <= 0) break;
+                changed = placeCursorAmount(entry.slots, entry.index, 1) > 0 || changed;
+            }
+        }
+        else {
+            const valid = dragState.visited.filter(entry => canAcceptCursor(entry.slots, entry.index));
+            if (!valid.length) return false;
+
+            const perSlot = Math.max(1, Math.floor(cursor.count / valid.length));
+            for (const entry of valid) {
+                if (!cursor || cursor.count <= 0) break;
+                changed = placeCursorAmount(entry.slots, entry.index, perSlot) > 0 || changed;
+            }
+        }
+
+        if (cursor && cursor.count <= 0) {
+            cursor = null;
+            cursorCreativeSpawned = false;
+        }
+
+        if (changed) markDirty();
+        return changed;
+    }
+
+    function handleSlot(slots, index, button = 0, readOnly = false, shiftKey = false) {
         if (readOnly) return;
+
+        if (shiftKey && button === 0) {
+            shiftMoveSlot(slots, index);
+            return;
+        }
+
         const target = slots[index];
 
         if (button === 2) {
@@ -900,10 +1141,64 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         el.dataset.index = String(index);
         renderStack(el, slots[index]);
 
+        el.__mcSlots = slots;
+        el.__mcSlotIndex = index;
+
+        el.addEventListener('mouseenter', () => {
+            hoveredSlot = { slots, index };
+            rememberDragSlot(slots, index);
+        });
+
+        el.addEventListener('mouseleave', () => {
+            if (hoveredSlot?.slots === slots && hoveredSlot?.index === index) {
+                hoveredSlot = null;
+            }
+        });
+
         el.addEventListener('mousedown', event => {
             event.preventDefault();
             event.stopPropagation();
-            handleSlot(slots, index, event.button);
+            lastPointerEvent = event;
+
+            if (event.button === 1 && mode === 'creative' && slots[index]) {
+                cursor = {
+                    type: slots[index].type,
+                    count: getItemMaxStack(slots[index].type)
+                };
+                cursorCreativeSpawned = true;
+                updateCursor(event);
+                return;
+            }
+
+            if (
+                cursor &&
+                !event.shiftKey &&
+                (event.button === 0 || event.button === 2)
+            ) {
+                dragState = {
+                    button: event.button,
+                    slots,
+                    index,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    dragging: false,
+                    visited: []
+                };
+                return;
+            }
+
+            handleSlot(slots, index, event.button, false, event.shiftKey);
+            updateCursor(event);
+        });
+
+        el.addEventListener('dblclick', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const type = cursor?.type || slots[index]?.type;
+            if (!cursor && slots[index]) {
+                cursor = { type, count: 0 };
+            }
+            collectMatchingToCursor(type);
             updateCursor(event);
         });
 
@@ -983,7 +1278,24 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         output.addEventListener('mousedown', event => {
             event.preventDefault();
             event.stopPropagation();
-            takeCraftResult();
+            lastPointerEvent = event;
+
+            if (event.shiftKey && event.button === 0) {
+                const result = findCraftResult(crafting, craftingSize, craftingSize);
+                if (!result) return;
+                const remaining = addIntoSlots(inventory, result.type, result.count);
+                if (remaining === 0) {
+                    consumeCraftIngredients();
+                    emitActivity('craft', {
+                        item: result.type,
+                        count: result.count
+                    });
+                    markDirty();
+                }
+            }
+            else {
+                takeCraftResult();
+            }
             updateCursor(event);
         });
 
@@ -1002,7 +1314,11 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
 
         const data = containers[key];
-        data.slots = (data.slots || []).map(normalizeStack);
+        const expectedSize = type === 'furnace' ? 3 : 27;
+        data.slots = Array.from(
+            { length: expectedSize },
+            (_, index) => normalizeStack(data.slots?.[index])
+        );
         return data;
     }
 
@@ -1040,9 +1356,23 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             output.addEventListener('mousedown', event => {
                 event.preventDefault();
                 event.stopPropagation();
+                lastPointerEvent = event;
 
                 const stack = data.slots[2];
                 if (!stack) return;
+
+                if (event.shiftKey && event.button === 0) {
+                    const before = stack.count;
+                    const remaining = addIntoSlots(inventory, stack.type, stack.count);
+                    const moved = before - remaining;
+                    if (moved > 0) {
+                        stack.count = remaining;
+                        if (stack.count <= 0) data.slots[2] = null;
+                        markDirty();
+                    }
+                    updateCursor(event);
+                    return;
+                }
 
                 const max = getItemMaxStack(stack.type);
                 if (cursor && (cursor.type !== stack.type || cursor.count >= max)) return;
@@ -1061,15 +1391,43 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             });
             output.addEventListener('contextmenu', event => event.preventDefault());
 
-            furnace.append(input, fuel, output);
+            const flame = document.createElement('div');
+            flame.className = 'mc-furnace-flame';
+
+            const progress = document.createElement('div');
+            progress.className = 'mc-furnace-progress';
+
+            furnace.append(input, fuel, output, flame, progress);
 
             const status = document.createElement('div');
             status.className = 'mc-furnace-status';
-            status.textContent = data.burn > 0
-                ? `🔥 ${Math.ceil(data.burn)}s • ${Math.round((data.cook / 10) * 100)}%`
-                : 'Sem combustível';
             furnace.appendChild(status);
             containerArea.appendChild(furnace);
+            updateFurnaceVisuals();
+        }
+    }
+
+    function updateFurnaceVisuals() {
+        if (currentPanel !== 'furnace' || !currentContainerKey) return;
+        const data = ensureContainer(currentContainerKey, currentPanel);
+        const furnace = containerArea.querySelector('.mc-furnace-grid');
+        if (!furnace) return;
+
+        const recipe = data.slots?.[0] ? SMELTING_RECIPES[data.slots[0].type] : null;
+        const cookTime = Math.max(0.001, Number(recipe?.time) || 10);
+        const burnVisual = data.burn > 0
+            ? Math.min(1, Math.max(0.08, data.burn / Math.max(1, Number(data.burnTotal) || data.burn)))
+            : 0;
+        const cookVisual = Math.min(1, Math.max(0, (Number(data.cook) || 0) / cookTime));
+
+        furnace.style.setProperty('--mc-burn-progress', String(burnVisual));
+        furnace.style.setProperty('--mc-cook-progress', String(cookVisual));
+
+        const status = furnace.querySelector('.mc-furnace-status');
+        if (status) {
+            status.textContent = data.burn > 0
+                ? `${Math.round(cookVisual * 100)}%`
+                : '';
         }
     }
 
@@ -1131,6 +1489,13 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             event.stopPropagation();
 
             const max = getItemMaxStack(entry.type);
+
+            if (event.shiftKey && event.button === 0) {
+                addIntoSlots(inventory, entry.type, max);
+                markDirty();
+                return;
+            }
+
             cursor = {
                 type: entry.type,
                 count: event.button === 2 ? 1 : max
@@ -1152,6 +1517,42 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
     }
 
+    function renderCreativeInventoryView() {
+        creativeInventoryGrid.replaceChildren();
+        creativeInventoryHotbar.replaceChildren();
+
+        for (let i = 9; i < INVENTORY_SIZE; i += 1) {
+            creativeInventoryGrid.appendChild(makeSlot(inventory, i));
+        }
+
+        for (let i = 0; i < HOTBAR_SIZE; i += 1) {
+            creativeInventoryHotbar.appendChild(
+                makeSlot(inventory, i, i === selectedSlot ? 'selected' : '')
+            );
+        }
+    }
+
+    function syncPlayerPreviewMount() {
+        const inventoryOpen = root.classList.contains('open');
+        const showingCreative = mode === 'creative' && currentPanel === 'inventory';
+        const creativeInventoryTab = showingCreative && creativeCategory === 'inventory';
+        const survivalInventory = inventoryOpen && !showingCreative && currentPanel === 'inventory';
+
+        if (creativeInventoryTab) {
+            playerPreview.mount(creativePlayerPreviewHost);
+            playerPreview.setActive(true);
+            return;
+        }
+
+        if (survivalInventory) {
+            playerPreview.mount(playerPreviewHost);
+            playerPreview.setActive(true);
+            return;
+        }
+
+        playerPreview.setActive(false);
+    }
+
     function renderCreative() {
         const showingCreative = (
             mode === 'creative' &&
@@ -1162,11 +1563,31 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         root.classList.toggle('creative-inventory', showingCreative);
         standardScreen.hidden = showingCreative;
         creativeScreen.hidden = !showingCreative;
-        if (!showingCreative) return;
+        if (!showingCreative) {
+            syncPlayerPreviewMount();
+            return;
+        }
+
+        const inventoryTab = creativeCategory === 'inventory';
+        const searchMode = creativeCategory === 'search' || Boolean(creativeSearch);
+
+        creativePanel.classList.toggle('mc-creative-search-mode', searchMode && !inventoryTab);
+        creativePanel.classList.toggle('mc-creative-inventory-mode', inventoryTab);
 
         creativeTabs.replaceChildren();
         for (const category of CREATIVE_CATEGORIES) {
             creativeTabs.appendChild(createCreativeTab(category));
+        }
+
+        creativeInventoryView.hidden = !inventoryTab;
+        creativeCatalogEl.hidden = inventoryTab;
+        creativeHotbar.hidden = inventoryTab;
+        creativeTitle.closest('.mc-creative-toolbar').hidden = inventoryTab;
+
+        if (inventoryTab) {
+            renderCreativeInventoryView();
+            syncPlayerPreviewMount();
+            return;
         }
 
         const category = CREATIVE_CATEGORIES.find(item => item.id === creativeCategory);
@@ -1187,6 +1608,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
         creativeCatalogEl.appendChild(fragment);
         renderCreativeHotbar();
+        syncPlayerPreviewMount();
     }
 
     function renderHudHotbar() {
@@ -1199,6 +1621,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
     function renderAll() {
         modeEl.textContent = mode === 'creative' ? 'CRIATIVO' : 'SURVIVAL';
+        root.dataset.panel = currentBlockType || currentPanel || 'inventory';
 
         const showingCreative = (
             mode === 'creative' &&
@@ -1223,11 +1646,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
             const remaining = addIntoSlots(inventory, stack.type, stack.count);
             if (remaining > 0) {
-                spawnDrop(
+                dropStackNearPlayer(
                     stack.type,
-                    player.position.clone().add(new THREE.Vector3(0, 1, 0)),
-                    remaining,
-                    true
+                    remaining
                 );
             }
 
@@ -1244,14 +1665,19 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
         currentPanel = panel;
         currentContainerKey = blockKey;
+        currentBlockType = block?.userData?.blockType || panel;
         craftingSize = panel === 'crafting_table' ? 3 : 2;
         crafting = Array(craftingSize * craftingSize).fill(null);
         titleEl.textContent = panel === 'crafting_table'
             ? 'Bancada de trabalho'
             : panel === 'chest'
-                ? 'Baú'
+                ? (currentBlockType === 'barrel' ? 'Barril' : 'Baú')
                 : panel === 'furnace'
-                    ? 'Fornalha'
+                    ? currentBlockType === 'blast_furnace'
+                        ? 'Alto-forno'
+                        : currentBlockType === 'smoker'
+                            ? 'Defumador'
+                            : 'Fornalha'
                     : 'Inventário';
 
         clearMovementKeys();
@@ -1275,11 +1701,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             else {
                 const remaining = addIntoSlots(inventory, cursor.type, cursor.count);
                 if (remaining > 0 && mode !== 'creative') {
-                    spawnDrop(
+                    dropStackNearPlayer(
                         cursor.type,
-                        player.position.clone().add(new THREE.Vector3(0, 1, 0)),
-                        remaining,
-                        true
+                        remaining
                     );
                 }
                 cursor = null;
@@ -1292,6 +1716,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         document.body.classList.remove('inventory-open');
         currentPanel = null;
         currentContainerKey = null;
+        currentBlockType = null;
+        hoveredSlot = null;
+        playerPreview.setActive(false);
         clearMovementKeys();
         save();
         renderAll();
@@ -1445,6 +1872,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 const duration = fuelSeconds(fuel.type);
                 if (duration > 0) {
                     data.burn = duration;
+                    data.burnTotal = duration;
                     fuel.count -= 1;
                     if (fuel.count <= 0) data.slots[1] = null;
                     dirty = true;
@@ -1482,6 +1910,8 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     function update(delta) {
         updateDrops(delta);
         updateFurnaces(delta);
+        updateFurnaceVisuals();
+        playerPreview.update(delta);
         autosave += delta;
         if (dirty && autosave > 2) {
             autosave = 0;
@@ -1534,7 +1964,67 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
     });
 
-    document.addEventListener('mousemove', updateCursor);
+    document.addEventListener('mousemove', event => {
+        lastPointerEvent = event;
+        updateCursor(event);
+        if (root.classList.contains('open')) {
+            playerPreview.setPointer(event.clientX, event.clientY);
+        }
+
+        if (dragState && cursor) {
+            const distance = Math.hypot(
+                event.clientX - dragState.startX,
+                event.clientY - dragState.startY
+            );
+
+            if (distance >= 4) {
+                dragState.dragging = true;
+                rememberDragSlot(dragState.slots, dragState.index);
+
+                const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('.mc-slot');
+                if (hit?.__mcSlots) {
+                    rememberDragSlot(hit.__mcSlots, hit.__mcSlotIndex);
+                }
+            }
+        }
+    });
+
+    document.addEventListener('mouseup', event => {
+        if (!dragState) return;
+        const pending = dragState;
+
+        if (pending.dragging) {
+            finishCursorDrag();
+        }
+        else {
+            handleSlot(pending.slots, pending.index, pending.button, false, false);
+        }
+
+        dragState = null;
+        lastPointerEvent = event;
+        updateCursor(event);
+    });
+
+    creativeTrash.addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        lastPointerEvent = event;
+
+        if (cursor) {
+            cursor = null;
+            cursorCreativeSpawned = false;
+            updateCursor(event);
+            markDirty();
+        }
+    });
+
+    root.addEventListener('mousedown', event => {
+        if (event.target !== root || !cursor) return;
+        event.preventDefault();
+        event.stopPropagation();
+        lastPointerEvent = event;
+        discardCursor(true);
+    });
 
     window.addEventListener('keydown', event => {
         const typing = (
@@ -1544,6 +2034,31 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         );
 
         if (typing) return;
+
+        if (event.code === 'KeyQ') {
+            const fullStack = event.ctrlKey || event.metaKey;
+
+            if (root.classList.contains('open')) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+
+                if (cursor) {
+                    discardCursor(fullStack);
+                }
+                else if (hoveredSlot) {
+                    discardSlot(hoveredSlot.slots, hoveredSlot.index, fullStack);
+                }
+                return;
+            }
+
+            const selected = inventory[selectedSlot];
+            if (selected) {
+                event.preventDefault();
+                event.stopPropagation();
+                discardSlot(inventory, selectedSlot, fullStack);
+            }
+            return;
+        }
 
         if (event.code === 'KeyE') {
             event.preventDefault();
@@ -1560,7 +2075,25 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             return;
         }
 
-        if (root.classList.contains('open')) return;
+        if (root.classList.contains('open')) {
+            if (/^Digit[1-9]$/.test(event.code) && hoveredSlot) {
+                event.preventDefault();
+                event.stopPropagation();
+                const hotbarIndex = Number(event.code.slice(-1)) - 1;
+                const sourceSlots = hoveredSlot.slots;
+                const sourceIndex = hoveredSlot.index;
+
+                if (!(sourceSlots === inventory && sourceIndex === hotbarIndex)) {
+                    const sourceStack = sourceSlots[sourceIndex];
+                    const hotbarStack = inventory[hotbarIndex];
+                    sourceSlots[sourceIndex] = hotbarStack;
+                    inventory[hotbarIndex] = sourceStack;
+                    selectedSlot = hotbarIndex;
+                    markDirty();
+                }
+            }
+            return;
+        }
 
         if (/^Digit[1-9]$/.test(event.code)) {
             selectedSlot = Number(event.code.slice(-1)) - 1;
@@ -1580,6 +2113,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
     root.addEventListener('contextmenu', event => event.preventDefault());
     window.addEventListener('beforeunload', save);
+    window.addEventListener('pagehide', () => playerPreview.dispose(), { once: true });
 
     player.userData.gameMode = mode;
     document.body.classList.toggle('creative-mode', mode === 'creative');
