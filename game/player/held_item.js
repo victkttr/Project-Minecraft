@@ -396,19 +396,12 @@ const FIRST_PERSON_TARGET_ROTATION =
 
 const THIRD_PERSON_TARGET_ROTATION =
     createFrameQuaternion(
-        // Keep the blade/head away from the torso, but do not point it almost
-        // straight down the player's forward axis. A strong forward-only pose
-        // makes a generated item look correct from the side and almost edge-on
-        // when the third-person camera rotates to the front/back.
-        //
-        // This diagonal frame gives the silhouette useful X/Y/Z components:
-        // outward from the right hand, upward, and forward.
-        new THREE.Vector3(-0.55, 0.55, 0.63),
-        // Perpendicular to the horizontal component of the blade axis. The
-        // resulting item face sits about halfway between side-facing and
-        // front/back-facing, so the pixel art remains readable as the camera
-        // orbits the player instead of collapsing into a thin line.
-        new THREE.Vector3(-0.63, 0, -0.55)
+        // In player-local space +Z is forward. Keep the tool clearly in front
+        // of the hand instead of laying it sideways through the torso.
+        new THREE.Vector3(-0.12, 0.45, 0.885),
+        // Mostly outward from the player's right side, with a small rearward
+        // component so the pixel face remains readable from common cameras.
+        new THREE.Vector3(-1, 0, -0.25)
     );
 
 const FIRST_PERSON_IDLE_PARENT =
@@ -470,25 +463,11 @@ function applyHandheldGripTransform(
     const left =
         hand === 'left';
 
-    if (firstPerson) {
-        // Viewmodel space is deliberately not the same as the physical end of
-        // the third-person arm. The visible FPS arm continues below the screen,
-        // while the item should sit in the readable lower-right quadrant.
-        // Calibrate the grip in ARM-LOCAL space so looking/turning the camera
-        // cannot change the relationship between hand and tool.
-        root.position.set(
-            left ? 0.08 : -0.08,
-            -0.05,
-            0.04
-        );
-    }
-    else {
-        root.position.set(
-            left ? 0.015 : -0.015,
-            -0.018,
-            0.040
-        );
-    }
+    root.position.set(
+        left ? 0.015 : -0.015,
+        firstPerson ? 0 : -0.018,
+        firstPerson ? 0.018 : 0.040
+    );
 
     root.quaternion.copy(
         firstPerson
@@ -508,7 +487,7 @@ function applyHandheldGripTransform(
 
     const size =
         firstPerson
-            ? 0.46
+            ? 0.65
             : 0.72;
 
     root.scale.multiplyScalar(
