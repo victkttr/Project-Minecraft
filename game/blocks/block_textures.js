@@ -4,6 +4,12 @@ import {
     BLOCK_REGISTRY
 } from './block_registry.js';
 
+import {
+    BLOCK_MODEL_KIND,
+    getBlockModelKind,
+    getRepresentativeBlockTexture
+} from './block_models.js';
+
 const textureLoader =
     new THREE.TextureLoader();
 
@@ -1338,6 +1344,40 @@ export function getBlockMaterials(
             fallback,
             fallback
 
+        ];
+
+    }
+
+    const modelKind =
+        getBlockModelKind(
+            blockName
+        );
+
+    if (
+        modelKind ===
+            BLOCK_MODEL_KIND.CROSS ||
+        modelKind ===
+            BLOCK_MODEL_KIND.GROUND_COVER
+    ) {
+
+        const representativeTexture =
+            getRepresentativeBlockTexture(
+                definition
+            );
+
+        const material =
+            createMaterial(
+                representativeTexture ||
+                    '/textures/block/short_grass.png'
+            );
+
+        return [
+            material,
+            material,
+            material,
+            material,
+            material,
+            material
         ];
 
     }
