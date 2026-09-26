@@ -80,13 +80,23 @@ export const SUPERFLAT_BEDROCK_Y =
     1;
 
 const SURFACE_DEPTH = 11;
-const STREAMING_FRAME_BUDGET_MOVING_MS = 3.8;
-const STREAMING_FRAME_BUDGET_IDLE_MS = 13.5;
+const SYSTEM_THREADS = Math.max(
+    2,
+    Number(globalThis.navigator?.hardwareConcurrency) || 4
+);
+const STREAMING_CAPABILITY_BONUS =
+    SYSTEM_THREADS >= 12
+        ? 1.22
+        : SYSTEM_THREADS >= 8
+            ? 1.12
+            : 1;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 3.8 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 13.5 * STREAMING_CAPABILITY_BONUS;
 const STREAMING_IDLE_AFTER_MS = 150;
 const FULL_CAVE_STREAM_RADIUS_SQ = 9;
 const CAVE_UPGRADE_RADIUS_SQ = 6.25;
 const STREAMING_LOOKAHEAD_BLOCKS = CHUNK_SIZE * 1.35;
-const MAX_STREAM_STEPS_PER_FRAME = 28;
+const MAX_STREAM_STEPS_PER_FRAME = Math.round(28 * STREAMING_CAPABILITY_BONUS);
 const SURFACE_COLUMNS_PER_STEP = 8;
 const CAVE_DETAIL_COLUMNS_PER_STEP = 4;
 const CAVE_SURFACE_COLUMNS_PER_STEP = 8;
@@ -760,6 +770,26 @@ function getTorchGeometry(blockType) {
         blockType
     );
 }
+
+function createLanternGeometry() {
+    const geometry =
+        new THREE.BoxGeometry(
+            8 / 16,
+            10 / 16,
+            8 / 16
+        );
+
+    geometry.translate(
+        0,
+        -0.5 + 5 / 16,
+        0
+    );
+
+    return geometry;
+}
+
+const lanternGeometry =
+    createLanternGeometry();
 
 function prepareCutoutMaterial(
     material
@@ -3683,6 +3713,10 @@ function rebuildChunkRender(
             modelKind ===
             BLOCK_MODEL_KIND.TORCH;
 
+        const lantern =
+            modelKind ===
+            BLOCK_MODEL_KIND.LANTERN;
+
         const slab =
             modelKind ===
             BLOCK_MODEL_KIND.SLAB;
@@ -3690,7 +3724,8 @@ function rebuildChunkRender(
         const decorativePlant =
             crossPlant ||
             groundCover ||
-            torch;
+            torch ||
+            lantern;
 
         const baseRenderGeometry =
             crossPlant
@@ -3699,9 +3734,11 @@ function rebuildChunkRender(
                     ? groundCoverGeometry
                     : torch
                         ? getTorchGeometry(blockType)
-                        : slab
-                            ? slabGeometry
-                            : geometry;
+                        : lantern
+                            ? lanternGeometry
+                            : slab
+                                ? slabGeometry
+                                : geometry;
 
         const resources =
             getBlockInstancedResources(

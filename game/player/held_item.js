@@ -32,7 +32,7 @@ const FLAT_BLOCK_PATTERNS = [
     /(?:^|_)roots$/,
     /(?:^|_)sprouts$/,
     /(?:^|_)mushroom$/,
-    /(?:^|_)(?:dandelion|poppy|blue_orchid|allium|azure_bluet|tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|torchflower)$/,
+    /(?:^|_)(?:dandelion|poppy|blue_orchid|allium|azure_bluet|tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|torchflower|lilac|peony|rose_bush|sunflower)$/,
     /(?:^|_)coral_fan$/,
     /(?:^|_)(?:wheat|carrots|potatoes|beetroots)_stage\d+$/,
     /(?:^|_)nether_wart_stage\d+$/
@@ -91,6 +91,10 @@ function isTorchType(type) {
     return /(?:^|_)(?:torch|wall_torch)$/i.test(String(type || ''));
 }
 
+function isLanternType(type) {
+    return /(?:^|_)(?:lantern)$/i.test(String(type || ''));
+}
+
 function isFlatBlockType(type) {
     const id = String(type || '').toLowerCase();
     if (id.endsWith('_block') || id.endsWith('_bricks') || id.endsWith('_planks')) return false;
@@ -130,9 +134,37 @@ function createCrossBlockVisual(path, firstPerson) {
     return group;
 }
 
+function createLanternBlockVisual(type, firstPerson) {
+    const faces = getBlockFaces(type);
+    if (!faces) return null;
+
+    const order = [faces.right, faces.left, faces.top, faces.bottom, faces.front, faces.back];
+    const materials = order.map(path => new THREE.MeshStandardMaterial({
+        map: getTexture(path),
+        transparent: true,
+        alphaTest: 0.08,
+        roughness: 0.88,
+        metalness: 0.02,
+        depthTest: !firstPerson,
+        depthWrite: !firstPerson
+    }));
+
+    const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 0.625, 0.5),
+        materials
+    );
+
+    mesh.position.y = -0.125;
+    return mesh;
+}
+
 function createBlockVisual(type, firstPerson) {
     const faces = getBlockFaces(type);
     if (!faces) return null;
+
+    if (isLanternType(type)) {
+        return createLanternBlockVisual(type, firstPerson);
+    }
 
     if (isFlatBlockType(type)) {
         return createCrossBlockVisual(getBlockSpritePath(type), firstPerson);

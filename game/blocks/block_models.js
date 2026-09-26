@@ -10,6 +10,7 @@ export const BLOCK_MODEL_KIND = Object.freeze({
     CUBE: 'cube',
     SLAB: 'slab',
     TORCH: 'torch',
+    LANTERN: 'lantern',
     CROSS: 'cross',
     GROUND_COVER: 'ground_cover'
 });
@@ -20,6 +21,15 @@ const TORCH_BLOCKS = new Set([
     'copper_torch',
     'redstone_torch',
     'redstone_torch_off'
+]);
+
+const LANTERN_BLOCKS = new Set([
+    'lantern',
+    'soul_lantern',
+    'copper_lantern',
+    'exposed_copper_lantern',
+    'weathered_copper_lantern',
+    'oxidized_copper_lantern'
 ]);
 
 const CROSS_PLANT_EXACT = new Set([
@@ -39,6 +49,10 @@ const CROSS_PLANT_EXACT = new Set([
     'oxeye_daisy',
     'allium',
     'lily_of_the_valley',
+    'lilac',
+    'peony',
+    'rose_bush',
+    'sunflower',
     'red_tulip',
     'orange_tulip',
     'pink_tulip',
@@ -97,6 +111,10 @@ function normalize(type) {
 
 export function isTorchBlock(type) {
     return TORCH_BLOCKS.has(normalize(type));
+}
+
+export function isLanternBlock(type) {
+    return LANTERN_BLOCKS.has(normalize(type));
 }
 
 /** Pixel crop used by the project's real 16x16 torch PNGs. Values were
@@ -163,6 +181,7 @@ export function isGroundCoverBlock(type) {
 
 export function getBlockModelKind(type) {
     if (isTorchBlock(type)) return BLOCK_MODEL_KIND.TORCH;
+    if (isLanternBlock(type)) return BLOCK_MODEL_KIND.LANTERN;
     if (isSlabBlock(type)) return BLOCK_MODEL_KIND.SLAB;
     if (isCrossPlantBlock(type)) return BLOCK_MODEL_KIND.CROSS;
     if (isGroundCoverBlock(type)) return BLOCK_MODEL_KIND.GROUND_COVER;
@@ -211,6 +230,17 @@ export function getBlockSelectionBounds(type) {
             maxY: 0.125,
             minZ: -1 / 16,
             maxZ: 1 / 16
+        };
+    }
+
+    if (kind === BLOCK_MODEL_KIND.LANTERN) {
+        return {
+            minX: -0.24,
+            maxX: 0.24,
+            minY: -0.5,
+            maxY: 0.20,
+            minZ: -0.24,
+            maxZ: 0.24
         };
     }
 

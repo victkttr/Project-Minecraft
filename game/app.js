@@ -674,6 +674,118 @@ let previousGraphicsMode =
 let previousRenderDistance =
     null;
 
+let baseRenderPixelRatio =
+    1;
+
+let currentRenderPixelRatio =
+    1;
+
+let adaptiveResolutionTimer =
+    0;
+
+let smoothedFrameMs =
+    16.6;
+
+function applyCurrentPixelRatio(nextPixelRatio) {
+    const safe =
+        THREE.MathUtils.clamp(
+            Number(nextPixelRatio) || 1,
+            0.55,
+            Math.max(0.55, baseRenderPixelRatio)
+        );
+
+    currentRenderPixelRatio =
+        safe;
+
+    renderer.setPixelRatio(
+        safe
+    );
+
+    graphicsPipeline
+        .setPixelRatio(
+            safe
+        );
+}
+
+function updateAdaptiveResolution(delta, paused) {
+    if (paused) {
+        return;
+    }
+
+    const frameMs =
+        Math.max(
+            1,
+            (Number(delta) || 0) * 1000
+        );
+
+    smoothedFrameMs +=
+        (frameMs - smoothedFrameMs) * 0.08;
+
+    adaptiveResolutionTimer +=
+        Number(delta) || 0;
+
+    if (
+        adaptiveResolutionTimer <
+        0.65
+    ) {
+        return;
+    }
+
+    adaptiveResolutionTimer =
+        0;
+
+    const settings =
+        getSettings();
+
+    const graphics =
+        String(
+            settings.graphics || 'Fancy'
+        ).toLowerCase();
+
+    const minPixelRatio =
+        graphics === 'fast'
+            ? 0.62
+            : graphics === 'cinematic'
+                ? 0.78
+                : 0.74;
+
+    let nextPixelRatio =
+        currentRenderPixelRatio;
+
+    if (
+        smoothedFrameMs > 24.0
+    ) {
+        nextPixelRatio -=
+            0.06;
+    }
+    else if (
+        smoothedFrameMs < 16.0 &&
+        currentRenderPixelRatio <
+            baseRenderPixelRatio - 0.01
+    ) {
+        nextPixelRatio +=
+            0.04;
+    }
+
+    nextPixelRatio =
+        THREE.MathUtils.clamp(
+            nextPixelRatio,
+            minPixelRatio,
+            baseRenderPixelRatio
+        );
+
+    if (
+        Math.abs(
+            nextPixelRatio -
+                currentRenderPixelRatio
+        ) >= 0.02
+    ) {
+        applyCurrentPixelRatio(
+            nextPixelRatio
+        );
+    }
+}
+
 function applyPerformanceSettings() {
 
     const settings =
@@ -764,14 +876,18 @@ function applyPerformanceSettings() {
                         : 1
             );
 
-        renderer.setPixelRatio(
+        baseRenderPixelRatio =
+            pixelRatio;
+
+        adaptiveResolutionTimer =
+            0;
+
+        smoothedFrameMs =
+            16.6;
+
+        applyCurrentPixelRatio(
             pixelRatio
         );
-
-        graphicsPipeline
-            .setPixelRatio(
-                pixelRatio
-            );
 
         graphicsPipeline
             .setQuality(
@@ -1154,6 +1270,11 @@ function animate() {
 
     cameraSystem
         .enforceBeforeRender?.();
+
+    updateAdaptiveResolution(
+        delta,
+        paused
+    );
 
     graphicsPipeline.render(
         delta

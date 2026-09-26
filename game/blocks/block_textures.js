@@ -749,7 +749,7 @@ function createMaterial(
         );
 
     const isGentlePlant =
-        /\/(?:short_grass|short_dry_grass|tall_grass|tall_dry_grass|fern|large_fern|cactus_flower|dandelion|poppy|cornflower|azure_bluet|blue_orchid|oxeye_daisy|allium|lily_of_the_valley|wildflowers(?:_stem)?|sunflower_(?:top|bottom|front|back)|torchflower|(?:red|orange|pink|white)_tulip)\.png$/
+        /\/(?:short_grass|short_dry_grass|tall_grass|tall_dry_grass|fern|large_fern|cactus_flower|dandelion|poppy|cornflower|azure_bluet|blue_orchid|oxeye_daisy|allium|lily_of_the_valley|wildflowers(?:_stem)?|sunflower_(?:top|bottom|front|back)|torchflower|lilac_(?:top|bottom)|peony_(?:top|bottom)|rose_bush_(?:top|bottom)|(?:red|orange|pink|white)_tulip)\.png$/
             .test(
                 normalizedPath
             );

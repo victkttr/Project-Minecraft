@@ -13,13 +13,13 @@ import {
 } from './underground.js';
 
 const VILLAGE_REGION_SIZE =
-    176;
+    164;
 
 const VILLAGE_RADIUS =
-    50;
+    58;
 
 const VILLAGE_CHANCE =
-    0.34;
+    0.42;
 
 const LANDMARK_REGION_SIZE =
     128;
@@ -734,7 +734,7 @@ function createVillageCandidate(
 
     if (
         spread >
-        8
+        10
     ) {
 
         return null;
@@ -5574,13 +5574,29 @@ function buildFarm(
                 0.08
             ) {
 
+                const cropRoll =
+                    random2D(
+                        world.x,
+                        world.z,
+                        52011
+                    );
+
+                const cropType =
+                    cropRoll < 0.52
+                        ? 'wheat_stage7'
+                        : cropRoll < 0.72
+                            ? 'carrots_stage3'
+                            : cropRoll < 0.88
+                                ? 'potatoes_stage3'
+                                : 'beetroots_stage3';
+
                 setLocal(
                     writer,
                     transform,
                     x,
                     baseY + 1,
                     z,
-                    'wheat_stage7'
+                    cropType
                 );
 
             }
@@ -5994,6 +6010,46 @@ function getVillagePlots(
             width: 9,
             depth: 7,
             role: 'house'
+        },
+
+        {
+            x: -36,
+            z: 10,
+            facing: 3,
+            width: 9,
+            depth: 7,
+            role: 'house',
+            chimney: true
+        },
+
+        {
+            x: 36,
+            z: 13,
+            facing: 1,
+            width: 9,
+            depth: 7,
+            role: 'house'
+        },
+
+        {
+            x: -17,
+            z: -28,
+            facing: 0,
+            width: 9,
+            depth: 7,
+            role: 'workshop',
+            chimney: true,
+            stoneLower: true
+        },
+
+        {
+            x: 16,
+            z: -24,
+            facing: 0,
+            width: 9,
+            depth: 7,
+            role: 'house',
+            porch: true
         }
 
     ];
@@ -6171,6 +6227,26 @@ function buildVillage(
             .marketB
     );
 
+    buildMarketStall(
+        writer,
+        village,
+        -14,
+        11,
+        1,
+        village.palette
+            .marketA
+    );
+
+    buildMarketStall(
+        writer,
+        village,
+        15,
+        11,
+        3,
+        village.palette
+            .marketA
+    );
+
     const farmX =
         village.variant %
             2 ===
@@ -6188,6 +6264,15 @@ function buildVillage(
         farmZ,
         13,
         11
+    );
+
+    buildFarm(
+        writer,
+        village,
+        -farmX,
+        farmZ + 6,
+        11,
+        9
     );
 
     buildRoadPolyline(
@@ -6216,6 +6301,30 @@ function buildVillage(
         0
     );
 
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [0, 16],
+            [
+                -farmX *
+                    0.38,
+                26
+            ],
+            [
+                -farmX *
+                    0.66,
+                34
+            ],
+            [
+                -farmX,
+                farmZ + 6
+            ]
+        ],
+        0
+    );
+
     buildHayPile(
         writer,
         village,
@@ -6226,6 +6335,16 @@ function buildVillage(
             : -20,
 
         35
+    );
+
+    buildHayPile(
+        writer,
+        village,
+        farmX >
+            0
+            ? -22
+            : 22,
+        41
     );
 
     const lights = [
@@ -6240,7 +6359,13 @@ function buildVillage(
         [12, 24],
 
         [-25, -20],
-        [27, -18]
+        [27, -18],
+
+        [-34, 10],
+        [34, 12],
+
+        [-14, 35],
+        [15, 38]
 
     ];
 
