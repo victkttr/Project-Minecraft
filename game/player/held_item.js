@@ -555,35 +555,23 @@ function createPresentedObject(type, firstPerson, hand = 'right') {
     root.name = `held-${id}`;
     root.userData.itemPresentation = category;
 
-    // HANDHELD tools are now grip-driven. The previous V14 path stacked a
-    // Minecraft display transform on top of an improvised coordinate bridge,
-    // but omitted the vanilla ItemInHandLayer/first-person hand transforms.
-    // That centered the sprite on the wrist and then rotated it sideways.
-    //
-    // The generated geometry itself is already correct; anchor the actual
-    // handle pixel to the palm and give the entire tool one calibrated frame.
-    // This keeps exactly ONE sword/tool mesh and makes the blade/head extend
-    // forward from the hand in third person and toward screen center in FP.
+    // PvP Update follow-up:
+    // Keep swords/tools on the same vanilla-style presentation pipeline used
+    // by other items instead of forcing a combat-specific grip socket. This
+    // restores the normal idle pose, keeps the held object stable from front /
+    // side / back views, and makes swords behave visually like pickaxes.
+    const visualPivot = new THREE.Group();
+    visualPivot.name = 'minecraft-item-visual-pivot';
+    visualPivot.add(visual);
+
     if (
-        category === ITEM_PRESENTATION.HANDHELD
+        category === ITEM_PRESENTATION.HANDHELD &&
+        (id.endsWith('_axe') || id.endsWith('_hoe'))
     ) {
-        applyHandheldGripTransform(
-            root,
-            firstPerson,
-            hand
-        );
-
-        root.add(
-            visual
-        );
-
-        if (firstPerson) {
-            prepareFirstPersonObject(
-                root
-            );
-        }
-
-        return root;
+        // Axe and hoe sprites look reversed with the generic tool frame unless
+        // their front/back face is flipped. Rotating around the grip origin
+        // preserves the hand position while correcting the silhouette.
+        visualPivot.rotation.y = Math.PI;
     }
 
     const palm = new THREE.Group();
@@ -619,7 +607,7 @@ function createPresentedObject(type, firstPerson, hand = 'right') {
         )
     );
 
-    displayRoot.add(visual);
+    displayRoot.add(visualPivot);
 
     if (firstPerson) prepareFirstPersonObject(root);
     return root;

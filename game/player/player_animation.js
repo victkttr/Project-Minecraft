@@ -3209,30 +3209,20 @@ export function createPlayerAnimationController({
 
         }
 
-        // Weapon-ready stance is deliberately separate from the normal
-        // Minecraft item pose. It keeps the blade clear of the torso and gives
-        // attacks a readable anticipation pose without changing tool mining.
         if (
             input.holdingItem &&
             !input.swimming &&
             !state.action
         ) {
-            const weaponProfile = getWeaponProfile(input.heldItem);
-            if (weaponProfile) {
-                pose.bones.body.ry -= 0.075;
-                pose.bones.rightArm.rx = pose.bones.rightArm.rx * 0.24 - 0.70;
-                pose.bones.rightArm.ry = -0.18;
-                pose.bones.rightArm.rz = -0.10;
-                pose.bones.leftArm.rx *= 0.42;
-                pose.bones.leftArm.rz -= 0.06;
-            }
-            else {
-                pose.bones.rightArm.rx =
-                    pose.bones.rightArm.rx *
-                        0.5 -
-                    Math.PI / 10;
-                pose.bones.rightArm.ry = 0;
-            }
+            // Keep the vanilla/normal body posture while an item is equipped.
+            // Combat attacks still use their dedicated action clips, but the
+            // idle stance no longer twists the torso or forces a sword-ready
+            // pose. This matches the user's requested neutral hold.
+            pose.bones.rightArm.rx =
+                pose.bones.rightArm.rx *
+                    0.5 -
+                Math.PI / 10;
+            pose.bones.rightArm.ry = 0;
         }
 
         if (
@@ -3541,14 +3531,8 @@ export function createPlayerAnimationController({
 
         }
 
-        if (getWeaponProfile(input.heldItem) && !state.action) {
-            x += 0.035;
-            y += 0.018;
-            z -= 0.045;
-            armX -= 0.10;
-            armY -= 0.10;
-            armZ += 0.055;
-        }
+        // Keep the first-person hand in the normal held-item pose while
+        // idle. Attack animations still drive the weapon during combat.
 
         handModel.position.set(
             x,
