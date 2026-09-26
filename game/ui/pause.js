@@ -12,11 +12,6 @@ import {
     disposePlayerModel
 } from '../player/player_model.js';
 
-import {
-    setMusicVolume,
-    setSoundVolume
-} from '../audio/sound.js';
-
 let paused =
     false;
 
@@ -161,36 +156,6 @@ pauseMenu.innerHTML = `
 
                         <small>
                             Return to the world
-                        </small>
-
-                    </span>
-
-                    <span class="pause-action-arrow">
-                        ›
-                    </span>
-
-                </button>
-
-                <button
-                    id="advancements-button"
-                    class="pause-action pause-action-journey"
-                    type="button"
-                >
-
-                    <span class="pause-action-icon">
-                        ✦
-                    </span>
-
-                    <span class="pause-action-copy">
-
-                        <strong>
-                            JOURNEY
-                        </strong>
-
-                        <small>
-                            <span id="pause-journey-progress">Conquistas</span>
-                            <span class="pause-journey-separator">•</span>
-                            <span id="pause-journey-level">Nível 0</span>
                         </small>
 
                     </span>
@@ -607,29 +572,7 @@ function loadSettings() {
 
 }
 
-function applyAudioSettings() {
-
-    setMusicVolume(
-        THREE.MathUtils.clamp(
-            Number(settings.musicVolume) / 100,
-            0,
-            1
-        )
-    );
-
-    setSoundVolume(
-        THREE.MathUtils.clamp(
-            Number(settings.soundVolume) / 100,
-            0,
-            1
-        )
-    );
-
-}
-
 function saveSettings() {
-
-    applyAudioSettings();
 
     localStorage.setItem(
 
@@ -1641,11 +1584,25 @@ graphicsButton.addEventListener(
 
     () => {
 
+        const modes =
+            [
+                'Fast',
+                'Fancy',
+                'Cinematic'
+            ];
+
+        const currentIndex =
+            modes.indexOf(
+                settings.graphics
+            );
+
         settings.graphics =
-            settings.graphics ===
-            'Fancy'
-                ? 'Fast'
-                : 'Fancy';
+            modes[
+                (
+                    currentIndex + 1
+                ) %
+                modes.length
+            ];
 
         updateVideoUI();
 
@@ -2142,8 +2099,6 @@ export function setupPause(
     dispatchPauseState();
 
     applyFOV();
-
-    applyAudioSettings();
 
     applyLightingSettings();
 

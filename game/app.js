@@ -25,6 +25,10 @@ import {
     setWeather
 } from './world/lighting.js';
 
+import {
+    createGraphicsPipeline
+} from './world/graphics_pipeline.js';
+
 import * as pauseSystem from './ui/pause.js';
 
 import {
@@ -39,7 +43,8 @@ import {
 
 import {
     updateEnvironmentMaterials,
-    waitForBlockTexturesReady
+    waitForBlockTexturesReady,
+    setBlockMaterialQuality
 } from './blocks/block_textures.js';
 
 import {
@@ -232,6 +237,13 @@ renderer.shadowMap.needsUpdate =
 document.body.appendChild(
     renderer.domElement
 );
+
+const graphicsPipeline =
+    createGraphicsPipeline({
+        renderer,
+        scene,
+        camera
+    });
 
 const world =
     createWorld(
@@ -662,44 +674,104 @@ function applyPerformanceSettings() {
         previousGraphicsMode =
             graphics;
 
-        const fast =
+        const normalizedGraphics =
             String(
                 graphics
-            )
-                .toLowerCase() ===
+            ).toLowerCase();
+
+        const fast =
+            normalizedGraphics ===
             'fast';
 
-        renderer.setPixelRatio(
-            Math.min(
-                window.devicePixelRatio ||
-                1,
+        const cinematic =
+            normalizedGraphics ===
+            'cinematic';
 
+        const devicePixelRatio =
+            window.devicePixelRatio ||
+            1;
+
+        const width =
+            Math.max(
+                1,
+                window.innerWidth || 1
+            );
+
+        // Cinematic raises geometric resolution, but keeps a sane cap on
+        // very high-resolution displays so the post stack does not allocate
+        // absurdly large half-float buffers.
+        const cinematicPixelCap =
+            width >= 2200
+                ? 1.18
+                : width >= 1600
+                    ? 1.28
+                    : 1.40;
+
+        const pixelRatio =
+            Math.min(
+                devicePixelRatio,
                 fast
                     ? 0.75
-                    : 1
-            )
+                    : cinematic
+                        ? cinematicPixelCap
+                        : 1
+            );
+
+        renderer.setPixelRatio(
+            pixelRatio
+        );
+
+        graphicsPipeline
+            .setPixelRatio(
+                pixelRatio
+            );
+
+        graphicsPipeline
+            .setQuality(
+                cinematic
+                    ? 'Cinematic'
+                    : fast
+                        ? 'Fast'
+                        : 'Fancy'
+            );
+
+        setBlockMaterialQuality(
+            cinematic
+                ? 'Cinematic'
+                : fast
+                    ? 'Fast'
+                    : 'Fancy',
+            renderer
         );
 
         shadowRefreshInterval =
             fast
                 ? 0.25
-                : 0.12;
+                : cinematic
+                    ? 1 / 30
+                    : 0.10;
 
         setShadowQuality(
             lighting,
 
             fast
                 ? 1024
-                : 2048
+                : cinematic
+                    ? 4096
+                    : 2048
         );
 
-        // Point lights são um dos custos mais altos à noite em GPUs fracas.
-        // No modo Fast mantemos as três fontes locais mais próximas; no Fancy
-        // o limite original continua disponível.
+        // Local PointLights are now the coloured/specular near-field layer;
+        // voxel block-light remains the structural light. Cinematic can keep
+        // more nearby emitters without making every torch cast a shadow map.
         lighting.localLights?.forEach(
             (light, index) => {
                 light.visible =
-                    !fast || index < 3;
+                    fast
+                        ? index < 3
+                        : cinematic
+                            ? index < 10
+                            : index < 7;
             }
         );
 
@@ -975,9 +1047,8 @@ function animate() {
     cameraSystem
         .enforceBeforeRender?.();
 
-    renderer.render(
-        scene,
-        camera
+    graphicsPipeline.render(
+        delta
     );
 
     // Dedicated first-person pass.  Its projection is fixed, so changing the
@@ -1068,6 +1139,11 @@ window.addEventListener(
             window.innerHeight
         );
 
+        graphicsPipeline.resize(
+            window.innerWidth,
+            window.innerHeight
+        );
+
         applyPerformanceSettings();
 
     }
@@ -1091,6 +1167,9 @@ window.addEventListener(
 
         multiplayerSystem
             ?.dispose?.();
+
+        graphicsPipeline
+            .dispose?.();
 
         cameraSystem
             .dispose();

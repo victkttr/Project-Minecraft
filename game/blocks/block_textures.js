@@ -25,6 +25,291 @@ const blockMaterialCache =
 const instancedResourceCache =
     new WeakMap();
 
+let blockGraphicsMode =
+    'Fancy';
+
+let blockTextureAnisotropy =
+    1;
+
+function normalizeGraphicsMode(
+    mode
+) {
+    const value =
+        String(
+            mode || 'Fancy'
+        ).toLowerCase();
+
+    if (value === 'fast') {
+        return 'Fast';
+    }
+
+    if (value === 'cinematic') {
+        return 'Cinematic';
+    }
+
+    return 'Fancy';
+}
+
+function getSurfaceProfile(
+    normalizedPath
+) {
+    const path =
+        String(
+            normalizedPath || ''
+        ).toLowerCase();
+
+    const isMetalLike =
+        /\/(?:iron|gold|copper|netherite)_block\.png$/.test(path) ||
+        /\/(?:raw_iron|raw_gold|raw_copper)_block\.png$/.test(path) ||
+        (
+            path.includes('copper') &&
+            !path.includes('_ore')
+        );
+
+    const isCrystalLike =
+        path.includes('amethyst') ||
+        path.includes('diamond_block') ||
+        path.includes('emerald_block') ||
+        path.includes('lapis_block') ||
+        path.includes('redstone_block');
+
+    const isPolished =
+        path.includes('polished_') ||
+        path.includes('smooth_') ||
+        path.includes('quartz') ||
+        path.includes('terracotta') ||
+        path.includes('concrete');
+
+    const isWood =
+        /\/(?:.*_(?:log|wood|planks|stem|hyphae)|bamboo_block|stripped_.*)\.png$/.test(path);
+
+    const isSoil =
+        /\/(?:dirt|coarse_dirt|rooted_dirt|mud|clay|gravel|sand|red_sand|soul_sand|soul_soil|farmland.*|grass_block_top|mycelium_top|podzol_top)\.png$/.test(path);
+
+    const isRoughStone =
+        path.includes('cobblestone') ||
+        path.includes('stone_bricks') ||
+        path.includes('deepslate') ||
+        path.includes('tuff') ||
+        path.includes('basalt') ||
+        path.includes('blackstone') ||
+        path.includes('netherrack') ||
+        /\/(?:stone|andesite|diorite|granite|calcite|dripstone_block)\.png$/.test(path);
+
+    const isFabric =
+        path.includes('wool') ||
+        path.includes('carpet');
+
+    if (isMetalLike) {
+        return {
+            roughness: 0.56,
+            metalness: 0.18,
+            bumpScale: 0.020
+        };
+    }
+
+    if (isCrystalLike) {
+        return {
+            roughness: 0.48,
+            metalness: 0.04,
+            bumpScale: 0.014
+        };
+    }
+
+    if (isPolished) {
+        return {
+            roughness: 0.68,
+            metalness: 0.01,
+            bumpScale: 0.018
+        };
+    }
+
+    if (isWood) {
+        return {
+            roughness: 0.80,
+            metalness: 0,
+            bumpScale: 0.030
+        };
+    }
+
+    if (isSoil) {
+        return {
+            roughness: 0.95,
+            metalness: 0,
+            bumpScale: 0.034
+        };
+    }
+
+    if (isRoughStone) {
+        return {
+            roughness: 0.86,
+            metalness: 0,
+            bumpScale: 0.040
+        };
+    }
+
+    if (isFabric) {
+        return {
+            roughness: 0.96,
+            metalness: 0,
+            bumpScale: 0.012
+        };
+    }
+
+    return {
+        roughness: 0.90,
+        metalness: 0,
+        bumpScale: 0.022
+    };
+}
+
+function applyTextureGraphicsQuality(
+    texture
+) {
+    if (!texture) {
+        return;
+    }
+
+    const animatedSheet =
+        Number(
+            texture.userData?.frameCount
+        ) > 1;
+
+    texture.magFilter =
+        THREE.NearestFilter;
+
+    if (
+        blockGraphicsMode === 'Fast' ||
+        animatedSheet
+    ) {
+        texture.minFilter =
+            THREE.NearestFilter;
+
+        texture.anisotropy =
+            1;
+    }
+    else {
+        // Keep nearest-neighbour texels up close while mipmaps/anisotropy
+        // stabilise oblique terrain in the distance. This removes a large
+        // amount of shimmering without blurring the Minecraft pixel art.
+        texture.minFilter =
+            THREE.NearestMipmapLinearFilter;
+
+        texture.anisotropy =
+            blockGraphicsMode === 'Cinematic'
+                ? Math.max(
+                    1,
+                    blockTextureAnisotropy
+                )
+                : Math.max(
+                    1,
+                    Math.min(
+                        4,
+                        blockTextureAnisotropy
+                    )
+                );
+    }
+
+    texture.needsUpdate =
+        true;
+}
+
+function applyMaterialGraphicsQuality(
+    material
+) {
+    if (!material) {
+        return;
+    }
+
+    const sourceTexture =
+        material.userData
+            ?.surfaceTexture ||
+        null;
+
+    const baseBumpScale =
+        Number(
+            material.userData
+                ?.microBumpScale
+        ) || 0;
+
+    const allowBump =
+        Boolean(
+            sourceTexture &&
+            baseBumpScale > 0 &&
+            blockGraphicsMode !== 'Fast' &&
+            !material.transparent &&
+            !material.userData?.isWater &&
+            !material.userData?.isGlass
+        );
+
+    const nextBumpMap =
+        allowBump
+            ? sourceTexture
+            : null;
+
+    if (
+        material.bumpMap !==
+        nextBumpMap
+    ) {
+        material.bumpMap =
+            nextBumpMap;
+
+        material.needsUpdate =
+            true;
+    }
+
+    material.bumpScale =
+        allowBump
+            ? baseBumpScale *
+                (
+                    blockGraphicsMode === 'Cinematic'
+                        ? 1.18
+                        : 0.78
+                )
+            : 0;
+}
+
+export function setBlockMaterialQuality(
+    mode,
+    renderer = null
+) {
+    blockGraphicsMode =
+        normalizeGraphicsMode(
+            mode
+        );
+
+    const maxAnisotropy =
+        Number(
+            renderer?.capabilities
+                ?.getMaxAnisotropy?.()
+        ) || 1;
+
+    blockTextureAnisotropy =
+        Math.max(
+            1,
+            Math.min(
+                8,
+                maxAnisotropy
+            )
+        );
+
+    textureCache.forEach(
+        texture => {
+            applyTextureGraphicsQuality(
+                texture
+            );
+        }
+    );
+
+    materialCache.forEach(
+        material => {
+            applyMaterialGraphicsQuality(
+                material
+            );
+        }
+    );
+}
+
 function enableVoxelAmbientMaterial(
     material
 ) {
@@ -279,6 +564,10 @@ function configureVerticalTextureSheet(
         );
     }
 
+    applyTextureGraphicsQuality(
+        texture
+    );
+
     texture.needsUpdate = true;
 }
 
@@ -330,14 +619,12 @@ function loadTexture(
             finishReady
         );
 
-    texture.magFilter =
-        THREE.NearestFilter;
-
-    texture.minFilter =
-        THREE.NearestFilter;
-
     texture.colorSpace =
         THREE.SRGBColorSpace;
+
+    applyTextureGraphicsQuality(
+        texture
+    );
 
     textureCache.set(
         path,
@@ -437,6 +724,13 @@ function createMaterial(
             'glass'
         );
 
+    const isPlantLike =
+        isGentlePlant ||
+        /\/(?:wheat|carrots|potatoes|beetroots|nether_wart|sweet_berry_bush|sugar_cane|.*_sapling|.*_mushroom|vine|cave_vines|twisting_vines|weeping_vines|kelp|seagrass|lily_pad).*\.png$/
+            .test(
+                normalizedPath
+            );
+
     const isLanternCutout =
         /\/(?:lantern|soul_lantern|copper_lantern|exposed_copper_lantern|weathered_copper_lantern|oxidized_copper_lantern)\.png$/
             .test(
@@ -512,6 +806,11 @@ function createMaterial(
         isWater ||
         isGlass;
 
+    const surfaceProfile =
+        getSurfaceProfile(
+            normalizedPath
+        );
+
     const material =
         new THREE.MeshStandardMaterial({
 
@@ -520,18 +819,24 @@ function createMaterial(
 
             roughness:
                 isWater
-                    ? 0.38
+                    ? 0.34
 
                     : isGlass
-                        ? 0.18
+                        ? 0.16
 
                         : isEmitter
-                            ? 0.72
+                            ? Math.min(
+                                0.70,
+                                surfaceProfile.roughness
+                            )
 
-                            : 0.94,
+                            : surfaceProfile.roughness,
 
             metalness:
-                0,
+                isWater ||
+                isGlass
+                    ? 0
+                    : surfaceProfile.metalness,
 
             transparent:
                 translucent,
@@ -564,6 +869,26 @@ function createMaterial(
                 true
 
         });
+
+    material.userData =
+        material.userData || {};
+
+    material.userData.surfaceTexture =
+        texture;
+
+    material.userData.microBumpScale =
+        isWater ||
+        isGlass ||
+        isLeaves ||
+        isPlantLike ||
+        isLanternCutout ||
+        isTorchCutout
+            ? 0
+            : surfaceProfile.bumpScale;
+
+    applyMaterialGraphicsQuality(
+        material
+    );
 
     if (isWater) {
 

@@ -5588,6 +5588,16 @@ export function setShadowQuality(
             size
         );
 
+    const hardwareLimit =
+        Math.max(
+            1024,
+            Number(
+                lighting.renderer
+                    ?.capabilities
+                    ?.maxTextureSize
+            ) || 2048
+        );
+
     const safeSize =
         THREE.MathUtils.clamp(
 
@@ -5601,7 +5611,10 @@ export function setShadowQuality(
 
             256,
 
-            2048
+            Math.min(
+                4096,
+                hardwareLimit
+            )
 
         );
 
@@ -5612,6 +5625,60 @@ export function setShadowQuality(
             safeSize,
             safeSize
         );
+
+    const shadowCamera =
+        lighting.sun
+            .shadow
+            .camera;
+
+    const cinematic =
+        safeSize >= 4096;
+
+    const fast =
+        safeSize <= 1024;
+
+    const shadowHalfWidth =
+        cinematic
+            ? 34
+            : fast
+                ? 42
+                : 38;
+
+    shadowCamera.left =
+        -shadowHalfWidth;
+
+    shadowCamera.right =
+        shadowHalfWidth;
+
+    shadowCamera.top =
+        shadowHalfWidth;
+
+    shadowCamera.bottom =
+        -shadowHalfWidth;
+
+    lighting.sun.shadow.bias =
+        cinematic
+            ? -0.000055
+            : fast
+                ? -0.00010
+                : -0.00008;
+
+    lighting.sun.shadow.normalBias =
+        cinematic
+            ? 0.0095
+            : fast
+                ? 0.018
+                : 0.014;
+
+    lighting.sun.shadow.radius =
+        cinematic
+            ? 1.10
+            : fast
+                ? 1.45
+                : 1.35;
+
+    shadowCamera
+        .updateProjectionMatrix();
 
     if (
         lighting.sun
