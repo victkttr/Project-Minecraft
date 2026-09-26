@@ -769,7 +769,6 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 </div>
             </section>
 
-            <div class="mc-inventory-hint">Shift+clique move rápido • Q descarta 1 • Ctrl+Q descarta a pilha • clique fora descarta o cursor</div>
         </div>`;
     document.body.appendChild(root);
 
@@ -819,7 +818,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         ) ? 332 : (showingCreative ? 272 : 332);
 
         const extraTop = showingCreative ? 46 : 12;
-        const extraBottom = 42;
+        const extraBottom = 12;
         const availableWidth = Math.max(280, window.innerWidth - 28);
         const availableHeight = Math.max(260, window.innerHeight - 28);
         const widthScale = availableWidth / logicalWidth;
@@ -1128,6 +1127,64 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         return amount;
     }
 
+    function placeRightDragSlot(slots, index, element = null) {
+        if (
+            !dragState ||
+            dragState.button !== 2 ||
+            !dragState.dragging ||
+            !cursor ||
+            cursor.count <= 0 ||
+            !canAcceptCursor(slots, index)
+        ) {
+            return false;
+        }
+
+        if (
+            dragState.visited.some(
+                entry => entry.slots === slots && entry.index === index
+            )
+        ) {
+            return false;
+        }
+
+        dragState.visited.push({
+            slots,
+            index,
+            key: `${dragState.visited.length}:${index}`
+        });
+
+        const changed =
+            placeCursorAmount(
+                slots,
+                index,
+                1
+            ) > 0;
+
+        if (!changed) {
+            return false;
+        }
+
+        dirty = true;
+
+        if (element) {
+            renderStack(
+                element,
+                slots[index]
+            );
+        }
+
+        if (cursor && cursor.count <= 0) {
+            cursor = null;
+            cursorCreativeSpawned = false;
+        }
+
+        updateCursor(
+            lastPointerEvent
+        );
+
+        return true;
+    }
+
     function finishCursorDrag() {
         if (!dragState || !cursor || !dragState.visited.length) return false;
         let changed = false;
@@ -1236,7 +1293,23 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
         el.addEventListener('mouseenter', () => {
             hoveredSlot = { slots, index };
-            rememberDragSlot(slots, index);
+
+            if (
+                dragState?.button === 2 &&
+                dragState.dragging
+            ) {
+                placeRightDragSlot(
+                    slots,
+                    index,
+                    el
+                );
+            }
+            else {
+                rememberDragSlot(
+                    slots,
+                    index
+                );
+            }
         });
 
         el.addEventListener('mouseleave', () => {
@@ -1271,9 +1344,19 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                     index,
                     startX: event.clientX,
                     startY: event.clientY,
-                    dragging: false,
+                    dragging: event.button === 2,
+                    liveRightPlacement: event.button === 2,
                     visited: []
                 };
+
+                if (event.button === 2) {
+                    placeRightDragSlot(
+                        slots,
+                        index,
+                        el
+                    );
+                }
+
                 return;
             }
 
@@ -2142,7 +2225,11 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         if (!dragState) return;
         const pending = dragState;
 
-        if (pending.dragging) {
+        if (pending.liveRightPlacement) {
+            // Right-button drag commits one item as each slot is entered.
+            // Nothing else is applied on release, avoiding a duplicate placement.
+        }
+        else if (pending.dragging) {
             finishCursorDrag();
         }
         else {

@@ -2922,7 +2922,7 @@ body.game-chat-open #hud {
 }
 
 #mc-inventory-root[data-panel="inventory"] .mc-inventory-header {
-    top: 146px;
+    top: 158px;
 }
 
 #mc-mode-label {
@@ -3577,4 +3577,10 @@ body.inventory-open #weapon-view {
 .mc-creative-panel.mc-creative-inventory-mode .mc-creative-scrollbar,
 .mc-creative-inventory-view:not([hidden]) ~ .mc-creative-scrollbar {
     display: none;
+}
+
+
+/* V3.13.2: tips removed from container GUIs. */
+.mc-inventory-hint {
+    display: none !important;
 }
