@@ -755,6 +755,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                     </div>
 
                     <div id="mc-creative-catalog" class="mc-creative-catalog" role="grid"></div>
+                    <div id="mc-creative-scrollbar" class="mc-creative-scrollbar" aria-hidden="true">
+                        <div id="mc-creative-scroll-thumb" class="mc-creative-scroll-thumb"></div>
+                    </div>
                     <div id="mc-creative-hotbar" class="mc-slot-grid mc-hotbar-grid mc-creative-hotbar"></div>
 
                     <div id="mc-creative-inventory-view" class="mc-creative-inventory-view" hidden>
@@ -784,6 +787,8 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     const creativeTitle = root.querySelector('#mc-creative-title');
     const creativeSearchInput = root.querySelector('#mc-creative-search');
     const creativeCatalogEl = root.querySelector('#mc-creative-catalog');
+    const creativeScrollbar = root.querySelector('#mc-creative-scrollbar');
+    const creativeScrollThumb = root.querySelector('#mc-creative-scroll-thumb');
     const creativeHotbar = root.querySelector('#mc-creative-hotbar');
     const creativeInventoryView = root.querySelector('#mc-creative-inventory-view');
     const creativeInventoryGrid = root.querySelector('#mc-creative-inventory-grid');
@@ -794,6 +799,91 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     const cursorEl = document.createElement('div');
     cursorEl.id = 'mc-cursor-stack';
     document.body.appendChild(cursorEl);
+
+    const CREATIVE_ROW_HEIGHT = 36;
+    const CREATIVE_VISIBLE_ROWS = 5;
+    let creativeScrollAnimation = 0;
+    let creativeScrollTarget = 0;
+    let creativeThumbDrag = null;
+
+    function syncInventoryScale() {
+        const showingCreative = (
+            mode === 'creative' &&
+            currentPanel === 'inventory'
+        );
+
+        const logicalWidth = showingCreative ? 390 : 352;
+        const screenHeight = (
+            currentPanel === 'chest' ||
+            currentPanel === 'barrel'
+        ) ? 332 : (showingCreative ? 272 : 332);
+
+        const extraTop = showingCreative ? 46 : 12;
+        const extraBottom = 42;
+        const availableWidth = Math.max(280, window.innerWidth - 28);
+        const availableHeight = Math.max(260, window.innerHeight - 28);
+        const widthScale = availableWidth / logicalWidth;
+        const heightScale = availableHeight / (screenHeight + extraTop + extraBottom);
+        const scale = THREE.MathUtils.clamp(
+            Math.min(widthScale, heightScale, 1.35),
+            0.58,
+            1.35
+        );
+
+        root.style.setProperty('--mc-gui-scale', scale.toFixed(4));
+    }
+
+    function getCreativeMaxScroll() {
+        return Math.max(0, creativeCatalogEl.scrollHeight - creativeCatalogEl.clientHeight);
+    }
+
+    function snapCreativeScroll(value, { smooth = true } = {}) {
+        const maxScroll = getCreativeMaxScroll();
+        const row = THREE.MathUtils.clamp(
+            Math.round((Number(value) || 0) / CREATIVE_ROW_HEIGHT),
+            0,
+            Math.ceil(maxScroll / CREATIVE_ROW_HEIGHT)
+        );
+        const target = Math.min(maxScroll, row * CREATIVE_ROW_HEIGHT);
+        creativeScrollTarget = target;
+
+        if (smooth && 'scrollTo' in creativeCatalogEl) {
+            creativeCatalogEl.scrollTo({ top: target, behavior: 'smooth' });
+        }
+        else {
+            creativeCatalogEl.scrollTop = target;
+        }
+    }
+
+    function updateCreativeScrollbar() {
+        if (!creativeScrollbar || !creativeScrollThumb) return;
+
+        const maxScroll = getCreativeMaxScroll();
+        const trackHeight = creativeScrollbar.clientHeight || 180;
+        const totalHeight = Math.max(creativeCatalogEl.scrollHeight, creativeCatalogEl.clientHeight);
+        const viewportRatio = totalHeight > 0
+            ? creativeCatalogEl.clientHeight / totalHeight
+            : 1;
+        const thumbHeight = Math.max(28, Math.round(trackHeight * viewportRatio));
+        const travel = Math.max(0, trackHeight - thumbHeight);
+        const progress = maxScroll > 0
+            ? THREE.MathUtils.clamp(creativeCatalogEl.scrollTop / maxScroll, 0, 1)
+            : 0;
+
+        creativeScrollbar.classList.toggle('disabled', maxScroll <= 0);
+        creativeScrollThumb.style.height = `${thumbHeight}px`;
+        creativeScrollThumb.style.transform = `translateY(${Math.round(progress * travel)}px)`;
+    }
+
+    function resetCreativeScroll() {
+        if (creativeScrollAnimation) cancelAnimationFrame(creativeScrollAnimation);
+        creativeScrollAnimation = requestAnimationFrame(() => {
+            creativeScrollTarget = 0;
+            creativeCatalogEl.scrollTop = 0;
+            updateCreativeScrollbar();
+            creativeScrollAnimation = 0;
+        });
+    }
 
     function dispatchUiState() {
         window.dispatchEvent(new CustomEvent('project-minecraft-ui-state', {
@@ -1453,6 +1543,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 creativeSearchInput.value = '';
             }
             renderCreative();
+            resetCreativeScroll();
             if (creativeCategory === 'search') {
                 requestAnimationFrame(() => creativeSearchInput.focus());
             }
@@ -1608,6 +1699,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
         creativeCatalogEl.appendChild(fragment);
         renderCreativeHotbar();
+        requestAnimationFrame(updateCreativeScrollbar);
         syncPlayerPreviewMount();
     }
 
@@ -1685,7 +1777,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         document.body.classList.add('inventory-open');
         document.exitPointerLock?.();
         dispatchUiState();
+        syncInventoryScale();
         renderAll();
+        requestAnimationFrame(syncInventoryScale);
     }
 
     function close({ restorePointerLock = true } = {}) {
@@ -1948,6 +2042,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         creativeSearch = event.target.value || '';
         if (creativeSearch) creativeCategory = 'search';
         renderCreative();
+        resetCreativeScroll();
     });
 
     creativeSearchInput.addEventListener('keydown', event => {
@@ -1964,7 +2059,56 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
     });
 
+    creativeCatalogEl.addEventListener('wheel', event => {
+        if (creativeCatalogEl.hidden) return;
+        event.preventDefault();
+        event.stopPropagation();
+
+        const direction = Math.sign(event.deltaY || event.deltaX);
+        if (!direction) return;
+
+        const currentRow = Math.round(creativeScrollTarget / CREATIVE_ROW_HEIGHT);
+        snapCreativeScroll((currentRow + direction) * CREATIVE_ROW_HEIGHT);
+    }, { passive: false });
+
+    creativeCatalogEl.addEventListener('scroll', () => {
+        updateCreativeScrollbar();
+    }, { passive: true });
+
+    creativeScrollThumb?.addEventListener('mousedown', event => {
+        if (creativeScrollbar.classList.contains('disabled')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        creativeThumbDrag = {
+            startY: event.clientY,
+            startScroll: creativeCatalogEl.scrollTop
+        };
+    });
+
+    creativeScrollbar?.addEventListener('mousedown', event => {
+        if (event.target === creativeScrollThumb || creativeScrollbar.classList.contains('disabled')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = creativeScrollbar.getBoundingClientRect();
+        const ratio = THREE.MathUtils.clamp((event.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+        snapCreativeScroll(getCreativeMaxScroll() * ratio);
+    });
+
     document.addEventListener('mousemove', event => {
+        if (creativeThumbDrag && creativeScrollbar && creativeScrollThumb) {
+            const trackHeight = creativeScrollbar.clientHeight || 180;
+            const thumbHeight = creativeScrollThumb.offsetHeight || 28;
+            const travel = Math.max(1, trackHeight - thumbHeight);
+            const maxScroll = getCreativeMaxScroll();
+            const delta = event.clientY - creativeThumbDrag.startY;
+            creativeCatalogEl.scrollTop = THREE.MathUtils.clamp(
+                creativeThumbDrag.startScroll + (delta / travel) * maxScroll,
+                0,
+                maxScroll
+            );
+            creativeScrollTarget = creativeCatalogEl.scrollTop;
+        }
+
         lastPointerEvent = event;
         updateCursor(event);
         if (root.classList.contains('open')) {
@@ -1990,6 +2134,11 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     });
 
     document.addEventListener('mouseup', event => {
+        if (creativeThumbDrag) {
+            creativeThumbDrag = null;
+            snapCreativeScroll(creativeCatalogEl.scrollTop, { smooth: false });
+        }
+
         if (!dragState) return;
         const pending = dragState;
 
@@ -2112,12 +2261,19 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     }, { passive: true });
 
     root.addEventListener('contextmenu', event => event.preventDefault());
+    window.addEventListener('resize', () => {
+        if (root.classList.contains('open')) {
+            syncInventoryScale();
+            requestAnimationFrame(updateCreativeScrollbar);
+        }
+    }, { passive: true });
     window.addEventListener('beforeunload', save);
     window.addEventListener('pagehide', () => playerPreview.dispose(), { once: true });
 
     player.userData.gameMode = mode;
     document.body.classList.toggle('creative-mode', mode === 'creative');
     creativeScreen.hidden = true;
+    syncInventoryScale();
     renderAll();
 
     return {

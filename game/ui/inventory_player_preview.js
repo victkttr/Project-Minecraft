@@ -93,7 +93,7 @@ export function createInventoryPlayerPreview() {
         previewScene.add(previewModel);
         previewParts = getPlayerModelParts(previewModel);
         previewModel.position.y = 0;
-        previewModel.rotation.y = Math.PI;
+        previewModel.rotation.y = 0;
         renderNow();
     }
 
@@ -122,8 +122,8 @@ export function createInventoryPlayerPreview() {
         const nx = THREE.MathUtils.clamp((clientX - centerX) / Math.max(40, rect.width), -1.6, 1.6);
         const ny = THREE.MathUtils.clamp((clientY - centerY) / Math.max(60, rect.height), -1.4, 1.4);
 
-        targetYaw = -nx * 0.56;
-        targetPitch = -ny * 0.26;
+        targetYaw = nx * 0.56;
+        targetPitch = ny * 0.26;
     }
 
     function renderNow() {
@@ -138,15 +138,15 @@ export function createInventoryPlayerPreview() {
         currentYaw = THREE.MathUtils.lerp(currentYaw, targetYaw, blend);
         currentPitch = THREE.MathUtils.lerp(currentPitch, targetPitch, blend);
 
-        previewModel.rotation.y = Math.PI + currentYaw * 0.58;
+        previewModel.rotation.y = currentYaw * 0.48;
 
         if (previewParts?.head) {
-            previewParts.head.rotation.y = currentYaw * 0.6;
+            previewParts.head.rotation.y = currentYaw * 0.72;
             previewParts.head.rotation.x = THREE.MathUtils.clamp(currentPitch, -0.35, 0.32);
         }
 
         if (previewParts?.body) {
-            previewParts.body.rotation.y = currentYaw * 0.08;
+            previewParts.body.rotation.y = currentYaw * 0.14;
         }
 
         if (previewParts?.rightArm) {

@@ -3495,3 +3495,86 @@ body.inventory-open #weapon-view {
 #mc-inventory-root[data-panel="barrel"] .mc-hotbar-grid {
     top: 284px;
 }
+
+
+/* ================================================================
+   V3.13.1 - Responsive container GUI + snapped Creative grid
+   ================================================================ */
+#mc-inventory-root .mc-inventory-window {
+    transform: scale(var(--mc-gui-scale, 1));
+    transform-origin: center center;
+    will-change: transform;
+}
+
+/* The V3.13 media rule used a fixed .84 scale. V3.13.1 lets JS calculate
+   the exact scale from the current viewport instead. */
+@media (max-width: 620px), (max-height: 560px) {
+    #mc-inventory-root .mc-inventory-window,
+    #mc-inventory-root.creative-inventory .mc-inventory-window {
+        transform: scale(var(--mc-gui-scale, 1));
+    }
+}
+
+.mc-creative-catalog {
+    width: 324px;
+    padding-right: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    scroll-behavior: smooth;
+    scroll-snap-type: y mandatory;
+}
+
+.mc-creative-catalog::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+
+.mc-creative-item {
+    scroll-snap-align: start;
+}
+
+.mc-creative-scrollbar {
+    position: absolute;
+    z-index: 11;
+    left: 356px;
+    top: 36px;
+    width: 18px;
+    height: 180px;
+    box-sizing: border-box;
+    background: rgba(62, 62, 62, .82);
+    border: 2px solid;
+    border-color: #555 #d8d8d8 #d8d8d8 #555;
+    cursor: pointer;
+}
+
+.mc-creative-scrollbar.disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+.mc-creative-scroll-thumb {
+    position: absolute;
+    left: 1px;
+    top: 1px;
+    width: 12px;
+    min-height: 28px;
+    box-sizing: border-box;
+    background: #c6c6c6;
+    border: 2px solid;
+    border-color: #fff #555 #555 #fff;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+    cursor: grab;
+    will-change: transform, height;
+}
+
+.mc-creative-scroll-thumb:active {
+    cursor: grabbing;
+    background: #d4d4d4;
+}
+
+.mc-creative-panel.mc-creative-inventory-mode .mc-creative-scrollbar,
+.mc-creative-inventory-view:not([hidden]) ~ .mc-creative-scrollbar {
+    display: none;
+}
