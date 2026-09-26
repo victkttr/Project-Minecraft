@@ -3122,11 +3122,11 @@ function getLocalLightDefinition(
             // mainly for warm local color/specular, so it can use a more
             // physical falloff without blowing out the wall next to a torch.
             distance:
-                2.8 +
-                safeLevel * 0.42,
+                3.8 +
+                safeLevel * 0.52,
 
             decay:
-                1.35
+                1.24
 
         };
 

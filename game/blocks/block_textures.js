@@ -31,6 +31,9 @@ let blockGraphicsMode =
 let blockTextureAnisotropy =
     1;
 
+let blockSmoothLightingEnabled =
+    true;
+
 function normalizeGraphicsMode(
     mode
 ) {
@@ -271,12 +274,17 @@ function applyMaterialGraphicsQuality(
 
 export function setBlockMaterialQuality(
     mode,
-    renderer = null
+    renderer = null,
+    options = {}
 ) {
     blockGraphicsMode =
         normalizeGraphicsMode(
             mode
         );
+
+    blockSmoothLightingEnabled =
+        options?.smoothLighting !==
+        false;
 
     const maxAnisotropy =
         Number(
@@ -306,6 +314,18 @@ export function setBlockMaterialQuality(
             applyMaterialGraphicsQuality(
                 material
             );
+
+            if (
+                material?.userData
+                    ?.voxelSmoothLightingUniform
+            ) {
+                material.userData
+                    .voxelSmoothLightingUniform
+                    .value =
+                    blockSmoothLightingEnabled
+                        ? 1
+                        : 0;
+            }
         }
     );
 }
@@ -340,9 +360,23 @@ function enableVoxelAmbientMaterial(
                 shader
             );
 
+            shader.uniforms.uVoxelSmoothLighting =
+                {
+                    value:
+                        blockSmoothLightingEnabled
+                            ? 1
+                            : 0
+                };
+
+            material.userData
+                .voxelSmoothLightingUniform =
+                shader.uniforms
+                    .uVoxelSmoothLighting;
+
             shader.vertexShader =
                 `
                 varying float vVoxelAmbient;
+                uniform float uVoxelSmoothLighting;
 
                 #ifdef USE_INSTANCING
                     attribute vec4 instanceVoxelLightA;
@@ -438,7 +472,8 @@ function enableVoxelAmbientMaterial(
                                 mix(
                                     voxelFaceLight,
                                     voxelSoftCorner,
-                                    0.44
+                                    0.44 *
+                                        uVoxelSmoothLighting
                                 ),
                                 0.025,
                                 1.0

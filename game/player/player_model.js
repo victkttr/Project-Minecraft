@@ -1482,6 +1482,61 @@ export async function createPlayerModel(
             settings
         );
 
+    // Keep third-person / remote characters readable in deep shadow without
+    // making them self-lit.  The tiny texture-coloured emissive floor behaves
+    // like bounced environmental light: real sun/torch lighting and cast
+    // shadows still dominate, but the skin no longer collapses to pure black.
+    const visibilityFill =
+        THREE.MathUtils.clamp(
+            Number(
+                options.visibilityFill ??
+                (
+                    settings.castShadow &&
+                    settings.receiveShadow
+                        ? 0.038
+                        : 0
+                )
+            ) || 0,
+            0,
+            0.12
+        );
+
+    if (
+        visibilityFill > 0
+    ) {
+        model.traverse(
+            object => {
+                if (!object.isMesh) {
+                    return;
+                }
+
+                const materials =
+                    Array.isArray(object.material)
+                        ? object.material
+                        : [object.material];
+
+                for (const material of materials) {
+                    if (
+                        !material?.isMeshStandardMaterial ||
+                        !material.map
+                    ) {
+                        continue;
+                    }
+
+                    material.emissive.set(
+                        0xffffff
+                    );
+                    material.emissiveMap =
+                        material.map;
+                    material.emissiveIntensity =
+                        visibilityFill;
+                    material.needsUpdate =
+                        true;
+                }
+            }
+        );
+    }
+
     if (
         settings.watchSkinChanges
     ) {
@@ -1797,6 +1852,13 @@ export async function setPlayerModelSkin(
 
         material.map =
             newTexture;
+
+        if (
+            material.emissiveMap
+        ) {
+            material.emissiveMap =
+                newTexture;
+        }
 
         material.needsUpdate =
             true;

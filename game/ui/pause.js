@@ -437,6 +437,31 @@ const shadowsButton =
         'shadows-button'
     );
 
+const shadowQualityButton =
+    document.getElementById(
+        'shadow-quality-button'
+    );
+
+const ambientOcclusionButton =
+    document.getElementById(
+        'ambient-occlusion-button'
+    );
+
+const bloomButton =
+    document.getElementById(
+        'bloom-button'
+    );
+
+const antiAliasingButton =
+    document.getElementById(
+        'anti-aliasing-button'
+    );
+
+const localLightsButton =
+    document.getElementById(
+        'local-lights-button'
+    );
+
 const weatherButton =
     document.getElementById(
         'weather-button'
@@ -490,6 +515,21 @@ const DEFAULT_SETTINGS = {
 
     shadows:
         true,
+
+    shadowQuality:
+        'Auto',
+
+    ambientOcclusion:
+        true,
+
+    bloom:
+        true,
+
+    antiAliasing:
+        true,
+
+    localLights:
+        'Auto',
 
     weather:
         true,
@@ -556,8 +596,32 @@ function loadSettings() {
                     : DEFAULT_SETTINGS
                         .renderDistance,
                 4,
-                32
+                50
             );
+
+        const shadowModes =
+            ['Auto', 'Low', 'High', 'Ultra'];
+
+        if (
+            !shadowModes.includes(
+                loaded.shadowQuality
+            )
+        ) {
+            loaded.shadowQuality =
+                'Auto';
+        }
+
+        const localLightModes =
+            ['Auto', 'Low', 'High', 'Ultra'];
+
+        if (
+            !localLightModes.includes(
+                loaded.localLights
+            )
+        ) {
+            loaded.localLights =
+                'Auto';
+        }
 
         return loaded;
 
@@ -1448,7 +1512,7 @@ function updateOptionsUI() {
 function updateVideoUI() {
 
     graphicsButton.textContent =
-        settings.graphics;
+        `Graphics: ${settings.graphics}`;
 
     renderDistanceSlider.value =
         settings.renderDistance;
@@ -1457,42 +1521,43 @@ function updateVideoUI() {
         settings.renderDistance;
 
     cloudsButton.textContent =
-        settings.clouds
-            ? 'ON'
-            : 'OFF';
+        `Clouds: ${settings.clouds ? 'ON' : 'OFF'}`;
 
     starsButton.textContent =
-        settings.stars
-            ? 'ON'
-            : 'OFF';
+        `Stars: ${settings.stars ? 'ON' : 'OFF'}`;
 
     shadowsButton.textContent =
-        settings.shadows
-            ? 'ON'
-            : 'OFF';
+        `Shadows: ${settings.shadows ? 'ON' : 'OFF'}`;
+
+    shadowQualityButton.textContent =
+        `Shadow Quality: ${settings.shadowQuality}`;
+
+    ambientOcclusionButton.textContent =
+        `Ambient Occlusion: ${settings.ambientOcclusion ? 'ON' : 'OFF'}`;
+
+    bloomButton.textContent =
+        `Bloom: ${settings.bloom ? 'ON' : 'OFF'}`;
+
+    antiAliasingButton.textContent =
+        `Anti-Aliasing: ${settings.antiAliasing ? 'ON' : 'OFF'}`;
+
+    localLightsButton.textContent =
+        `Local Lights: ${settings.localLights}`;
 
     weatherButton.textContent =
-        settings.weather
-            ? 'ON'
-            : 'OFF';
+        `Weather: ${settings.weather ? 'ON' : 'OFF'}`;
 
     viewBobbingButton.textContent =
-        settings.viewBobbing
-            ? 'ON'
-            : 'OFF';
+        `View Bobbing: ${settings.viewBobbing ? 'ON' : 'OFF'}`;
 
     smoothLightingButton.textContent =
-        settings.smoothLighting
-            ? 'ON'
-            : 'OFF';
+        `Smooth Lighting: ${settings.smoothLighting ? 'ON' : 'OFF'}`;
 
     particlesButton.textContent =
-        settings.particles;
+        `Particles: ${settings.particles}`;
 
     vsyncButton.textContent =
-        settings.vsync
-            ? 'ON'
-            : 'OFF';
+        `VSync: ${settings.vsync ? 'ON' : 'OFF'}`;
 
 }
 
@@ -1705,6 +1770,89 @@ shadowsButton.addEventListener(
 
         saveSettings();
 
+    }
+
+);
+
+shadowQualityButton.addEventListener(
+
+    'click',
+
+    () => {
+        const modes =
+            ['Auto', 'Low', 'High', 'Ultra'];
+
+        const index =
+            modes.indexOf(
+                settings.shadowQuality
+            );
+
+        settings.shadowQuality =
+            modes[(index + 1) % modes.length];
+
+        updateVideoUI();
+        saveSettings();
+    }
+
+);
+
+ambientOcclusionButton.addEventListener(
+
+    'click',
+
+    () => {
+        settings.ambientOcclusion =
+            !settings.ambientOcclusion;
+        updateVideoUI();
+        saveSettings();
+    }
+
+);
+
+bloomButton.addEventListener(
+
+    'click',
+
+    () => {
+        settings.bloom =
+            !settings.bloom;
+        updateVideoUI();
+        saveSettings();
+    }
+
+);
+
+antiAliasingButton.addEventListener(
+
+    'click',
+
+    () => {
+        settings.antiAliasing =
+            !settings.antiAliasing;
+        updateVideoUI();
+        saveSettings();
+    }
+
+);
+
+localLightsButton.addEventListener(
+
+    'click',
+
+    () => {
+        const modes =
+            ['Auto', 'Low', 'High', 'Ultra'];
+
+        const index =
+            modes.indexOf(
+                settings.localLights
+            );
+
+        settings.localLights =
+            modes[(index + 1) % modes.length];
+
+        updateVideoUI();
+        saveSettings();
     }
 
 );

@@ -103,7 +103,7 @@ function getQualityProfile(
             smaa:
                 true,
             gtaoBlend:
-                0.52,
+                0.46,
             gtaoSamples:
                 16,
             gtaoRadius:
@@ -133,7 +133,7 @@ function getQualityProfile(
         smaa:
             true,
         gtaoBlend:
-            0.34,
+            0.31,
         gtaoSamples:
             8,
         gtaoRadius:
@@ -242,35 +242,69 @@ export function createGraphicsPipeline({
     let postProcessingReady =
         true;
 
+    let featureOptions = {
+        ambientOcclusion:
+            true,
+        bloom:
+            true,
+        antiAliasing:
+            true
+    };
+
+    function refreshPassState() {
+        const active =
+            Boolean(
+                quality.enabled
+            );
+
+        gtaoPass.enabled =
+            Boolean(
+                active &&
+                quality.gtao &&
+                featureOptions
+                    .ambientOcclusion
+            );
+
+        bloomPass.enabled =
+            Boolean(
+                active &&
+                quality.bloom &&
+                featureOptions.bloom
+            );
+
+        outputPass.enabled =
+            active;
+
+        smaaPass.enabled =
+            Boolean(
+                active &&
+                quality.smaa &&
+                featureOptions
+                    .antiAliasing
+            );
+    }
+
+    function setFeatures(
+        options = {}
+    ) {
+        featureOptions = {
+            ...featureOptions,
+            ...options
+        };
+
+        refreshPassState();
+
+        return {
+            ...featureOptions
+        };
+    }
+
     function applyQuality(
         mode
     ) {
         quality =
             getQualityProfile(
                 mode
-            );
-
-        gtaoPass.enabled =
-            Boolean(
-                quality.enabled &&
-                quality.gtao
-            );
-
-        bloomPass.enabled =
-            Boolean(
-                quality.enabled &&
-                quality.bloom
-            );
-
-        outputPass.enabled =
-            Boolean(
-                quality.enabled
-            );
-
-        smaaPass.enabled =
-            Boolean(
-                quality.enabled &&
-                quality.smaa
             );
 
         gtaoPass.output =
@@ -323,6 +357,8 @@ export function createGraphicsPipeline({
 
         bloomPass.threshold =
             quality.bloomThreshold;
+
+        refreshPassState();
 
         return quality.mode;
     }
@@ -424,6 +460,10 @@ export function createGraphicsPipeline({
         dispose,
         setQuality:
             applyQuality,
+        setFeatures,
+        getFeatures: () => ({
+            ...featureOptions
+        }),
         setPixelRatio,
         getQuality: () =>
             quality.mode,

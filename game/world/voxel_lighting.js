@@ -1110,13 +1110,27 @@ function calculateFaceAmbient(
             faceZ
         );
 
+    // Deep caves still need a tiny amount of diffuse bounce so the player
+    // can read the orientation of nearby voxel faces instead of every shadowed
+    // block collapsing to the same pure black value.  This is intentionally
+    // directional: upward faces catch the most bounced skylight, vertical
+    // faces a little less, and undersides remain darkest.
+    const caveBounceFloor =
+        ny > 0
+            ? 0.082
+            : ny < 0
+                ? 0.038
+                : Math.abs(nz) > 0
+                    ? 0.058
+                    : 0.052;
+
     const skyAmbient =
-        0.045 +
+        caveBounceFloor +
         Math.pow(
             sky,
             0.78
         ) *
-            0.955;
+            (1 - caveBounceFloor);
 
     const ao =
         getFaceAmbientOcclusion(
@@ -1141,12 +1155,12 @@ function calculateFaceAmbient(
     // cutoff visible around torches without flooding a whole cave.
     const blockAmbient =
         blockLight > 0
-            ? 0.045 +
+            ? 0.055 +
                 Math.pow(
                     blockLight,
-                    1.32
+                    1.24
                 ) *
-                    0.48
+                    0.56
             : 0;
 
     const skyContribution =
@@ -1167,7 +1181,7 @@ function calculateFaceAmbient(
         );
 
     return Math.max(
-        0.035,
+        caveBounceFloor * 0.92,
         Math.min(
             1,
             Math.max(

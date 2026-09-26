@@ -663,8 +663,28 @@ function applyPerformanceSettings() {
 
             16,
 
-            128
+            200
         );
+
+    const normalizedGraphics =
+        String(
+            graphics
+        ).toLowerCase();
+
+    const fast =
+        normalizedGraphics ===
+        'fast';
+
+    const cinematic =
+        normalizedGraphics ===
+        'cinematic';
+
+    const qualityMode =
+        cinematic
+            ? 'Cinematic'
+            : fast
+                ? 'Fast'
+                : 'Fancy';
 
     if (
         graphics !==
@@ -673,19 +693,6 @@ function applyPerformanceSettings() {
 
         previousGraphicsMode =
             graphics;
-
-        const normalizedGraphics =
-            String(
-                graphics
-            ).toLowerCase();
-
-        const fast =
-            normalizedGraphics ===
-            'fast';
-
-        const cinematic =
-            normalizedGraphics ===
-            'cinematic';
 
         const devicePixelRatio =
             window.devicePixelRatio ||
@@ -728,21 +735,8 @@ function applyPerformanceSettings() {
 
         graphicsPipeline
             .setQuality(
-                cinematic
-                    ? 'Cinematic'
-                    : fast
-                        ? 'Fast'
-                        : 'Fancy'
+                qualityMode
             );
-
-        setBlockMaterialQuality(
-            cinematic
-                ? 'Cinematic'
-                : fast
-                    ? 'Fast'
-                    : 'Fancy',
-            renderer
-        );
 
         shadowRefreshInterval =
             fast
@@ -751,36 +745,104 @@ function applyPerformanceSettings() {
                     ? 1 / 30
                     : 0.10;
 
-        setShadowQuality(
-            lighting,
-
-            fast
-                ? 1024
-                : cinematic
-                    ? 4096
-                    : 2048
-        );
-
-        // Local PointLights are now the coloured/specular near-field layer;
-        // voxel block-light remains the structural light. Cinematic can keep
-        // more nearby emitters without making every torch cast a shadow map.
-        lighting.localLights?.forEach(
-            (light, index) => {
-                light.visible =
-                    fast
-                        ? index < 3
-                        : cinematic
-                            ? index < 10
-                            : index < 7;
-            }
-        );
-
         renderer
             .shadowMap
             .needsUpdate =
             true;
 
     }
+
+    graphicsPipeline.setFeatures({
+        ambientOcclusion:
+            settings.ambientOcclusion !==
+            false,
+        bloom:
+            settings.bloom !==
+            false,
+        antiAliasing:
+            settings.antiAliasing !==
+            false
+    });
+
+    setBlockMaterialQuality(
+        qualityMode,
+        renderer,
+        {
+            smoothLighting:
+                settings.smoothLighting !==
+                false
+        }
+    );
+
+    const requestedShadowQuality =
+        String(
+            settings.shadowQuality ||
+            'Auto'
+        ).toLowerCase();
+
+    const automaticShadowSize =
+        fast
+            ? 1024
+            : cinematic
+                ? 4096
+                : 2048;
+
+    const shadowSize =
+        requestedShadowQuality ===
+            'low'
+            ? 1024
+            : requestedShadowQuality ===
+                'high'
+                ? 2048
+                : requestedShadowQuality ===
+                    'ultra'
+                    ? 4096
+                    : automaticShadowSize;
+
+    if (
+        Number(
+            lighting.sun?.shadow
+                ?.mapSize?.x
+        ) !== shadowSize
+    ) {
+        setShadowQuality(
+            lighting,
+            shadowSize
+        );
+    }
+
+    const requestedLocalLights =
+        String(
+            settings.localLights ||
+            'Auto'
+        ).toLowerCase();
+
+    const automaticLocalLightCount =
+        fast
+            ? 3
+            : cinematic
+                ? 10
+                : 7;
+
+    const localLightCount =
+        requestedLocalLights ===
+            'low'
+            ? 3
+            : requestedLocalLights ===
+                'high'
+                ? 7
+                : requestedLocalLights ===
+                    'ultra'
+                    ? 10
+                    : automaticLocalLightCount;
+
+    lighting.localLights?.forEach(
+        (light, index) => {
+            light.visible =
+                index <
+                localLightCount;
+        }
+    );
 
     if (
         newDistance !==
