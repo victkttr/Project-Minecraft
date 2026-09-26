@@ -5,10 +5,19 @@ import {
     resetPlayerModelPose
 } from './player_model.js';
 
+import {
+    COMBAT_ATTACKS,
+    getWeaponProfile,
+    isCombatAnimation
+} from '../combat/combat_definitions.js';
+
 const ACTION_DURATION = {
     mine: 0.285,
     place: 0.20,
-    attack: 0.42
+    attack: 0.42,
+    ...Object.fromEntries(
+        Object.entries(COMBAT_ATTACKS).map(([id, attack]) => [id, attack.duration])
+    )
 };
 
 const HAND_BASE = {
@@ -2374,6 +2383,170 @@ function createAttackClip() {
 
 }
 
+const COMBAT_CLIP_CONFIGS = Object.freeze({
+    combatSlash1: Object.freeze({
+        windup: {
+            rig: { ry: 0.12, rz: 0.025 }, body: { ry: 0.48, rx: -0.045 },
+            rightArm: { rx: -1.12, ry: 0.38, rz: 0.54 }, leftArm: { rx: 0.18, rz: -0.18 }, head: { ry: -0.10 }
+        },
+        impact: {
+            rig: { ry: -0.15, rz: -0.035 }, body: { ry: -0.66, rx: 0.10 },
+            rightArm: { rx: -1.60, ry: -0.82, rz: -0.66 }, leftArm: { rx: -0.28, ry: 0.12, rz: 0.22 }, head: { ry: 0.20 }
+        },
+        follow: {
+            rig: { ry: -0.06 }, body: { ry: -0.34, rx: 0.035 },
+            rightArm: { rx: -1.23, ry: -0.48, rz: -0.34 }, leftArm: { rx: -0.12, rz: 0.10 }, head: { ry: 0.08 }
+        },
+        timing: [0.20, 0.50, 0.73]
+    }),
+    combatSlash2: Object.freeze({
+        windup: {
+            rig: { ry: -0.10, rz: -0.022 }, body: { ry: -0.44, rx: -0.02 },
+            rightArm: { rx: -1.22, ry: -0.58, rz: -0.46 }, leftArm: { rx: 0.10, ry: 0.08, rz: 0.18 }, head: { ry: 0.10 }
+        },
+        impact: {
+            rig: { ry: 0.16, rz: 0.032 }, body: { ry: 0.64, rx: 0.075 },
+            rightArm: { rx: -1.52, ry: 0.84, rz: 0.60 }, leftArm: { rx: -0.25, ry: -0.12, rz: -0.19 }, head: { ry: -0.18 }
+        },
+        follow: {
+            rig: { ry: 0.055 }, body: { ry: 0.31, rx: 0.03 },
+            rightArm: { rx: -1.20, ry: 0.44, rz: 0.31 }, leftArm: { rx: -0.10, rz: -0.08 }, head: { ry: -0.07 }
+        },
+        timing: [0.18, 0.47, 0.72]
+    }),
+    combatSlash3: Object.freeze({
+        windup: {
+            rig: { ry: 0.035, rx: -0.035 }, body: { ry: 0.16, rx: -0.11 },
+            rightArm: { rx: -2.28, ry: 0.10, rz: 0.24 }, leftArm: { rx: -0.32, rz: -0.12 }, head: { rx: -0.08, ry: -0.04 }
+        },
+        impact: {
+            rig: { ry: -0.045, rx: 0.075, pz: -0.035 }, body: { ry: -0.24, rx: 0.24 },
+            rightArm: { rx: -0.52, ry: -0.30, rz: -0.20 }, leftArm: { rx: 0.34, rz: 0.16 }, head: { rx: 0.11, ry: 0.08 }
+        },
+        follow: {
+            rig: { rx: 0.025 }, body: { ry: -0.13, rx: 0.09 },
+            rightArm: { rx: -0.86, ry: -0.20, rz: -0.12 }, leftArm: { rx: 0.16, rz: 0.08 }
+        },
+        timing: [0.30, 0.56, 0.78]
+    }),
+    combatThrust: Object.freeze({
+        windup: {
+            rig: { ry: 0.06, pz: 0.025 }, body: { ry: 0.24, rx: -0.045 },
+            rightArm: { rx: -1.22, ry: 0.18, rz: 0.20 }, leftArm: { rx: 0.20, rz: -0.13 }, head: { ry: -0.08 }
+        },
+        impact: {
+            rig: { ry: -0.035, pz: -0.095, rx: 0.035 }, body: { ry: -0.12, rx: 0.115 },
+            rightArm: { rx: -1.56, ry: -0.04, rz: -0.04 }, leftArm: { rx: -0.20, rz: 0.10 }, head: { rx: 0.05, ry: 0.05 }
+        },
+        follow: {
+            rig: { pz: -0.045 }, body: { ry: -0.06, rx: 0.055 },
+            rightArm: { rx: -1.36, ry: -0.03, rz: -0.03 }, leftArm: { rx: -0.08, rz: 0.05 }
+        },
+        timing: [0.24, 0.50, 0.75]
+    }),
+    combatHeavy: Object.freeze({
+        windup: {
+            rig: { ry: 0.11, rx: -0.05 }, body: { ry: 0.42, rx: -0.16 },
+            rightArm: { rx: -2.44, ry: 0.26, rz: 0.50 }, leftArm: { rx: -1.05, ry: -0.18, rz: -0.22 }, head: { rx: -0.13, ry: -0.08 }
+        },
+        impact: {
+            rig: { ry: -0.16, rx: 0.11, pz: -0.055 }, body: { ry: -0.46, rx: 0.31 },
+            rightArm: { rx: -0.30, ry: -0.54, rz: -0.42 }, leftArm: { rx: 0.34, ry: 0.12, rz: 0.18 }, head: { rx: 0.16, ry: 0.12 }
+        },
+        follow: {
+            rig: { ry: -0.06, rx: 0.04 }, body: { ry: -0.20, rx: 0.13 },
+            rightArm: { rx: -0.72, ry: -0.34, rz: -0.24 }, leftArm: { rx: 0.15, rz: 0.08 }
+        },
+        timing: [0.37, 0.61, 0.82]
+    }),
+    combatAir: Object.freeze({
+        windup: {
+            rig: { ry: 0.09, rx: -0.035 }, body: { ry: 0.34, rx: 0.02 },
+            rightArm: { rx: -1.76, ry: 0.30, rz: 0.44 }, leftArm: { rx: -0.24, rz: -0.15 },
+            rightLeg: { rx: 0.20 }, leftLeg: { rx: -0.16 }
+        },
+        impact: {
+            rig: { ry: -0.15, rx: 0.085 }, body: { ry: -0.54, rx: 0.16 },
+            rightArm: { rx: -0.82, ry: -0.72, rz: -0.50 }, leftArm: { rx: 0.28, rz: 0.18 },
+            rightLeg: { rx: -0.10 }, leftLeg: { rx: 0.16 }, head: { rx: 0.08, ry: 0.12 }
+        },
+        follow: {
+            rig: { ry: -0.05, rx: 0.03 }, body: { ry: -0.22, rx: 0.07 },
+            rightArm: { rx: -1.04, ry: -0.38, rz: -0.25 }
+        },
+        timing: [0.23, 0.52, 0.76]
+    }),
+    combatAxe1: Object.freeze({
+        windup: {
+            rig: { ry: 0.08 }, body: { ry: 0.34, rx: -0.12 },
+            rightArm: { rx: -2.20, ry: 0.20, rz: 0.38 }, leftArm: { rx: -0.48, rz: -0.16 }, head: { rx: -0.08 }
+        },
+        impact: {
+            rig: { ry: -0.11, rx: 0.08, pz: -0.03 }, body: { ry: -0.38, rx: 0.24 },
+            rightArm: { rx: -0.42, ry: -0.42, rz: -0.34 }, leftArm: { rx: 0.25, rz: 0.14 }, head: { rx: 0.12, ry: 0.08 }
+        },
+        follow: {
+            body: { ry: -0.18, rx: 0.09 }, rightArm: { rx: -0.78, ry: -0.25, rz: -0.18 }, leftArm: { rx: 0.10 }
+        },
+        timing: [0.30, 0.56, 0.78]
+    }),
+    combatAxe2: Object.freeze({
+        windup: {
+            rig: { ry: -0.09 }, body: { ry: -0.40, rx: -0.07 },
+            rightArm: { rx: -1.60, ry: -0.52, rz: -0.44 }, leftArm: { rx: -0.24, rz: 0.16 }
+        },
+        impact: {
+            rig: { ry: 0.15, rx: 0.07 }, body: { ry: 0.52, rx: 0.20 },
+            rightArm: { rx: -0.58, ry: 0.70, rz: 0.52 }, leftArm: { rx: 0.22, rz: -0.15 }, head: { ry: -0.13 }
+        },
+        follow: {
+            rig: { ry: 0.05 }, body: { ry: 0.22, rx: 0.08 }, rightArm: { rx: -0.90, ry: 0.36, rz: 0.26 }
+        },
+        timing: [0.31, 0.57, 0.79]
+    }),
+    combatMace: Object.freeze({
+        windup: {
+            rig: { rx: -0.05 }, body: { rx: -0.18, ry: 0.10 },
+            rightArm: { rx: -2.58, ry: 0.10, rz: 0.28 }, leftArm: { rx: -1.18, ry: -0.10, rz: -0.18 }, head: { rx: -0.14 }
+        },
+        impact: {
+            rig: { rx: 0.14, pz: -0.06 }, body: { rx: 0.36, ry: -0.16 },
+            rightArm: { rx: -0.18, ry: -0.26, rz: -0.16 }, leftArm: { rx: 0.42, rz: 0.14 }, head: { rx: 0.20 }
+        },
+        follow: {
+            rig: { rx: 0.055 }, body: { rx: 0.15, ry: -0.07 }, rightArm: { rx: -0.62, ry: -0.18, rz: -0.10 }
+        },
+        timing: [0.42, 0.66, 0.84]
+    })
+});
+
+function createCombatClip(id) {
+    const config = COMBAT_CLIP_CONFIGS[id];
+    const neutral = createPose();
+    if (!config) return { duration: ACTION_DURATION[id] || 0.5, loop: false, frames: [frame(0, neutral), frame(1, neutral)] };
+
+    const make = source => {
+        const pose = createPose();
+        for (const [bone, transform] of Object.entries(source || {})) {
+            setTransform(pose, bone, transform);
+        }
+        return pose;
+    };
+
+    const [windupT, impactT, followT] = config.timing;
+    return {
+        duration: ACTION_DURATION[id],
+        loop: false,
+        frames: [
+            frame(0, neutral),
+            frame(windupT, make(config.windup)),
+            frame(impactT, make(config.impact)),
+            frame(followT, make(config.follow)),
+            frame(1, neutral)
+        ]
+    };
+}
+
 function createPlaceClip() {
 
     const neutral =
@@ -2473,6 +2646,10 @@ const CLIPS = {
 
     attack:
         createAttackClip(),
+
+    ...Object.fromEntries(
+        Object.keys(COMBAT_ATTACKS).map(id => [id, createCombatClip(id)])
+    ),
 
     place:
         createPlaceClip()
@@ -3032,23 +3209,30 @@ export function createPlayerAnimationController({
 
         }
 
-        // Vanilla HumanoidModel ArmPose.ITEM: holding a normal item pulls
-        // the main arm slightly forward instead of letting the full walking
-        // swing carry the weapon through the torso.
+        // Weapon-ready stance is deliberately separate from the normal
+        // Minecraft item pose. It keeps the blade clear of the torso and gives
+        // attacks a readable anticipation pose without changing tool mining.
         if (
             input.holdingItem &&
             !input.swimming &&
             !state.action
         ) {
-
-            pose.bones.rightArm.rx =
-                pose.bones.rightArm.rx *
-                    0.5 -
-                Math.PI / 10;
-
-            pose.bones.rightArm.ry =
-                0;
-
+            const weaponProfile = getWeaponProfile(input.heldItem);
+            if (weaponProfile) {
+                pose.bones.body.ry -= 0.075;
+                pose.bones.rightArm.rx = pose.bones.rightArm.rx * 0.24 - 0.70;
+                pose.bones.rightArm.ry = -0.18;
+                pose.bones.rightArm.rz = -0.10;
+                pose.bones.leftArm.rx *= 0.42;
+                pose.bones.leftArm.rz -= 0.06;
+            }
+            else {
+                pose.bones.rightArm.rx =
+                    pose.bones.rightArm.rx *
+                        0.5 -
+                    Math.PI / 10;
+                pose.bones.rightArm.ry = 0;
+            }
         }
 
         if (
@@ -3357,6 +3541,15 @@ export function createPlayerAnimationController({
 
         }
 
+        if (getWeaponProfile(input.heldItem) && !state.action) {
+            x += 0.035;
+            y += 0.018;
+            z -= 0.045;
+            armX -= 0.10;
+            armY -= 0.10;
+            armZ += 0.055;
+        }
+
         handModel.position.set(
             x,
             y,
@@ -3596,6 +3789,60 @@ export function createPlayerAnimationController({
         handArm.rotation.z -=
             amount * 1.10;
 
+    }
+
+    function applyFirstPersonCombat() {
+
+        if (
+            !isCombatAnimation(state.action) ||
+            !handModel ||
+            !handArm
+        ) {
+            return;
+        }
+
+        const duration = ACTION_DURATION[state.action] || 0.5;
+        const progress = clamp(state.actionTime / duration, 0, 1);
+        const attack = state.action;
+
+        const profiles = {
+            combatSlash1: { wind: [0.12, 0.07, 0.04, -0.62, 0.55, 0.58], strike: [-0.34, -0.13, -0.18, 1.52, -1.34, -1.18], pivot: 0.25, hit: 0.58 },
+            combatSlash2: { wind: [-0.10, 0.06, 0.035, -0.48, -0.58, -0.50], strike: [0.30, -0.12, -0.16, 1.38, 1.26, 1.06], pivot: 0.22, hit: 0.56 },
+            combatSlash3: { wind: [0.04, 0.13, 0.02, -1.28, 0.14, 0.24], strike: [-0.18, -0.24, -0.20, 1.78, -0.40, -0.34], pivot: 0.34, hit: 0.62 },
+            combatThrust: { wind: [0.08, 0.04, 0.07, -0.42, 0.22, 0.16], strike: [-0.08, -0.05, -0.38, 0.34, -0.18, -0.14], pivot: 0.28, hit: 0.64 },
+            combatHeavy: { wind: [0.10, 0.16, 0.04, -1.42, 0.36, 0.50], strike: [-0.28, -0.28, -0.24, 1.90, -0.74, -0.62], pivot: 0.44, hit: 0.68 },
+            combatAir: { wind: [0.10, 0.09, 0.02, -0.90, 0.42, 0.48], strike: [-0.26, -0.18, -0.19, 1.48, -1.02, -0.88], pivot: 0.28, hit: 0.62 },
+            combatAxe1: { wind: [0.08, 0.14, 0.03, -1.30, 0.30, 0.42], strike: [-0.24, -0.27, -0.21, 1.82, -0.68, -0.58], pivot: 0.38, hit: 0.66 },
+            combatAxe2: { wind: [-0.08, 0.12, 0.03, -1.05, -0.40, -0.38], strike: [0.24, -0.24, -0.20, 1.64, 0.94, 0.82], pivot: 0.39, hit: 0.67 },
+            combatMace: { wind: [0.06, 0.18, 0.02, -1.55, 0.20, 0.32], strike: [-0.20, -0.31, -0.25, 2.02, -0.48, -0.42], pivot: 0.46, hit: 0.70 }
+        };
+
+        const cfg = profiles[attack];
+        if (!cfg) return;
+
+        const apply = (values, amount) => {
+            handModel.position.x += values[0] * amount;
+            handModel.position.y += values[1] * amount;
+            handModel.position.z += values[2] * amount;
+            handArm.rotation.x += values[3] * amount;
+            handArm.rotation.y += values[4] * amount;
+            handArm.rotation.z += values[5] * amount;
+        };
+
+        if (progress < cfg.pivot) {
+            apply(cfg.wind, smootherstep(progress / cfg.pivot));
+            return;
+        }
+
+        if (progress < cfg.hit) {
+            const t = smootherstep((progress - cfg.pivot) / Math.max(0.001, cfg.hit - cfg.pivot));
+            apply(cfg.wind, 1 - t);
+            apply(cfg.strike, t);
+            return;
+        }
+
+        const recovery = 1 - smootherstep((progress - cfg.hit) / Math.max(0.001, 1 - cfg.hit));
+        apply(cfg.strike, recovery);
     }
 
     function applyFirstPersonPlace() {
@@ -3852,6 +4099,8 @@ export function createPlayerAnimationController({
         applyFirstPersonMine();
 
         applyFirstPersonAttack();
+
+        applyFirstPersonCombat();
 
         applyFirstPersonPlace();
 

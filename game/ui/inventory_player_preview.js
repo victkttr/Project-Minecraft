@@ -5,6 +5,8 @@ import {
     getPlayerModelParts,
     disposePlayerModel
 } from '../player/player_model.js';
+import { createArmorVisualSystem } from '../player/armor_visuals.js';
+import { normalizeEquipment } from '../player/armor_definitions.js';
 
 function smoothFactor(speed, delta) {
     return 1 - Math.exp(-speed * Math.max(0, Number(delta) || 0));
@@ -30,6 +32,8 @@ export function createInventoryPlayerPreview() {
     let currentPitch = 0;
     let initialized = false;
     let disposed = false;
+    let previewEquipment = normalizeEquipment(null);
+    let armorSystem = null;
 
     async function initialize() {
         if (initialized || disposed) return;
@@ -92,6 +96,11 @@ export function createInventoryPlayerPreview() {
 
         previewScene.add(previewModel);
         previewParts = getPlayerModelParts(previewModel);
+        armorSystem = createArmorVisualSystem({
+            model: previewModel,
+            getEquipment: () => previewEquipment
+        });
+        armorSystem.update(true);
         previewModel.position.y = 0;
         previewModel.rotation.y = 0;
         renderNow();
@@ -131,8 +140,16 @@ export function createInventoryPlayerPreview() {
         previewRenderer.render(previewScene, previewCamera);
     }
 
+    function setEquipment(nextEquipment) {
+        previewEquipment = normalizeEquipment(nextEquipment);
+        armorSystem?.update?.(true);
+        renderNow();
+    }
+
     function update(delta) {
         if (!active || !previewModel || !previewRenderer) return;
+
+        armorSystem?.update?.();
 
         const blend = smoothFactor(9, delta);
         currentYaw = THREE.MathUtils.lerp(currentYaw, targetYaw, blend);
@@ -162,6 +179,8 @@ export function createInventoryPlayerPreview() {
     function dispose() {
         disposed = true;
         active = false;
+        armorSystem?.dispose?.();
+        armorSystem = null;
         if (previewModel) {
             disposePlayerModel(previewModel);
             previewModel = null;
@@ -179,6 +198,7 @@ export function createInventoryPlayerPreview() {
         mount,
         setActive,
         setPointer,
+        setEquipment,
         update,
         dispose
     };

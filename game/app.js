@@ -81,6 +81,14 @@ import {
 } from './player/held_item.js';
 
 import {
+    createArmorVisualSystem
+} from './player/armor_visuals.js';
+
+import {
+    createCombatSystem
+} from './combat/combat_system.js';
+
+import {
     createFluidSimulator
 } from './fluids/fluid_simulator.js';
 
@@ -496,7 +504,9 @@ const playerVisuals =
         getHeldItem: () =>
             inventorySystem
                 ?.getSelectedStack?.()
-                ?.type || null
+                ?.type || null,
+
+        combatInputOwned: true
 
     });
 
@@ -510,6 +520,21 @@ const heldItemSystem =
             inventorySystem
                 ?.getSelectedStack?.()
                 ?.type || null
+    });
+
+const worldArmorSystem =
+    createArmorVisualSystem({
+        model: playerVisuals.worldModel,
+        getEquipment: () =>
+            inventorySystem?.getEquipment?.() || null
+    });
+
+const handArmorSystem =
+    createArmorVisualSystem({
+        model: playerVisuals.handModel,
+        getEquipment: () =>
+            inventorySystem?.getEquipment?.() || null,
+        firstPerson: true
     });
 
 const blockSystem =
@@ -556,6 +581,8 @@ const blockSystem =
         }
     );
 
+scene.userData.blockSystem = blockSystem;
+
 const fluidSystem =
     createFluidSimulator({
         scene,
@@ -587,6 +614,18 @@ const mobSystem =
         // Until entity state has server authority, keep local mobs out of
         // multiplayer rather than allowing clients to diverge.
         enabled: !multiplayerSystem
+    });
+
+
+const combatSystem =
+    createCombatSystem({
+        scene,
+        player,
+        camera,
+        renderer,
+        inventory: inventorySystem,
+        playerVisuals,
+        multiplayer: multiplayerSystem
     });
 
 cheatsSystem =
@@ -1025,6 +1064,9 @@ function animate() {
         );
 
         heldItemSystem.update();
+        worldArmorSystem.update();
+        handArmorSystem.update();
+        combatSystem.update(delta);
 
         mobSystem.update(
             delta

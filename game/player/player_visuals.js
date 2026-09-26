@@ -15,6 +15,11 @@ import {
     createPlayerAnimationController
 } from './player_animation.js';
 
+import {
+    isMeleeWeapon,
+    isCombatAnimation
+} from '../combat/combat_definitions.js';
+
 const PLAYER_VISUALS_VERSION =
     'MOTION-DRIVEN-V7-VIEWMODEL';
 
@@ -100,7 +105,9 @@ export async function createPlayerVisuals({
 
     cameraSystem,
 
-    getHeldItem = null
+    getHeldItem = null,
+
+    combatInputOwned = false
 
 }) {
 
@@ -409,6 +416,9 @@ if (
             0,
 
         lastAction:
+            null,
+
+        lastCombatAction:
             null,
 
         lastActionAt:
@@ -992,8 +1002,35 @@ if (
         state.lastAction =
             action;
 
+        state.lastCombatAction =
+            null;
+
         state.lastActionAt =
             performance.now();
+
+    }
+
+    function triggerCombatAnimation(attackId) {
+
+        if (!isCombatAnimation(attackId)) {
+            return false;
+        }
+
+        animation.trigger(attackId);
+
+        state.actionSequence =
+            (state.actionSequence + 1) >>> 0;
+
+        state.lastAction =
+            'attack';
+
+        state.lastCombatAction =
+            attackId;
+
+        state.lastActionAt =
+            performance.now();
+
+        return true;
 
     }
 
@@ -1024,13 +1061,19 @@ if (
             0
         ) {
 
-            state.mining =
-                true;
-
             const heldType =
                 typeof getHeldItem === 'function'
                     ? String(getHeldItem() || '')
                     : '';
+
+            if (combatInputOwned && isMeleeWeapon(heldType)) {
+                state.mining = false;
+                state.miningTimer = 0;
+                return;
+            }
+
+            state.mining =
+                true;
 
             state.miningTimer =
                 heldType.endsWith('_sword')
@@ -1159,6 +1202,12 @@ if (
                 typeof getHeldItem === 'function'
                     ? String(getHeldItem() || '')
                     : '';
+
+            if (combatInputOwned && isMeleeWeapon(heldType)) {
+                state.mining = false;
+                state.miningTimer = 0;
+                return;
+            }
 
             state.miningTimer =
                 heldType.endsWith('_sword')
@@ -1418,6 +1467,9 @@ if (
                 action:
                     state.lastAction,
 
+                combatAction:
+                    state.lastCombatAction,
+
                 actionSequence:
                     state.actionSequence,
 
@@ -1435,6 +1487,12 @@ if (
                         : 999
 
             };
+
+        },
+
+        triggerCombatAttack(attackId) {
+
+            return triggerCombatAnimation(attackId);
 
         },
 

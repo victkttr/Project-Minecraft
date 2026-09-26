@@ -13,6 +13,14 @@ import {
     formatCreativeItemName
 } from './creative_catalog.js';
 import { createInventoryPlayerPreview } from '../ui/inventory_player_preview.js';
+import {
+    ARMOR_SLOT_ORDER,
+    canEquipArmorInSlot,
+    equipmentArrayToObject,
+    getArmorSlotIndex,
+    getArmorSlotForItem,
+    getArmorStats
+} from '../player/armor_definitions.js';
 
 const INVENTORY_SIZE = 36;
 const HOTBAR_SIZE = 9;
@@ -21,6 +29,7 @@ const DROP_LIFETIME = 300;
 const WORLD_CONFIG_KEY = 'projectMinecraft.worldConfig';
 const INVENTORY_KEY_PREFIX = 'projectMinecraft.inventory.';
 const CONTAINER_KEY_PREFIX = 'projectMinecraft.containers.';
+const EQUIPMENT_KEY_PREFIX = 'projectMinecraft.equipment.';
 
 const textureLoader = new THREE.TextureLoader();
 const textureCache = new Map();
@@ -670,6 +679,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     const worldId = getWorldIdentity();
     const inventoryKey = `${INVENTORY_KEY_PREFIX}${worldId}`;
     const containerKey = `${CONTAINER_KEY_PREFIX}${worldId}`;
+    const equipmentKey = `${EQUIPMENT_KEY_PREFIX}${worldId}`;
     const creativeCatalog = buildCreativeCatalog();
 
     document.body.classList.remove('inventory-open');
@@ -677,6 +687,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     let mode = gameMode === 'creative' ? 'creative' : 'survival';
     let selectedSlot = 0;
     let inventory = Array(INVENTORY_SIZE).fill(null);
+    let equipment = Array(ARMOR_SLOT_ORDER.length).fill(null);
     let cursor = null;
     let cursorCreativeSpawned = false;
     let currentPanel = null;
@@ -715,6 +726,28 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             );
         }
 
+        const savedEquipment = JSON.parse(localStorage.getItem(equipmentKey) || 'null');
+        if (Array.isArray(savedEquipment)) {
+            equipment = Array.from(
+                { length: ARMOR_SLOT_ORDER.length },
+                (_, index) => {
+                    const stack = normalizeStack(savedEquipment[index]);
+                    return stack && canEquipArmorInSlot(stack.type, index)
+                        ? { type: stack.type, count: 1 }
+                        : null;
+                }
+            );
+        }
+        else if (savedEquipment && typeof savedEquipment === 'object') {
+            equipment = ARMOR_SLOT_ORDER.map((slot, index) => {
+                const value = savedEquipment[slot];
+                const type = typeof value === 'string' ? value : value?.type;
+                return canEquipArmorInSlot(type, index)
+                    ? { type: String(type), count: 1 }
+                    : null;
+            });
+        }
+
         const savedContainers = JSON.parse(localStorage.getItem(containerKey) || '{}');
         if (savedContainers && typeof savedContainers === 'object') {
             containers = savedContainers;
@@ -735,6 +768,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 </div>
 
                 <div id="mc-player-preview-host" class="mc-player-preview-host"></div>
+                <div id="mc-equipment-slots" class="mc-equipment-slots" aria-label="Armadura"></div>
                 <div id="mc-container-area"></div>
                 <div id="mc-crafting-area"></div>
 
@@ -762,6 +796,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
                     <div id="mc-creative-inventory-view" class="mc-creative-inventory-view" hidden>
                         <div id="mc-creative-player-preview-host" class="mc-player-preview-host mc-player-preview-host-creative"></div>
+                        <div id="mc-creative-equipment-slots" class="mc-equipment-slots mc-equipment-slots-creative" aria-label="Armadura"></div>
                         <div id="mc-creative-inventory-grid" class="mc-slot-grid mc-creative-survival-grid"></div>
                         <div id="mc-creative-inventory-hotbar" class="mc-slot-grid mc-hotbar-grid mc-creative-survival-hotbar"></div>
                         <button id="mc-creative-trash" type="button" aria-label="Descartar item" title="Lixeira: clique com item no cursor ou arraste até aqui"></button>
@@ -781,6 +816,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     const inventoryGrid = root.querySelector('#mc-inventory-grid');
     const inventoryHotbar = root.querySelector('#mc-inventory-hotbar');
     const playerPreviewHost = root.querySelector('#mc-player-preview-host');
+    const equipmentSlotsEl = root.querySelector('#mc-equipment-slots');
     const creativeTabs = root.querySelector('#mc-creative-tabs');
     const creativePanel = root.querySelector('#mc-creative-panel');
     const creativeTitle = root.querySelector('#mc-creative-title');
@@ -793,6 +829,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     const creativeInventoryGrid = root.querySelector('#mc-creative-inventory-grid');
     const creativeInventoryHotbar = root.querySelector('#mc-creative-inventory-hotbar');
     const creativePlayerPreviewHost = root.querySelector('#mc-creative-player-preview-host');
+    const creativeEquipmentSlotsEl = root.querySelector('#mc-creative-equipment-slots');
     const creativeTrash = root.querySelector('#mc-creative-trash');
 
     const cursorEl = document.createElement('div');
@@ -896,6 +933,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     function save() {
         try {
             localStorage.setItem(inventoryKey, JSON.stringify(inventory));
+            localStorage.setItem(equipmentKey, JSON.stringify(equipment));
             localStorage.setItem(containerKey, JSON.stringify(containers));
             dirty = false;
         }
@@ -904,8 +942,21 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
     }
 
+    function syncEquipmentState() {
+        const equipped = equipmentArrayToObject(equipment);
+        const stats = getArmorStats(equipped);
+        player.userData.equipment = equipped;
+        player.userData.armorPoints = stats.points;
+        player.userData.armorToughness = stats.toughness;
+        playerPreview.setEquipment?.(equipped);
+        window.dispatchEvent(new CustomEvent('project-minecraft-equipment-change', {
+            detail: { equipment: { ...equipped }, armor: { ...stats } }
+        }));
+    }
+
     function markDirty() {
         dirty = true;
+        syncEquipmentState();
         renderAll();
     }
 
@@ -973,29 +1024,42 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
         let remaining = source.count;
 
-        if (slots === inventory) {
-            const container = getOpenContainerData();
+        if (slots === equipment) {
+            remaining = addIntoSlots(inventory, source.type, source.count);
+        }
+        else if (slots === inventory) {
+            const armorSlot = getArmorSlotForItem(source.type);
+            const armorIndex = getArmorSlotIndex(armorSlot);
+            const inventoryPanel = currentPanel === 'inventory';
 
-            if (currentPanel === 'chest' && container) {
-                remaining = addIntoSlots(container.slots, source.type, source.count);
-            }
-            else if (currentPanel === 'furnace' && container) {
-                if (fuelSeconds(source.type) > 0) {
-                    remaining = mergeIntoSpecificSlot(container.slots, 1, source);
-                }
-                else if (SMELTING_RECIPES[source.type]) {
-                    remaining = mergeIntoSpecificSlot(container.slots, 0, source);
-                }
-            }
-            else if (index < HOTBAR_SIZE) {
-                const temp = inventory.slice(9);
-                remaining = addIntoSlots(temp, source.type, source.count);
-                for (let i = 0; i < temp.length; i += 1) inventory[i + 9] = temp[i];
+            if (inventoryPanel && armorIndex >= 0 && !equipment[armorIndex]) {
+                equipment[armorIndex] = { type: source.type, count: 1 };
+                remaining = Math.max(0, source.count - 1);
             }
             else {
-                const temp = inventory.slice(0, HOTBAR_SIZE);
-                remaining = addIntoSlots(temp, source.type, source.count);
-                for (let i = 0; i < HOTBAR_SIZE; i += 1) inventory[i] = temp[i];
+                const container = getOpenContainerData();
+
+                if (currentPanel === 'chest' && container) {
+                    remaining = addIntoSlots(container.slots, source.type, source.count);
+                }
+                else if (currentPanel === 'furnace' && container) {
+                    if (fuelSeconds(source.type) > 0) {
+                        remaining = mergeIntoSpecificSlot(container.slots, 1, source);
+                    }
+                    else if (SMELTING_RECIPES[source.type]) {
+                        remaining = mergeIntoSpecificSlot(container.slots, 0, source);
+                    }
+                }
+                else if (index < HOTBAR_SIZE) {
+                    const temp = inventory.slice(9);
+                    remaining = addIntoSlots(temp, source.type, source.count);
+                    for (let i = 0; i < temp.length; i += 1) inventory[i + 9] = temp[i];
+                }
+                else {
+                    const temp = inventory.slice(0, HOTBAR_SIZE);
+                    remaining = addIntoSlots(temp, source.type, source.count);
+                    for (let i = 0; i < HOTBAR_SIZE; i += 1) inventory[i] = temp[i];
+                }
             }
         }
         else {
@@ -1069,7 +1133,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         if (!cursor) cursor = { type, count: 0 };
         if (cursor.type !== type || cursor.count >= max) return false;
 
-        const sources = [inventory, crafting];
+        const sources = [inventory, crafting, equipment];
         const container = getOpenContainerData();
         if (container?.slots) sources.push(container.slots);
 
@@ -1094,8 +1158,13 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         return changed;
     }
 
+    function canPlaceTypeInSlot(slots, index, type) {
+        if (slots !== equipment) return true;
+        return canEquipArmorInSlot(type, index);
+    }
+
     function canAcceptCursor(slots, index) {
-        if (!cursor) return false;
+        if (!cursor || !canPlaceTypeInSlot(slots, index, cursor.type)) return false;
         const target = slots[index];
         if (!target) return true;
         return target.type === cursor.type && target.count < getItemMaxStack(target.type);
@@ -1109,7 +1178,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     }
 
     function placeCursorAmount(slots, index, requested) {
-        if (!cursor || requested <= 0) return 0;
+        if (!cursor || requested <= 0 || !canPlaceTypeInSlot(slots, index, cursor.type)) return 0;
         const target = slots[index];
         const max = getItemMaxStack(cursor.type);
 
@@ -1224,6 +1293,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
 
         const target = slots[index];
+        const canPlaceCursor = !cursor || canPlaceTypeInSlot(slots, index, cursor.type);
 
         if (button === 2) {
             if (!cursor && target) {
@@ -1233,7 +1303,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 target.count -= take;
                 if (target.count <= 0) slots[index] = null;
             }
-            else if (cursor) {
+            else if (cursor && canPlaceCursor) {
                 if (!target) {
                     slots[index] = { type: cursor.type, count: 1 };
                     cursor.count -= 1;
@@ -1257,12 +1327,12 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             cursorCreativeSpawned = false;
             slots[index] = null;
         }
-        else if (!target) {
+        else if (!target && canPlaceCursor) {
             slots[index] = cursor;
             cursor = null;
             cursorCreativeSpawned = false;
         }
-        else if (target.type === cursor.type) {
+        else if (target.type === cursor.type && canPlaceCursor) {
             const max = getItemMaxStack(target.type);
             const amount = Math.min(max - target.count, cursor.count);
             target.count += amount;
@@ -1272,7 +1342,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 cursorCreativeSpawned = false;
             }
         }
-        else {
+        else if (canPlaceCursor) {
             slots[index] = cursor;
             cursor = target;
             cursorCreativeSpawned = false;
@@ -1286,6 +1356,10 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         el.type = 'button';
         el.className = `mc-slot ${className}`.trim();
         el.dataset.index = String(index);
+        if (slots === equipment) {
+            el.dataset.equipmentSlot = ARMOR_SLOT_ORDER[index] || '';
+            el.setAttribute('aria-label', `Armadura: ${ARMOR_SLOT_ORDER[index] || 'slot'}`);
+        }
         renderStack(el, slots[index]);
 
         el.__mcSlots = slots;
@@ -1335,6 +1409,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
 
             if (
                 cursor &&
+                canPlaceTypeInSlot(slots, index, cursor.type) &&
                 !event.shiftKey &&
                 (event.button === 0 || event.button === 2)
             ) {
@@ -1379,9 +1454,18 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         return el;
     }
 
+    function renderEquipmentSlots(host) {
+        if (!host) return;
+        host.replaceChildren();
+        for (let i = 0; i < ARMOR_SLOT_ORDER.length; i += 1) {
+            host.appendChild(makeSlot(equipment, i, 'mc-equipment-slot'));
+        }
+    }
+
     function renderInventory() {
         inventoryGrid.replaceChildren();
         inventoryHotbar.replaceChildren();
+        renderEquipmentSlots(equipmentSlotsEl);
 
         for (let i = 9; i < INVENTORY_SIZE; i += 1) {
             inventoryGrid.appendChild(makeSlot(inventory, i));
@@ -1694,6 +1778,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     function renderCreativeInventoryView() {
         creativeInventoryGrid.replaceChildren();
         creativeInventoryHotbar.replaceChildren();
+        renderEquipmentSlots(creativeEquipmentSlotsEl);
 
         for (let i = 9; i < INVENTORY_SIZE; i += 1) {
             creativeInventoryGrid.appendChild(makeSlot(inventory, i));
@@ -2322,6 +2407,15 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                 if (!(sourceSlots === inventory && sourceIndex === hotbarIndex)) {
                     const sourceStack = sourceSlots[sourceIndex];
                     const hotbarStack = inventory[hotbarIndex];
+
+                    if (
+                        sourceSlots === equipment &&
+                        hotbarStack &&
+                        !canPlaceTypeInSlot(equipment, sourceIndex, hotbarStack.type)
+                    ) {
+                        return;
+                    }
+
                     sourceSlots[sourceIndex] = hotbarStack;
                     inventory[hotbarIndex] = sourceStack;
                     selectedSlot = hotbarIndex;
@@ -2361,6 +2455,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     document.body.classList.toggle('creative-mode', mode === 'creative');
     creativeScreen.hidden = true;
     syncInventoryScale();
+    syncEquipmentState();
     renderAll();
 
     return {
@@ -2368,6 +2463,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         setGameMode,
         getSelectedStack: selectedStack,
         getSelectedSlot: () => selectedSlot,
+        getEquipment: () => equipmentArrayToObject(equipment),
+        getEquipmentSlots: () => equipment.map(cloneStack),
+        getArmorStats: () => getArmorStats(equipmentArrayToObject(equipment)),
         consumeSelected,
         addItem,
         spawnDrop,

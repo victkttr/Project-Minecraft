@@ -30,6 +30,10 @@ import {
     WORLD_MIN_Y
 } from '../world/biomes.js';
 
+import {
+    mitigateArmorDamage
+} from './armor_definitions.js';
+
 
 const WALK_SPEED =
     4;
@@ -160,13 +164,17 @@ export function applyPlayerDamage(
         return false;
     }
 
-    const damage =
-        Math.max(
-            0,
-            Math.floor(
-                Number(amount) || 0
-            )
-        );
+    const rawDamage = Math.max(0, Number(amount) || 0);
+    const armorProtectedCauses = new Set([
+        'generic', 'pvp', 'mob', 'projectile', 'explosion', 'fire', 'lava'
+    ]);
+    const mitigatedDamage = !details?.bypassArmor && armorProtectedCauses.has(String(cause || 'generic'))
+        ? mitigateArmorDamage(rawDamage, {
+            points: Number(player.userData.armorPoints) || 0,
+            toughness: Number(player.userData.armorToughness) || 0
+        })
+        : rawDamage;
+    const damage = Math.max(0, Math.ceil(mitigatedDamage));
 
     if (damage <= 0) {
         return false;
@@ -202,6 +210,8 @@ export function applyPlayerDamage(
                 detail: {
                     cause,
                     damage,
+                    rawDamage,
+                    absorbedDamage: Math.max(0, rawDamage - mitigatedDamage),
                     health:
                         player.userData.health,
                     maxHealth,

@@ -11,6 +11,7 @@ function bone(name, pivot, cubes, extra = {}) {
 export const MOB_DEFINITIONS = Object.freeze({
     pig: Object.freeze({
         id: 'pig',
+        maxHealth: 10,
         texture: '/textures/entity/pig/pig_temperate.png',
         textureWidth: 64,
         textureHeight: 64,
@@ -67,6 +68,7 @@ export const MOB_DEFINITIONS = Object.freeze({
 
     sheep: Object.freeze({
         id: 'sheep',
+        maxHealth: 8,
         texture: '/textures/entity/sheep/sheep.png',
         textureWidth: 64,
         textureHeight: 32,
@@ -104,6 +106,7 @@ export const MOB_DEFINITIONS = Object.freeze({
 
     chicken: Object.freeze({
         id: 'chicken',
+        maxHealth: 4,
         texture: '/textures/entity/chicken/chicken_temperate.png',
         textureWidth: 64,
         textureHeight: 32,

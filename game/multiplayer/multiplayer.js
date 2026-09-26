@@ -18,6 +18,20 @@ import {
     createHeldItemSystem
 } from '../player/held_item.js';
 
+import { createArmorVisualSystem } from '../player/armor_visuals.js';
+import {
+    getArmorStats,
+    mitigateArmorDamage,
+    normalizeEquipment
+} from '../player/armor_definitions.js';
+import { applyPlayerDamage } from '../player/player.js';
+import {
+    computeAttackDamage,
+    getCombatAttack,
+    getWeaponProfile,
+    isCombatAnimation
+} from '../combat/combat_definitions.js';
+
 import {
     serializeWorldEdits,
     deserializeWorldEdits
@@ -171,6 +185,7 @@ function normalizePlayerState(state) {
         headYawProvided,
         skin: typeof state.skin === 'string' && state.skin ? state.skin : null,
         heldItem: typeof state.heldItem === 'string' && state.heldItem ? state.heldItem : null,
+        equipment: normalizeEquipment(state.equipment),
         motion: {
             moving: Boolean(motion.moving),
             sprinting: Boolean(motion.sprinting),
@@ -192,7 +207,10 @@ function normalizePlayerState(state) {
             actionSequence: Number.isFinite(motion.actionSequence)
                 ? Number(motion.actionSequence)
                 : null,
-            actionAge: Math.max(0, Number(motion.actionAge) || 0)
+            actionAge: Math.max(0, Number(motion.actionAge) || 0),
+            combatAction: isCombatAnimation(motion.combatAction)
+                ? motion.combatAction
+                : null
         }
     };
 }
@@ -300,6 +318,7 @@ export function setupMultiplayer({
     const remotePlayerPromises = new Map();
     const cancelledRemotePlayers = new Set();
     const miningClaims = new Map();
+    const combatAuthority = new Map();
 
     // O HUD consulta este mapa em tempo real para desenhar os outros jogadores
     // no minimapa sem acoplar a UI diretamente ao socket multiplayer.
@@ -499,7 +518,8 @@ export function setupMultiplayer({
                 directionProvided: false,
                 action: null,
                 actionSequence: null,
-                actionAge: 0
+                actionAge: 0,
+                combatAction: null
             };
             group.userData.initialized = false;
             group.userData.lastPacketAt = 0;
@@ -539,7 +559,9 @@ export function setupMultiplayer({
                 tag,
                 animation,
                 heldItemSystem: null,
+                armorSystem: null,
                 heldItem: null,
+                equipment: normalizeEquipment(null),
                 skin: skin || null
             };
 
@@ -547,6 +569,10 @@ export function setupMultiplayer({
                 worldModel: model,
                 handModel: null,
                 getHeldItem: () => entry.heldItem
+            });
+            entry.armorSystem = createArmorVisualSystem({
+                model,
+                getEquipment: () => entry.equipment
             });
 
             remotePlayers.set(id, entry);
@@ -574,8 +600,10 @@ export function setupMultiplayer({
         entry.tag?.material?.map?.dispose?.();
         entry.tag?.material?.dispose?.();
         entry.heldItemSystem?.dispose?.();
+        entry.armorSystem?.dispose?.();
         disposePlayerModel(entry.model);
         remotePlayers.delete(id);
+        combatAuthority.delete(id);
     }
 
     function triggerRemoteAction(id, actionType) {
@@ -649,7 +677,9 @@ export function setupMultiplayer({
             group.userData.targetYaw = bodyYaw;
             group.userData.targetPitch = state.pitch;
             entry.heldItem = state.heldItem;
+            entry.equipment = state.equipment;
             entry.heldItemSystem?.update?.();
+            entry.armorSystem?.update?.();
             group.userData.targetHeadYaw = headYaw;
             group.userData.motion = state.motion;
             group.userData.lastPacketAt = now;
@@ -665,7 +695,10 @@ export function setupMultiplayer({
                     state.motion.action &&
                     state.motion.actionAge <= 0.75
                 ) {
-                    entry.animation?.trigger?.(state.motion.action);
+                    const animationAction = state.motion.action === 'attack' && state.motion.combatAction
+                        ? state.motion.combatAction
+                        : state.motion.action;
+                    entry.animation?.trigger?.(animationAction);
                 }
             }
 
@@ -916,6 +949,16 @@ export function setupMultiplayer({
             return;
         }
 
+        if (data.type === 'combat_request') {
+            if (isHost()) validateAndCommitCombat(data.request, data.authorId);
+            return;
+        }
+
+        if (data.type === 'combat_commit') {
+            applyCombatCommit(data);
+            return;
+        }
+
         if (data.type === 'mining_intent') {
             if (isHost()) registerMiningIntent(data.intent, data.authorId);
             return;
@@ -1079,6 +1122,102 @@ export function setupMultiplayer({
         return true;
     }
 
+    function getCombatSnapshot(id) {
+        if (id === clientId) {
+            return {
+                id: clientId,
+                position: player.position,
+                heldItem: String(scene.userData.inventorySystem?.getSelectedStack?.()?.type || ''),
+                equipment: scene.userData.inventorySystem?.getEquipment?.() || normalizeEquipment(null)
+            };
+        }
+        const entry = remotePlayers.get(id);
+        if (!entry) return null;
+        return {
+            id,
+            position: entry.group?.position,
+            heldItem: entry.heldItem || '',
+            equipment: entry.equipment || normalizeEquipment(null)
+        };
+    }
+
+    function isAttackAllowedForWeapon(profile, attackId) {
+        if (!profile || !attackId) return false;
+        const allowed = new Set([
+            ...(profile.combo || []),
+            profile.sprint,
+            profile.crouch,
+            profile.air
+        ].filter(Boolean));
+        return allowed.has(attackId);
+    }
+
+    function applyCombatCommit(commit) {
+        if (!commit || commit.targetId !== clientId) return;
+        const damage = Math.max(0, Number(commit.damage) || 0);
+        if (damage <= 0) return;
+        applyPlayerDamage(player, damage, 'pvp', {
+            bypassArmor: true,
+            attackerId: commit.authorId || null,
+            attackId: commit.attackId || null
+        });
+    }
+
+    function validateAndCommitCombat(request, authorId) {
+        if (!isHost() || !pvpEnabled) return false;
+        const targetId = String(request?.targetId || '');
+        const attackId = String(request?.attackId || '');
+        if (!targetId || targetId === authorId || !isCombatAnimation(attackId)) return false;
+
+        const attacker = getCombatSnapshot(authorId);
+        const target = getCombatSnapshot(targetId);
+        const attack = getCombatAttack(attackId);
+        const profile = getWeaponProfile(attacker?.heldItem);
+        if (!attacker?.position || !target?.position || !attack || !isAttackAllowedForWeapon(profile, attackId)) return false;
+
+        const now = performance.now();
+        const sequence = Number(request?.sequence) || 0;
+        const previous = combatAuthority.get(authorId);
+        if (previous) {
+            if (sequence && sequence === previous.sequence) return false;
+            if (now - previous.at < 180) return false;
+        }
+
+        const distance = attacker.position.distanceTo(target.position);
+        if (!Number.isFinite(distance) || distance > attack.reach + 1.35) return false;
+
+        const rawDamage = computeAttackDamage(attacker.heldItem, attackId);
+        const stats = getArmorStats(target.equipment);
+        const damage = Math.max(1, Math.ceil(mitigateArmorDamage(rawDamage, stats)));
+        const commit = {
+            type: 'combat_commit',
+            targetId,
+            authorId,
+            attackId,
+            sequence,
+            damage,
+            rawDamage
+        };
+
+        combatAuthority.set(authorId, { at: now, sequence });
+        applyCombatCommit(commit);
+        send(commit);
+        return true;
+    }
+
+    function requestCombatHit(request) {
+        if (!pvpEnabled || !request?.targetId || !request?.attackId) return false;
+        if (isHost()) return validateAndCommitCombat(request, clientId);
+        return send({
+            type: 'combat_request',
+            request: {
+                targetId: String(request.targetId),
+                attackId: String(request.attackId),
+                sequence: Number(request.sequence) || 0
+            }
+        });
+    }
+
     function sendMiningIntent(intent) {
         if (!intent || !roomCode) return;
         if (isHost()) registerMiningIntent(intent, clientId);
@@ -1156,6 +1295,7 @@ export function setupMultiplayer({
                 ? Number(motion.strafe) || 0
                 : 0;
 
+            entry.armorSystem?.update?.();
             entry.animation?.update?.({
                 delta: safeDelta,
                 time: now / 1000,
@@ -1207,6 +1347,7 @@ export function setupMultiplayer({
                         : 0
                 },
                 heldItem: String(scene.userData.inventorySystem?.getSelectedStack?.()?.type || '') || null,
+                equipment: scene.userData.inventorySystem?.getEquipment?.() || normalizeEquipment(null),
                 motion: {
                     moving: Boolean(motion.moving ?? player.userData.isMoving),
                     sprinting: Boolean(motion.sprinting ?? player.userData.isSprinting),
@@ -1231,7 +1372,10 @@ export function setupMultiplayer({
                     actionSequence: Number.isFinite(motion.actionSequence)
                         ? motion.actionSequence
                         : null,
-                    actionAge: Number(motion.actionAge) || 0
+                    actionAge: Number(motion.actionAge) || 0,
+                    combatAction: isCombatAnimation(motion.combatAction)
+                        ? motion.combatAction
+                        : null
                 }
             };
             if (!firstStateSent) {
@@ -1347,6 +1491,7 @@ export function setupMultiplayer({
         dispose,
         sendBlockAction,
         sendMiningIntent,
+        requestCombatHit,
         isChatOpen: () => document.body.classList.contains('multiplayer-chat-open'),
         isHost,
         getRoomCode: () => roomCode,

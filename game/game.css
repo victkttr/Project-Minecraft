@@ -3584,3 +3584,58 @@ body.inventory-open #weapon-view {
 .mc-inventory-hint {
     display: none !important;
 }
+
+/* PvP Update: equipment slots layered over the vanilla inventory artwork. */
+.mc-equipment-slots {
+    position: absolute;
+    z-index: 9;
+    left: 16px;
+    top: 16px;
+    width: 36px;
+    height: 144px;
+    display: grid;
+    grid-template-columns: 36px;
+    grid-template-rows: repeat(4, 36px);
+    pointer-events: auto;
+}
+
+.mc-equipment-slots > .mc-slot {
+    margin: 0 !important;
+}
+
+.mc-equipment-slots-creative {
+    left: 102px;
+    top: 12px;
+}
+
+#mc-inventory-root:not([data-panel="inventory"]) > .mc-inventory-window > #mc-standard-screen > #mc-equipment-slots,
+#mc-inventory-root[data-panel="chest"] #mc-equipment-slots,
+#mc-inventory-root[data-panel="barrel"] #mc-equipment-slots,
+#mc-inventory-root[data-panel="crafting_table"] #mc-equipment-slots,
+#mc-inventory-root[data-panel="furnace"] #mc-equipment-slots,
+#mc-inventory-root[data-panel="blast_furnace"] #mc-equipment-slots,
+#mc-inventory-root[data-panel="smoker"] #mc-equipment-slots {
+    display: none;
+}
+
+/* The creative survival tab uses the vanilla split armor layout around the
+   player preview (the extra far-left square in the texture is the offhand slot,
+   which this inventory does not expose yet). */
+.mc-equipment-slots-creative {
+    left: 0;
+    top: 0;
+    width: 390px;
+    height: 108px;
+    display: block;
+    pointer-events: none;
+}
+
+.mc-equipment-slots-creative > .mc-slot {
+    position: absolute;
+    pointer-events: auto;
+}
+
+.mc-equipment-slots-creative > .mc-slot:nth-child(1) { left: 106px; top: 8px; }
+.mc-equipment-slots-creative > .mc-slot:nth-child(2) { left: 106px; top: 64px; }
+.mc-equipment-slots-creative > .mc-slot:nth-child(3) { left: 214px; top: 8px; }
+.mc-equipment-slots-creative > .mc-slot:nth-child(4) { left: 214px; top: 64px; }

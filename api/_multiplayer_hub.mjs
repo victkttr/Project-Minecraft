@@ -638,6 +638,30 @@ async function handleMessage(client, rawMessage) {
         return;
     }
 
+    if (data.type === 'combat_request') {
+        if (!room.pvp || isHost) return;
+        await sendToClient(room.code, room.hostId, {
+            type: 'combat_request',
+            request: data.request && typeof data.request === 'object' ? data.request : {},
+            authorId: client.clientId
+        });
+        return;
+    }
+
+    if (data.type === 'combat_commit' && isHost) {
+        if (!room.pvp) return;
+        await publishRoom(room.code, {
+            type: 'combat_commit',
+            targetId: sanitizeText(data.targetId, 80),
+            authorId: sanitizeText(data.authorId, 80) || client.clientId,
+            attackId: sanitizeText(data.attackId, 40),
+            sequence: Number(data.sequence) || 0,
+            damage: Math.max(0, Math.min(40, Number(data.damage) || 0)),
+            rawDamage: Math.max(0, Math.min(40, Number(data.rawDamage) || 0))
+        }, client.clientId);
+        return;
+    }
+
     if (data.type === 'mining_intent') {
         if (!isHost) {
             await sendToClient(room.code, room.hostId, {

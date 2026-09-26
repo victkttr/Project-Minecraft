@@ -309,6 +309,11 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             idleLookYaw: 0,
             nextLookAt: elapsed + 1.2 + ((serial * 0.47) % 2.4),
             grazingUntil: 0,
+            health: Number(definition.maxHealth) || 10,
+            maxHealth: Number(definition.maxHealth) || 10,
+            hurtTimer: 0,
+            dead: false,
+            deathTimer: 0,
             nextGrazeAt: elapsed + 7 + ((serial * 1.73) % 11)
         };
 
@@ -340,6 +345,56 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             ...options,
             spawnReason: options.spawnReason || 'spawn_egg'
         });
+    }
+
+
+    function damageEntity(idOrEntry, amount, {
+        direction = null,
+        knockback = 0,
+        source = 'generic'
+    } = {}) {
+        const entry = typeof idOrEntry === 'object'
+            ? idOrEntry
+            : entries.find(candidate => candidate.id === idOrEntry);
+        if (!entry || entry.dead) return false;
+
+        const damage = Math.max(0, Number(amount) || 0);
+        if (damage <= 0) return false;
+
+        entry.health = Math.max(0, (Number(entry.health) || entry.maxHealth || 1) - damage);
+        entry.hurtTimer = 0.16;
+        entry.model.userData.health = entry.health;
+        entry.model.userData.maxHealth = entry.maxHealth;
+        entry.model.userData.lastDamageSource = source;
+
+        const force = Math.max(0, Number(knockback) || 0);
+        if (direction && force > 0) {
+            const dx = Number(direction.x) || 0;
+            const dz = Number(direction.z) || 0;
+            const length = Math.hypot(dx, dz) || 1;
+            const nx = entry.model.position.x + (dx / length) * force;
+            const nz = entry.model.position.z + (dz / length) * force;
+            const blockMap = scene?.userData?.blockMap;
+            if (blockMap instanceof Map) {
+                const groundY = findGround(blockMap, nx, nz, entry.model.position.y + 0.8);
+                if (
+                    groundY != null &&
+                    Math.abs(groundY - entry.model.position.y) <= 1.2 &&
+                    canOccupy(blockMap, nx, groundY, nz, entry.definition.collisionBox)
+                ) {
+                    entry.model.position.set(nx, groundY, nz);
+                }
+            }
+        }
+
+        if (entry.health <= 0) {
+            entry.dead = true;
+            entry.deathTimer = 0;
+            entry.walking = false;
+            entry.model.userData.mobState = 'dead';
+        }
+
+        return true;
     }
 
     function countNaturalMobs() {
@@ -592,8 +647,25 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         const blockMap = scene?.userData?.blockMap;
         if (!(blockMap instanceof Map)) return;
 
+        for (let index = entries.length - 1; index >= 0; index--) {
+            const entry = entries[index];
+            if (!entry.dead) continue;
+            entry.deathTimer += safeDelta;
+            entry.model.rotation.z = Math.min(Math.PI * 0.48, entry.deathTimer * 5.2);
+            entry.model.position.y -= safeDelta * 0.08;
+            if (entry.deathTimer >= 0.34) removeMobAt(index);
+        }
+
         for (const entry of entries) {
+            if (entry.dead) continue;
             const { model, definition } = entry;
+            if (entry.hurtTimer > 0) {
+                entry.hurtTimer = Math.max(0, entry.hurtTimer - safeDelta);
+                model.rotation.z = Math.sin(entry.hurtTimer * 92) * 0.045;
+            }
+            else if (Math.abs(model.rotation.z) > 0.0001) {
+                model.rotation.z = 0;
+            }
             if (elapsed >= entry.nextTurnAt) {
                 const homeDx = entry.homeX - model.position.x;
                 const homeDz = entry.homeZ - model.position.z;
@@ -697,6 +769,10 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         entries,
         spawn,
         spawnFromEgg,
+        damageEntity,
+        getEntity(id) {
+            return entries.find(entry => entry.id === id) || null;
+        },
         supportsSpecies(species) {
             return Boolean(MOB_DEFINITIONS[String(species || '').toLowerCase()]);
         }
