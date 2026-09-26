@@ -205,11 +205,18 @@ function classify(type) {
 }
 
 function getHeldVisualOffset(id, category) {
-    // Flat generated/handheld items now use Minecraft display transforms and a
-    // hand-space coordinate bridge. Do not move their PNG around to fake a
-    // grip point anymore.
     if (
-        category === ITEM_PRESENTATION.HANDHELD ||
+        category === ITEM_PRESENTATION.HANDHELD
+    ) {
+        // Vanilla sword/tool sprites place the handle in the lower-left area.
+        // The generated mesh is centered on the 16x16 sprite, so move the mesh
+        // relative to the held-item root until the HANDLE sits at the origin.
+        // All handheld tools in the vanilla atlas share this convention closely
+        // enough that one family grip works for swords/pickaxes/axes/shovels/hoes.
+        return [0.31, 0.31, 0];
+    }
+
+    if (
         category === ITEM_PRESENTATION.GENERATED
     ) {
         return [0, 0, 0];
@@ -288,13 +295,207 @@ function ensureAnchor(arm, name, firstPerson = false) {
     const anchor = new THREE.Group();
     anchor.name = name;
 
-    // Player arms are 12 skin pixels tall. Their model-part origin is the
-    // shoulder, so -0.675 is the wrist/palm end in this rig.
-    // The dedicated first-person arm flips its visible meshes 180 degrees
-    // around Z, so its visual wrist is +0.675 instead of -0.675.
-    anchor.position.set(0, firstPerson ? 0.675 : -0.675, 0);
+    // Third person: the arm bone starts at the shoulder and its physical hand
+    // end is y=-0.675 in this rig.
+    //
+    // First person is different: only the ARM MESH is rotated PI around Z in
+    // player_visuals.js; the bone itself is NOT flipped. That rotation moves
+    // the hand-texture end to the bone origin visually. The previous +0.675
+    // anchor therefore attached items above the arm, which is exactly what the
+    // screenshots showed. y=0 is the visible first-person palm/socket.
+    anchor.position.set(0, firstPerson ? 0 : -0.675, 0);
     arm.add(anchor);
     return anchor;
+}
+
+const ITEM_BLADE_AXIS =
+    new THREE.Vector3(1, 1, 0)
+        .normalize();
+
+const ITEM_FACE_NORMAL =
+    new THREE.Vector3(0, 0, 1);
+
+function createFrameQuaternion(
+    targetBlade,
+    targetNormal
+) {
+    const sourceX =
+        ITEM_BLADE_AXIS.clone();
+
+    const sourceZ =
+        ITEM_FACE_NORMAL.clone();
+
+    const sourceY =
+        new THREE.Vector3()
+            .crossVectors(
+                sourceZ,
+                sourceX
+            )
+            .normalize();
+
+    const targetX =
+        targetBlade.clone()
+            .normalize();
+
+    // Gram-Schmidt keeps the target normal perfectly perpendicular to the
+    // blade axis. This matters because tool sprites are diagonal in texture
+    // space; we want a stable plane, not a sheared approximation.
+    const targetZ =
+        targetNormal.clone()
+            .addScaledVector(
+                targetX,
+                -targetNormal.dot(targetX)
+            )
+            .normalize();
+
+    const targetY =
+        new THREE.Vector3()
+            .crossVectors(
+                targetZ,
+                targetX
+            )
+            .normalize();
+
+    const sourceFrame =
+        new THREE.Matrix4()
+            .makeBasis(
+                sourceX,
+                sourceY,
+                sourceZ
+            );
+
+    const targetFrame =
+        new THREE.Matrix4()
+            .makeBasis(
+                targetX,
+                targetY,
+                targetZ
+            );
+
+    const rotation =
+        targetFrame
+            .multiply(
+                sourceFrame.clone().invert()
+            );
+
+    return new THREE.Quaternion()
+        .setFromRotationMatrix(
+            rotation
+        )
+        .normalize();
+}
+
+const FIRST_PERSON_TARGET_ROTATION =
+    createFrameQuaternion(
+        // Right-hand Minecraft silhouette: grip in the lower-right of the
+        // screen and blade/tool head rising toward the center-left.
+        new THREE.Vector3(-1, 1, 0),
+        // Face the item directly toward the viewmodel camera at idle.
+        new THREE.Vector3(0, 0, 1)
+    );
+
+const THIRD_PERSON_TARGET_ROTATION =
+    createFrameQuaternion(
+        // In player-local space +Z is forward. Keep the tool clearly in front
+        // of the hand instead of laying it sideways through the torso.
+        new THREE.Vector3(-0.12, 0.45, 0.885),
+        // Mostly outward from the player's right side, with a small rearward
+        // component so the pixel face remains readable from common cameras.
+        new THREE.Vector3(-1, 0, -0.25)
+    );
+
+const FIRST_PERSON_IDLE_PARENT =
+    new THREE.Quaternion()
+        .setFromEuler(
+            new THREE.Euler(
+                0,
+                Math.PI,
+                0,
+                'XYZ'
+            )
+        )
+        .multiply(
+            new THREE.Quaternion()
+                .setFromEuler(
+                    new THREE.Euler(
+                        0.52,
+                        -0.10,
+                        0.20,
+                        'XYZ'
+                    )
+                )
+        );
+
+const FIRST_PERSON_GRIP_ROTATION =
+    FIRST_PERSON_IDLE_PARENT
+        .clone()
+        .invert()
+        .multiply(
+            FIRST_PERSON_TARGET_ROTATION
+        )
+        .normalize();
+
+const THIRD_PERSON_IDLE_ARM =
+    new THREE.Quaternion()
+        .setFromEuler(
+            new THREE.Euler(
+                -Math.PI / 10,
+                0,
+                0,
+                'XYZ'
+            )
+        );
+
+const THIRD_PERSON_GRIP_ROTATION =
+    THIRD_PERSON_IDLE_ARM
+        .clone()
+        .invert()
+        .multiply(
+            THIRD_PERSON_TARGET_ROTATION
+        )
+        .normalize();
+
+function applyHandheldGripTransform(
+    root,
+    firstPerson,
+    hand
+) {
+    const left =
+        hand === 'left';
+
+    root.position.set(
+        left ? 0.015 : -0.015,
+        firstPerson ? 0 : -0.018,
+        firstPerson ? 0.018 : 0.040
+    );
+
+    root.quaternion.copy(
+        firstPerson
+            ? FIRST_PERSON_GRIP_ROTATION
+            : THIRD_PERSON_GRIP_ROTATION
+    );
+
+    // Left-hand support is not currently used by the local inventory, but keep
+    // a mirror path instead of silently creating a right-handed pose.
+    if (left) {
+        root.scale.set(
+            -1,
+            1,
+            1
+        );
+    }
+
+    const size =
+        firstPerson
+            ? 0.65
+            : 0.72;
+
+    root.scale.multiplyScalar(
+        size
+    );
+
+    root.userData.handheldGripSocket =
+        true;
 }
 
 function getBridgeY(category, context, id, hand) {
@@ -353,6 +554,37 @@ function createPresentedObject(type, firstPerson, hand = 'right') {
     const root = new THREE.Group();
     root.name = `held-${id}`;
     root.userData.itemPresentation = category;
+
+    // HANDHELD tools are now grip-driven. The previous V14 path stacked a
+    // Minecraft display transform on top of an improvised coordinate bridge,
+    // but omitted the vanilla ItemInHandLayer/first-person hand transforms.
+    // That centered the sprite on the wrist and then rotated it sideways.
+    //
+    // The generated geometry itself is already correct; anchor the actual
+    // handle pixel to the palm and give the entire tool one calibrated frame.
+    // This keeps exactly ONE sword/tool mesh and makes the blade/head extend
+    // forward from the hand in third person and toward screen center in FP.
+    if (
+        category === ITEM_PRESENTATION.HANDHELD
+    ) {
+        applyHandheldGripTransform(
+            root,
+            firstPerson,
+            hand
+        );
+
+        root.add(
+            visual
+        );
+
+        if (firstPerson) {
+            prepareFirstPersonObject(
+                root
+            );
+        }
+
+        return root;
+    }
 
     const palm = new THREE.Group();
     palm.name = 'minecraft-palm-calibration';

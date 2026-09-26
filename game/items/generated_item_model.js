@@ -265,10 +265,51 @@ export function buildGeneratedItemGeometryFromRgba({
 }
 
 function buildFallbackGeometry(thickness = DEFAULT_THICKNESS) {
-    // Immediately render a thin textured slab while the PNG is decoding.
-    // It is replaced by alpha-derived side topology as soon as image data is
-    // available, avoiding a one-frame invisible held item on cold cache.
-    return new THREE.BoxGeometry(1, 1, thickness);
+    // Cold-cache fallback must NEVER be a BoxGeometry. Mapping the full item
+    // sprite on all six box faces makes swords/tools look like several crossed
+    // copies until alpha extraction finishes (or forever if canvas alpha read
+    // is unavailable). Render just one explicit front and back surface instead.
+    const halfDepth = Math.max(0.001, Number(thickness) || DEFAULT_THICKNESS) / 2;
+    const buffers = {
+        positions: [],
+        normals: [],
+        uvs: [],
+        indices: []
+    };
+
+    addQuad(
+        buffers,
+        [
+            [-0.5, -0.5, halfDepth],
+            [0.5, -0.5, halfDepth],
+            [0.5, 0.5, halfDepth],
+            [-0.5, 0.5, halfDepth]
+        ],
+        [0, 0, 1],
+        [[0, 0], [1, 0], [1, 1], [0, 1]]
+    );
+
+    addQuad(
+        buffers,
+        [
+            [0.5, -0.5, -halfDepth],
+            [-0.5, -0.5, -halfDepth],
+            [-0.5, 0.5, -halfDepth],
+            [0.5, 0.5, -halfDepth]
+        ],
+        [0, 0, -1],
+        [[0, 0], [1, 0], [1, 1], [0, 1]]
+    );
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(buffers.positions, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(buffers.normals, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(buffers.uvs, 2));
+    geometry.setIndex(buffers.indices);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    geometry.userData.generatedItemFallback = true;
+    return geometry;
 }
 
 function readImageRgba(image) {
@@ -302,11 +343,18 @@ function createMaterial(texture, firstPerson) {
     return new THREE.MeshStandardMaterial({
         map: texture,
         color: 0xffffff,
-        transparent: true,
+
+        // Generated items are CUTOUT geometry, not translucent glass. Alpha
+        // testing discards transparent pixels without transparent face sorting.
+        // FrontSide is important: the geometry already contains an explicit
+        // front and an explicit back face. DoubleSide would render each of
+        // those twice and can expose the mirrored back through the front when
+        // the FPS viewmodel disables depth testing.
+        transparent: false,
         alphaTest: 0.08,
         roughness: 0.82,
         metalness: 0,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         depthTest: !firstPerson,
         depthWrite: !firstPerson,
         toneMapped: true
