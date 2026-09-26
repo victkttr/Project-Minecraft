@@ -79,6 +79,378 @@ function shortestAngle(
 
 }
 
+const LOCATION_NAME_OVERRIDES =
+    Object.freeze({
+        plains: 'Planície',
+        sunflower_plains: 'Campos Floridos',
+        forest: 'Floresta',
+        flower_forest: 'Floresta Florida',
+        birch_forest: 'Bosque de Bétulas',
+        old_growth_birch_forest: 'Bosque Antigo de Bétulas',
+        taiga: 'Taiga',
+        old_growth_taiga: 'Taiga Ancestral',
+        snowy_taiga: 'Taiga Nevada',
+        jungle: 'Selva',
+        sparse_jungle: 'Selva Esparsa',
+        bamboo_jungle: 'Selva de Bambu',
+        savanna: 'Savana',
+        savanna_plateau: 'Planalto da Savana',
+        desert: 'Deserto',
+        meadow: 'Pradaria',
+        grove: 'Bosque',
+        cherry_grove: 'Bosque de Cerejeiras',
+        dark_forest: 'Floresta Densa',
+        swamp: 'Pântano',
+        mangrove_swamp: 'Manguezal',
+        beach: 'Praia',
+        stony_shore: 'Costa Rochosa',
+        ocean: 'Oceano',
+        deep_ocean: 'Oceano Profundo',
+        river: 'Rio',
+        frozen_river: 'Rio Congelado',
+        snowy_plains: 'Planície Nevada',
+        ice_spikes: 'Picos de Gelo',
+        badlands: 'Terras Áridas',
+        wooded_badlands: 'Terras Áridas Arborizadas',
+        eroded_badlands: 'Terras Áridas Erodidas',
+        windswept_hills: 'Colinas Ventosas',
+        windswept_forest: 'Floresta Ventosa',
+        frozen_peaks: 'Picos Gelados',
+        jagged_peaks: 'Picos Escarpados',
+        stony_peaks: 'Picos Rochosos'
+    });
+
+function prettifyLocationId(
+    id
+) {
+
+    const key =
+        String(
+            id || ''
+        )
+            .trim()
+            .toLowerCase();
+
+    if (
+        !key
+    ) {
+
+        return 'Ermos';
+
+    }
+
+    if (
+        LOCATION_NAME_OVERRIDES[
+            key
+        ]
+    ) {
+
+        return LOCATION_NAME_OVERRIDES[
+            key
+        ];
+
+    }
+
+    return key
+        .split('_')
+        .map(
+            part =>
+                part
+                    ? part[0].toUpperCase() +
+                        part.slice(1)
+                    : ''
+        )
+        .join(' ');
+
+}
+
+function hasCeilingAbove(
+    blockMap,
+    x,
+    y,
+    z,
+    scanHeight = 16
+) {
+
+    if (!blockMap) {
+        return false;
+    }
+
+    const start =
+        Math.floor(y) + 2;
+
+    const end =
+        start + scanHeight;
+
+    for (
+        let sampleY = start;
+        sampleY <= end;
+        sampleY++
+    ) {
+
+        if (
+            blockMap.has(
+                `${x},${sampleY},${z}`
+            )
+        ) {
+
+            return true;
+
+        }
+
+    }
+
+    return false;
+
+}
+
+function scanNearbySurfaceFeatures(
+    blockMap,
+    originX,
+    originZ,
+    radius = 10,
+    step = 2
+) {
+
+    const features = {
+        crops: 0,
+        flowers: 0,
+        village: 0,
+        trees: 0,
+        water: 0
+    };
+
+    if (!blockMap) {
+        return features;
+    }
+
+    for (
+        let offsetZ = -radius;
+        offsetZ <= radius;
+        offsetZ += step
+    ) {
+
+        for (
+            let offsetX = -radius;
+            offsetX <= radius;
+            offsetX += step
+        ) {
+
+            const worldX =
+                Math.round(originX + offsetX);
+
+            const worldZ =
+                Math.round(originZ + offsetZ);
+
+            const profile =
+                getTerrainProfile(
+                    worldX,
+                    worldZ
+                );
+
+            const topBlock =
+                getLoadedTopBlock(
+                    blockMap,
+                    worldX,
+                    worldZ,
+                    profile.height
+                );
+
+            const type =
+                String(
+                    topBlock?.userData?.blockType ||
+                    profile.biome?.surface ||
+                    ''
+                ).toLowerCase();
+
+            if (!type) {
+                continue;
+            }
+
+            if (
+                type.includes('wheat') ||
+                type.includes('carrot') ||
+                type.includes('potato') ||
+                type.includes('beetroot') ||
+                type.includes('pumpkin') ||
+                type.includes('melon') ||
+                type.includes('farmland') ||
+                type.includes('hay')
+            ) {
+                features.crops++;
+            }
+
+            if (
+                type.includes('flower') ||
+                type.includes('dandelion') ||
+                type.includes('tulip') ||
+                type.includes('allium') ||
+                type.includes('azure_bluet') ||
+                type.includes('oxeye') ||
+                type.includes('cornflower') ||
+                type.includes('poppy') ||
+                type.includes('blue_orchid') ||
+                type.includes('rose_bush') ||
+                type.includes('sunflower') ||
+                type.includes('lilac')
+            ) {
+                features.flowers++;
+            }
+
+            if (
+                type.includes('lantern') ||
+                type.includes('bell') ||
+                type.includes('farmland') ||
+                type.includes('hay') ||
+                type.includes('path') ||
+                type.includes('fence') ||
+                type.includes('door') ||
+                type.includes('planks') ||
+                type.includes('glass_pane') ||
+                type.includes('bed')
+            ) {
+                features.village++;
+            }
+
+            if (
+                type.includes('log') ||
+                type.includes('leaves') ||
+                type.includes('mushroom')
+            ) {
+                features.trees++;
+            }
+
+            if (
+                type.includes('water')
+            ) {
+                features.water++;
+            }
+
+        }
+
+    }
+
+    return features;
+
+}
+
+function classifyCurrentLocation(
+    blockMap,
+    playerPosition
+) {
+
+    const worldX =
+        Math.round(
+            playerPosition.x
+        );
+
+    const worldY =
+        Math.round(
+            playerPosition.y
+        );
+
+    const worldZ =
+        Math.round(
+            playerPosition.z
+        );
+
+    const profile =
+        getTerrainProfile(
+            worldX,
+            worldZ
+        );
+
+    const biomeName =
+        prettifyLocationId(
+            profile.biome?.id
+        );
+
+    const features =
+        scanNearbySurfaceFeatures(
+            blockMap,
+            worldX,
+            worldZ
+        );
+
+    const undergroundDepth =
+        profile.height - playerPosition.y;
+
+    const enclosed =
+        hasCeilingAbove(
+            blockMap,
+            worldX,
+            worldY,
+            worldZ,
+            18
+        );
+
+    if (
+        undergroundDepth >= 4 &&
+        enclosed
+    ) {
+
+        return {
+            key: `cave:${profile.biome?.id || 'generic'}`,
+            title: undergroundDepth > 16
+                ? 'Profundezas'
+                : 'Caverna',
+            subtitle: `Subsolo • ${biomeName}`
+        };
+
+    }
+
+    if (
+        features.village >= 9 ||
+        (
+            features.crops >= 6 &&
+            features.village >= 4
+        )
+    ) {
+
+        return {
+            key: `village:${profile.biome?.id || 'generic'}`,
+            title: 'Vila',
+            subtitle: `${biomeName} • vida acolhedora`
+        };
+
+    }
+
+    if (
+        features.crops >= 10
+    ) {
+
+        return {
+            key: `fields:${profile.biome?.id || 'generic'}`,
+            title: 'Campos Cultivados',
+            subtitle: `${biomeName} • abundância rural`
+        };
+
+    }
+
+    if (
+        features.flowers >= 10
+    ) {
+
+        return {
+            key: `garden:${profile.biome?.id || 'generic'}`,
+            title: 'Jardins Selvagens',
+            subtitle: `${biomeName} • natureza vibrante`
+        };
+
+    }
+
+    return {
+        key: `biome:${profile.biome?.id || 'generic'}`,
+        title: biomeName,
+        subtitle: profile.height <= SEA_LEVEL + 1
+            ? 'Exploração costeira'
+            : profile.height >= 90
+                ? 'Terras elevadas'
+                : 'Mundo aberto'
+    };
+
+}
+
 function colorToRgb(
     value
 ) {
@@ -656,47 +1028,38 @@ export function setupHUD({
             )
             : [];
 
-    healthIcons.forEach((icon, index) => {
-        icon.classList.add('hud-heart');
-        icon.style.setProperty('--status-index', String(index));
-    });
+    const hudRoot =
+        document.getElementById(
+            'status'
+        );
 
-    hungerIcons.forEach((icon, index) => {
-        icon.classList.add('hud-food');
-        icon.style.setProperty('--status-index', String(index));
-    });
+    const locationCurrent =
+        document.getElementById(
+            'hud-location-current'
+        );
+
+    const locationDiscovery =
+        document.getElementById(
+            'hud-location-discovery'
+        );
+
+    const locationTitle =
+        document.getElementById(
+            'hud-location-title'
+        );
+
+    const locationSubtitle =
+        document.getElementById(
+            'hud-location-subtitle'
+        );
 
     let lastHealth = -1;
     let lastMaxHealth = -1;
     let lastHunger = -1;
     let lastMaxHunger = -1;
-
-    function retriggerStatusAnimation(
-        element,
-        className,
-        duration = 700
-    ) {
-
-        if (!element) {
-            return;
-        }
-
-        element.classList.remove(
-            className
-        );
-
-        void element.offsetWidth;
-
-        element.classList.add(
-            className
-        );
-
-        window.setTimeout(
-            () => element.classList.remove(className),
-            duration
-        );
-
-    }
+    let locationToastTimer = null;
+    let lastLocationKey = '';
+    let locationCheckTimer = 0;
 
     function syncHealthHud() {
 
@@ -728,7 +1091,8 @@ export function setupHUD({
             return;
         }
 
-        const previousHealth = lastHealth;
+        const previousHealth =
+            lastHealth;
 
         lastHealth = health;
         lastMaxHealth = maxHealth;
@@ -765,6 +1129,11 @@ export function setupHUD({
             }
         );
 
+        healthContainer.classList.toggle(
+            'critical',
+            health <= maxHealth * 0.3
+        );
+
         healthContainer.title =
             `${Math.ceil(health)}/${Math.ceil(maxHealth)} de vida`;
 
@@ -773,66 +1142,74 @@ export function setupHUD({
             healthContainer.title
         );
 
-        const healthRatio =
-            maxHealth > 0
-                ? health / maxHealth
-                : 0;
-
-        healthContainer.classList.toggle(
-            'health-low',
-            health > 0 && healthRatio <= 0.3
-        );
-
-        if (previousHealth >= 0 && health < previousHealth) {
-            retriggerStatusAnimation(
-                healthContainer,
-                'health-damaged',
-                620
+        if (
+            previousHealth >= 0 &&
+            health < previousHealth
+        ) {
+            flashStatus(
+                'damage-flash'
             );
         }
-        else if (previousHealth >= 0 && health > previousHealth) {
-            retriggerStatusAnimation(
-                healthContainer,
-                'health-healed',
-                760
+        else if (
+            previousHealth >= 0 &&
+            health > previousHealth
+        ) {
+            flashStatus(
+                'heal-flash'
             );
         }
 
     }
 
-    function syncHungerHud() {
+    function flashStatus(
+        className
+    ) {
 
-        if (!hungerContainer || !hungerIcons.length) {
+        if (!hudRoot) {
             return;
         }
 
-        const configuredMax =
-            Number(
-                player.userData.maxHunger ??
-                player.userData.maxFoodLevel ??
-                player.userData.maxFood
-            );
+        hudRoot.classList.remove(
+            'damage-flash',
+            'heal-flash'
+        );
+
+        void hudRoot.offsetWidth;
+
+        hudRoot.classList.add(
+            className
+        );
+
+        window.setTimeout(
+            () => {
+                hudRoot.classList.remove(
+                    className
+                );
+            },
+            420
+        );
+
+    }
+
+    function syncHungerHud() {
+
+        if (!hungerIcons.length) {
+            return;
+        }
 
         const maxHunger =
             Math.max(
                 1,
-                Number.isFinite(configuredMax)
-                    ? configuredMax
-                    : 20
-            );
-
-        const configuredHunger =
-            Number(
-                player.userData.hunger ??
-                player.userData.foodLevel ??
-                player.userData.food
+                Number(
+                    player.userData.maxHunger
+                ) || 20
             );
 
         const hunger =
             THREE.MathUtils.clamp(
-                Number.isFinite(configuredHunger)
-                    ? configuredHunger
-                    : maxHunger,
+                Number(
+                    player.userData.hunger
+                ) || maxHunger,
                 0,
                 maxHunger
             );
@@ -844,7 +1221,6 @@ export function setupHUD({
             return;
         }
 
-        const previousHunger = lastHunger;
         lastHunger = hunger;
         lastMaxHunger = maxHunger;
 
@@ -853,55 +1229,105 @@ export function setupHUD({
 
         hungerIcons.forEach(
             (icon, index) => {
-
-                const remaining =
-                    hunger -
-                    index * hungerPerIcon;
+                const remaining = hunger - index * hungerPerIcon;
 
                 if (remaining <= 0) {
-                    icon.src =
-                        '/textures/gui/food_empty.png';
-                    icon.style.opacity = '0.72';
+                    icon.src = '/textures/gui/food_empty.png';
+                    icon.style.opacity = '0.6';
                 }
-                else if (remaining < hungerPerIcon) {
-                    icon.src =
-                        '/textures/gui/food_full.png';
-                    icon.style.opacity = '0.48';
+                else if (
+                    remaining < hungerPerIcon
+                ) {
+                    icon.src = '/textures/gui/food_full.png';
+                    icon.style.opacity = '0.62';
                 }
                 else {
-                    icon.src =
-                        '/textures/gui/food_full.png';
+                    icon.src = '/textures/gui/food_full.png';
                     icon.style.opacity = '1';
                 }
-
             }
         );
 
-        const hungerRatio =
-            maxHunger > 0
-                ? hunger / maxHunger
-                : 0;
-
-        hungerContainer.classList.toggle(
-            'hunger-low',
-            hungerRatio <= 0.3
-        );
-
-        if (previousHunger >= 0 && hunger < previousHunger) {
-            retriggerStatusAnimation(
-                hungerContainer,
-                'hunger-consumed',
-                620
+        if (hungerContainer) {
+            hungerContainer.classList.toggle(
+                'low',
+                hunger <= maxHunger * 0.25
+            );
+            hungerContainer.title = `${Math.ceil(hunger)}/${Math.ceil(maxHunger)} de fome`;
+            hungerContainer.setAttribute(
+                'aria-label',
+                hungerContainer.title
             );
         }
 
-        hungerContainer.title =
-            `${Math.ceil(hunger)}/${Math.ceil(maxHunger)} de fome`;
+    }
 
-        hungerContainer.setAttribute(
-            'aria-label',
-            hungerContainer.title
-        );
+    function syncLocationHud(
+        force = false
+    ) {
+
+        const nextLocation =
+            classifyCurrentLocation(
+                scene.userData.blockMap,
+                player.position
+            );
+
+        if (
+            locationCurrent
+        ) {
+            locationCurrent.textContent = nextLocation.title;
+        }
+
+        if (
+            !force &&
+            nextLocation.key === lastLocationKey
+        ) {
+            return;
+        }
+
+        lastLocationKey = nextLocation.key;
+
+        if (
+            locationTitle
+        ) {
+            locationTitle.textContent = nextLocation.title;
+        }
+
+        if (
+            locationSubtitle
+        ) {
+            locationSubtitle.textContent = nextLocation.subtitle;
+        }
+
+        if (
+            locationDiscovery
+        ) {
+            locationDiscovery.classList.remove(
+                'visible'
+            );
+            void locationDiscovery.offsetWidth;
+            locationDiscovery.classList.add(
+                'visible'
+            );
+
+            if (
+                locationToastTimer
+            ) {
+                window.clearTimeout(
+                    locationToastTimer
+                );
+            }
+
+            locationToastTimer =
+                window.setTimeout(
+                    () => {
+                        locationDiscovery.classList.remove(
+                            'visible'
+                        );
+                    },
+                    2600
+                );
+        }
 
     }
 
@@ -1562,6 +1988,9 @@ export function setupHUD({
 
     syncHealthHud();
     syncHungerHud();
+    syncLocationHud(
+        true
+    );
 
     function update(
         delta,
@@ -1572,6 +2001,16 @@ export function setupHUD({
 
         syncHealthHud();
         syncHungerHud();
+
+        locationCheckTimer +=
+            Number(delta) || 0;
+
+        if (
+            locationCheckTimer >= 0.4
+        ) {
+            locationCheckTimer = 0;
+            syncLocationHud();
+        }
 
         camera.getWorldDirection(
             tempDirection
