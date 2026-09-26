@@ -1294,7 +1294,12 @@ if (
 
             forward,
 
-            strafe
+            strafe,
+
+            heldItem:
+                typeof getHeldItem === 'function'
+                    ? String(getHeldItem() || '')
+                    : ''
 
         });
 

@@ -1171,7 +1171,8 @@ export function setupMultiplayer({
                 lookPitch: group.userData.currentPitch || 0,
                 headYaw: group.userData.currentHeadYaw || 0,
                 forward,
-                strafe
+                strafe,
+                heldItem: entry.heldItem || ''
             });
         }
 

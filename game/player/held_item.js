@@ -10,6 +10,7 @@ import {
     getItemDisplayTransform
 } from '../items/item_presentation.js';
 import { getPlayerModelParts } from './player_model.js';
+import { createGeneratedItemModel } from '../items/generated_item_model.js';
 
 const textureLoader = new THREE.TextureLoader();
 const textureCache = new Map();
@@ -109,21 +110,13 @@ function createSpriteMaterial(path, firstPerson) {
 }
 
 function createGeneratedItemVisual(path, firstPerson) {
-    if (!path) return null;
-
-    const group = new THREE.Group();
-    group.name = 'generated-item-visual';
-
-    // A generated Minecraft item has a small thickness. Two parallel pixel-art
-    // faces avoid the "single floating sprite" look while keeping the exact PNG.
-    const material = createSpriteMaterial(path, firstPerson);
-    const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material.clone());
-    front.position.z = 0.015;
-    back.position.z = -0.015;
-    back.rotation.y = Math.PI;
-    group.add(front, back);
-    return group;
+    return createGeneratedItemModel(
+        path,
+        {
+            firstPerson,
+            thickness: 1 / 16
+        }
+    );
 }
 
 function createCrossBlockVisual(path, firstPerson) {
@@ -212,12 +205,14 @@ function classify(type) {
 }
 
 function getHeldVisualOffset(id, category) {
-    // Generated item planes are centred by default.  Handheld tool textures,
-    // however, put the grip in the lower-left quarter of the 16x16 image.
-    // Move that grip to the attachment origin so the wrist holds the handle
-    // instead of the middle of the blade/head.
-    if (category === ITEM_PRESENTATION.HANDHELD) {
-        return [0.30, 0.30, 0];
+    // Flat generated/handheld items now use Minecraft display transforms and a
+    // hand-space coordinate bridge. Do not move their PNG around to fake a
+    // grip point anymore.
+    if (
+        category === ITEM_PRESENTATION.HANDHELD ||
+        category === ITEM_PRESENTATION.GENERATED
+    ) {
+        return [0, 0, 0];
     }
 
     if (category === ITEM_PRESENTATION.BLOCK) {
@@ -227,8 +222,6 @@ function getHeldVisualOffset(id, category) {
     if (category === ITEM_PRESENTATION.SPECIAL) {
         if (isTorchType(id)) return [0, 0.24, 0];
         if (id === 'trident' || id === 'fishing_rod') return [0.28, 0.28, 0];
-        if (id === 'bow') return [0.10, 0.05, 0];
-        if (id === 'crossbow') return [0, 0.08, 0];
         if (id === 'shield') return [0, 0.12, 0];
     }
 
@@ -278,6 +271,7 @@ function disposeHeldObject(object) {
     if (!object) return;
     object.removeFromParent();
     object.traverse(child => {
+        child.userData.disposed = true;
         child.geometry?.dispose?.();
         const materials = child.material
             ? (Array.isArray(child.material) ? child.material : [child.material])
@@ -286,7 +280,7 @@ function disposeHeldObject(object) {
     });
 }
 
-function ensureAnchor(arm, name) {
+function ensureAnchor(arm, name, firstPerson = false) {
     if (!arm) return null;
     const existing = arm.getObjectByName(name);
     if (existing) return existing;
@@ -294,25 +288,106 @@ function ensureAnchor(arm, name) {
     const anchor = new THREE.Group();
     anchor.name = name;
 
-    // The player arm is 12 skin pixels tall (0.675 world units). Attaching at
-    // its lower end means the arm animation naturally carries the item.
-    anchor.position.set(0, -0.675, 0);
+    // Player arms are 12 skin pixels tall. Their model-part origin is the
+    // shoulder, so -0.675 is the wrist/palm end in this rig.
+    // The dedicated first-person arm flips its visible meshes 180 degrees
+    // around Z, so its visual wrist is +0.675 instead of -0.675.
+    anchor.position.set(0, firstPerson ? 0.675 : -0.675, 0);
     arm.add(anchor);
     return anchor;
 }
 
+function getBridgeY(category, context, id, hand) {
+    const side = hand === 'left' ? -1 : 1;
+    const firstPerson = context.startsWith('firstPerson');
+
+    if (category === ITEM_PRESENTATION.HANDHELD) {
+        return side * Math.PI / 2;
+    }
+
+    if (category === ITEM_PRESENTATION.GENERATED && firstPerson) {
+        return side * Math.PI / 2;
+    }
+
+    if (category === ITEM_PRESENTATION.SPECIAL && id === 'bow') {
+        return side * Math.PI / 2;
+    }
+
+    return 0;
+}
+
+function getPalmCorrection(category, firstPerson, hand, id) {
+    const side = hand === 'left' ? -1 : 1;
+
+    if (category === ITEM_PRESENTATION.HANDHELD) {
+        // This is one rig-to-vanilla calibration, not an item-specific PNG
+        // offset. It places the lower-left tool handle inside the player palm
+        // after the official handheld display transform is applied.
+        if (firstPerson) {
+            return [0, 0.125, 0.07];
+        }
+        return [-0.145 * side, 0.145, 0.0];
+    }
+
+    if (category === ITEM_PRESENTATION.GENERATED) {
+        return firstPerson
+            ? [0, 0.04, 0.035]
+            : [0, 0.015, 0];
+    }
+
+    if (category === ITEM_PRESENTATION.SPECIAL && id === 'bow') {
+        return firstPerson
+            ? [0, 0.05, 0.035]
+            : [-0.035 * side, 0.055, 0];
+    }
+
+    return [0, 0, 0];
+}
+
 function createPresentedObject(type, firstPerson, hand = 'right') {
-    const category = classify(type);
-    const visual = createVisual(type, firstPerson, category);
+    const id = String(type || '').toLowerCase();
+    const category = classify(id);
+    const visual = createVisual(id, firstPerson, category);
     if (!visual) return null;
 
     const root = new THREE.Group();
-    root.name = `held-${String(type || '').toLowerCase()}`;
+    root.name = `held-${id}`;
     root.userData.itemPresentation = category;
-    root.add(visual);
+
+    const palm = new THREE.Group();
+    palm.name = 'minecraft-palm-calibration';
+    palm.position.set(
+        ...getPalmCorrection(
+            category,
+            firstPerson,
+            hand,
+            id
+        )
+    );
+    root.add(palm);
+
+    const bridge = new THREE.Group();
+    bridge.name = 'minecraft-item-coordinate-bridge';
 
     const context = `${firstPerson ? 'firstPerson' : 'thirdPerson'}${hand === 'left' ? 'LeftHand' : 'RightHand'}`;
-    applyItemDisplayTransform(root, getItemDisplayTransform(category, context, type));
+    bridge.rotation.y = getBridgeY(category, context, id, hand);
+    palm.add(bridge);
+
+    const displayRoot = new THREE.Group();
+    displayRoot.name = 'minecraft-item-display-transform';
+    displayRoot.userData.minecraftDisplayContext = context;
+    bridge.add(displayRoot);
+
+    applyItemDisplayTransform(
+        displayRoot,
+        getItemDisplayTransform(
+            category,
+            context,
+            id
+        )
+    );
+
+    displayRoot.add(visual);
 
     if (firstPerson) prepareFirstPersonObject(root);
     return root;
@@ -326,8 +401,8 @@ export function createHeldItemSystem({
     const worldArm = getPlayerModelParts(worldModel)?.rightArm || null;
     const handArm = getPlayerModelParts(handModel)?.rightArm || null;
 
-    const worldAnchor = ensureAnchor(worldArm, 'heldItemAnchor');
-    const handAnchor = ensureAnchor(handArm, 'firstPersonHeldItemAnchor');
+    const worldAnchor = ensureAnchor(worldArm, 'heldItemAnchor', false);
+    const handAnchor = ensureAnchor(handArm, 'firstPersonHeldItemAnchor', true);
 
     let currentType = null;
     let worldObject = null;

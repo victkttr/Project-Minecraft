@@ -3032,6 +3032,25 @@ export function createPlayerAnimationController({
 
         }
 
+        // Vanilla HumanoidModel ArmPose.ITEM: holding a normal item pulls
+        // the main arm slightly forward instead of letting the full walking
+        // swing carry the weapon through the torso.
+        if (
+            input.holdingItem &&
+            !input.swimming &&
+            !state.action
+        ) {
+
+            pose.bones.rightArm.rx =
+                pose.bones.rightArm.rx *
+                    0.5 -
+                Math.PI / 10;
+
+            pose.bones.rightArm.ry =
+                0;
+
+        }
+
         if (
             input.forward <
                 -0.1 &&
@@ -3760,7 +3779,19 @@ export function createPlayerAnimationController({
                 Number(
                     input.strafe
                 ) ||
-                0
+                0,
+
+            heldItem:
+                String(
+                    input.heldItem || ''
+                ),
+
+            holdingItem:
+                Boolean(
+                    String(
+                        input.heldItem || ''
+                    )
+                )
 
         };
 

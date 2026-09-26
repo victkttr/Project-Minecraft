@@ -6,6 +6,7 @@ export const ITEM_PRESENTATION = Object.freeze({
 });
 
 const DEG = Math.PI / 180;
+const MODEL_UNIT = 1 / 16;
 
 function p(position, rotation, scale) {
     return Object.freeze({
@@ -15,30 +16,41 @@ function p(position, rotation, scale) {
     });
 }
 
-// These transforms operate on a grip-centred item model.  The geometry builder
-// in held_item.js moves the actual handle/grip point to the local origin first.
-// That is the important difference from the old implementation: display
-// transforms now move a hand-attached pivot, not the centre of a 16x16 sprite.
-// The Z angles retain the characteristic vanilla handheld presentation while
-// avoiding the raw Mojang Y rotations that would turn a Three.js XY sprite
-// edge-on to this project's camera/arm basis.
+// Minecraft item-model display translations are expressed in model pixels.
+// Convert them to this project's 1x1 generated-item model while preserving the
+// official rotation and scale values verbatim.
+function vanilla(translation, rotation, scale) {
+    return p(
+        translation.map(value => value * MODEL_UNIT),
+        rotation,
+        scale
+    );
+}
+
+// Vanilla 1.21.11 / modern Java item model display transforms.
+// HANDHELD inherits GENERATED but overrides the third-person transform.
 const DISPLAY = Object.freeze({
     HANDHELD: Object.freeze({
-        firstPersonRightHand: p([0.00, 0.01, -0.015], [0, 0, 25], 0.82),
-        firstPersonLeftHand: p([0.00, 0.01, -0.015], [0, 0, -25], 0.82),
-        thirdPersonRightHand: p([0.00, -0.01, -0.018], [0, 0, 55], 0.72),
-        thirdPersonLeftHand: p([0.00, -0.01, -0.018], [0, 0, -55], 0.72),
+        thirdPersonRightHand: vanilla([0, 4.0, 0.5], [0, -90, 55], 0.85),
+        thirdPersonLeftHand: vanilla([0, 4.0, 0.5], [0, 90, -55], 0.85),
+        firstPersonRightHand: vanilla([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
+        firstPersonLeftHand: vanilla([1.13, 3.2, 1.13], [0, 90, -25], 0.68),
         gui: p([0, 0, 0], [0, 0, 0], 1),
-        ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
+        ground: vanilla([0, 2, 0], [0, 0, 0], 0.5)
     }),
+
     GENERATED: Object.freeze({
-        firstPersonRightHand: p([0.015, 0.205, -0.010], [0, 0, 8], 0.50),
-        firstPersonLeftHand: p([-0.015, 0.205, -0.010], [0, 0, -8], 0.50),
-        thirdPersonRightHand: p([0.00, 0.125, -0.012], [0, 0, 18], 0.38),
-        thirdPersonLeftHand: p([0.00, 0.125, -0.012], [0, 0, -18], 0.38),
+        thirdPersonRightHand: vanilla([0, 3, 1], [0, 0, 0], 0.55),
+        thirdPersonLeftHand: vanilla([0, 3, 1], [0, 0, 0], 0.55),
+        firstPersonRightHand: vanilla([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
+        firstPersonLeftHand: vanilla([1.13, 3.2, 1.13], [0, 90, -25], 0.68),
         gui: p([0, 0, 0], [0, 0, 0], 1),
-        ground: p([0, 0.125, 0], [0, 0, 0], 0.5)
+        ground: vanilla([0, 2, 0], [0, 0, 0], 0.5)
     }),
+
+    // Blocks use this project's real cube geometry, so keep the block-specific
+    // presentation tuned for the existing arm/camera instead of forcing the
+    // flat-item coordinate bridge onto cube models.
     BLOCK: Object.freeze({
         firstPersonRightHand: p([0.00, 0.00, -0.020], [10, -28, 12], 0.46),
         firstPersonLeftHand: p([0.00, 0.00, -0.020], [10, 28, -12], 0.46),
@@ -47,6 +59,7 @@ const DISPLAY = Object.freeze({
         gui: p([0, 0, 0], [30, 225, 0], 0.625),
         ground: p([0, 0.125, 0], [0, 0, 0], 0.25)
     }),
+
     SPECIAL: Object.freeze({
         firstPersonRightHand: p([0.00, 0.015, -0.018], [0, 0, 20], 0.72),
         firstPersonLeftHand: p([0.00, 0.015, -0.018], [0, 0, -20], 0.72),
@@ -58,18 +71,23 @@ const DISPLAY = Object.freeze({
 });
 
 const SPECIAL_DISPLAY_BY_ITEM = Object.freeze({
+    // bow.json vanilla display values
     bow: Object.freeze({
-        firstPersonRightHand: p([0.00, 0.12, -0.018], [0, 0, 18], 0.68),
-        firstPersonLeftHand: p([0.00, 0.12, -0.018], [0, 0, -18], 0.68),
-        thirdPersonRightHand: p([0.00, 0.07, -0.016], [0, 0, -20], 0.54),
-        thirdPersonLeftHand: p([0.00, 0.07, -0.016], [0, 0, 20], 0.54)
+        thirdPersonRightHand: vanilla([-1, -2, 2.5], [-80, 260, -40], 0.9),
+        thirdPersonLeftHand: vanilla([-1, -2, 2.5], [-80, -280, 40], 0.9),
+        firstPersonRightHand: vanilla([1.13, 3.2, 1.13], [0, -90, 25], 0.68),
+        firstPersonLeftHand: vanilla([1.13, 3.2, 1.13], [0, 90, -25], 0.68)
     }),
+
+    // crossbow.json vanilla display values
     crossbow: Object.freeze({
-        firstPersonRightHand: p([0.00, 0.11, -0.020], [0, 0, 5], 0.62),
-        firstPersonLeftHand: p([0.00, 0.11, -0.020], [0, 0, -5], 0.62),
-        thirdPersonRightHand: p([0.00, 0.08, -0.018], [0, 0, 8], 0.50),
-        thirdPersonLeftHand: p([0.00, 0.08, -0.018], [0, 0, -8], 0.50)
+        thirdPersonRightHand: vanilla([2, 0.1, -3], [-90, 0, -60], 0.9),
+        thirdPersonLeftHand: vanilla([2, 0.1, -3], [-90, 0, 30], 0.9),
+        firstPersonRightHand: vanilla([1.13, 3.2, 1.13], [-90, 0, -55], 0.68),
+        firstPersonLeftHand: vanilla([1.13, 3.2, 1.13], [-90, 0, 35], 0.68)
     }),
+
+    // These special cases still use this project's dedicated geometry/poses.
     shield: Object.freeze({
         firstPersonRightHand: p([-0.05, 0.18, -0.045], [0, -18, 8], 0.64),
         firstPersonLeftHand: p([0.05, 0.18, -0.045], [0, 18, -8], 0.64),
