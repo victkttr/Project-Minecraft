@@ -66,7 +66,8 @@ import {
 
 import {
     createVoxelLightingSampler,
-    getNaturalBlockTone
+    getNaturalBlockTone,
+    getVoxelEmissionLevel
 } from './voxel_lighting.js';
 
 export const CHUNK_SIZE = 16;
@@ -3011,6 +3012,81 @@ function rebuildRenderMeshList(
         meshes;
 }
 
+function collectVoxelLightSources(
+    scene,
+    chunkX,
+    chunkZ
+) {
+    const blockMap =
+        scene.userData.blockMap;
+
+    const blockChunks =
+        scene.userData.blockChunks;
+
+    if (
+        !blockMap ||
+        !blockChunks
+    ) {
+        return [];
+    }
+
+    const sources = [];
+
+    for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+            const neighborKey =
+                getChunkKey(
+                    chunkX + dx,
+                    chunkZ + dz
+                );
+
+            const keys =
+                blockChunks.get(
+                    neighborKey
+                );
+
+            if (!keys) {
+                continue;
+            }
+
+            for (const key of keys) {
+                const block =
+                    blockMap.get(key);
+
+                if (
+                    !block ||
+                    block.visible === false
+                ) {
+                    continue;
+                }
+
+                const blockType =
+                    block.userData
+                        ?.blockType;
+
+                const level =
+                    getVoxelEmissionLevel(
+                        blockType
+                    );
+
+                if (level <= 0) {
+                    continue;
+                }
+
+                sources.push({
+                    x: block.position.x,
+                    y: block.position.y,
+                    z: block.position.z,
+                    level,
+                    blockType
+                });
+            }
+        }
+    }
+
+    return sources;
+}
+
 function rebuildChunkRender(
     scene,
     chunkX,
@@ -3050,22 +3126,11 @@ function rebuildChunkRender(
         return;
     }
 
-    const voxelLighting =
-        createVoxelLightingSampler(
-            blockMap,
-            {
-                getSurfaceY:
-                    (x, z) =>
-                        getTerrainProfileCached(
-                            scene,
-                            x,
-                            z
-                        ).height
-            }
-        );
-
     const byType =
         new Map();
+
+    let renderMinY = Infinity;
+    let renderMaxY = -Infinity;
 
     for (
         const key of keys
@@ -3079,6 +3144,18 @@ function rebuildChunkRender(
         ) {
             continue;
         }
+
+        renderMinY =
+            Math.min(
+                renderMinY,
+                block.position.y
+            );
+
+        renderMaxY =
+            Math.max(
+                renderMaxY,
+                block.position.y
+            );
 
         const blockType =
             block.userData
@@ -3110,12 +3187,6 @@ function rebuildChunkRender(
         return;
     }
 
-    const group =
-        new THREE.Group();
-
-    group.name =
-        `block-chunk-${chunkX}-${chunkZ}`;
-
     const originX =
         chunkX *
         CHUNK_SIZE;
@@ -3123,6 +3194,54 @@ function rebuildChunkRender(
     const originZ =
         chunkZ *
         CHUNK_SIZE;
+
+    const lightSources =
+        collectVoxelLightSources(
+            scene,
+            chunkX,
+            chunkZ
+        );
+
+    const voxelLighting =
+        createVoxelLightingSampler(
+            blockMap,
+            {
+                getSurfaceY:
+                    (x, z) =>
+                        getTerrainProfileCached(
+                            scene,
+                            x,
+                            z
+                        ).height,
+                lightSources,
+                bounds: {
+                    minX: originX - 15,
+                    maxX:
+                        originX +
+                        CHUNK_SIZE - 1 +
+                        15,
+                    minY:
+                        Math.floor(
+                            renderMinY
+                        ) - 15,
+                    maxY:
+                        Math.ceil(
+                            renderMaxY
+                        ) + 15,
+                    minZ: originZ - 15,
+                    maxZ:
+                        originZ +
+                        CHUNK_SIZE - 1 +
+                        15
+                }
+            }
+        );
+
+    const group =
+        new THREE.Group();
+
+    group.name =
+        `block-chunk-${chunkX}-${chunkZ}`;
 
     group.position.set(
         originX,

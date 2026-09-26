@@ -44,16 +44,16 @@ const SKY_EXPOSURE_REFRESH =
     0.18;
 
 const LOCAL_LIGHT_REFRESH =
-    0.28;
+    0.22;
 
 const LOCAL_LIGHT_RADIUS =
-    17;
+    20;
 
 const LOCAL_LIGHT_VERTICAL_RADIUS =
-    11;
+    13;
 
 const MAX_LOCAL_LIGHTS =
-    8;
+    10;
 
 const COLORS = {
 
@@ -3112,20 +3112,21 @@ function getLocalLightDefinition(
 
             intensity:
                 (
-                    1.15 +
-                    safeLevel * 0.34
+                    0.95 +
+                    safeLevel * 0.27
                 ) *
                 intensityScale,
 
-            // Um bloco com nível N ilumina positivamente até N - 1 blocos
-            // no vanilla. Um pequeno excedente compensa a queda suave do
-            // PointLight sem transformar cavernas inteiras em luz ambiente.
+            // V3.9: the voxel block-light field now carries the long-range
+            // readability around corners.  The PointLight is responsible
+            // mainly for warm local color/specular, so it can use a more
+            // physical falloff without blowing out the wall next to a torch.
             distance:
-                safeLevel +
-                0.75,
+                2.8 +
+                safeLevel * 0.42,
 
             decay:
-                1.03
+                1.35
 
         };
 

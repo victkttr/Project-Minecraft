@@ -1,8 +1,9 @@
 import {
+    isBlockLiquid,
     isBlockOccluding
 } from '../blocks/block_properties.js';
 
-const INDIRECT_SKY_STEPS = 7;
+const INDIRECT_SKY_STEPS = 9;
 const ABOVE_SURFACE_ROOF_SCAN = 9;
 const SHAFT_SCAN_LIMIT = 48;
 
@@ -49,7 +50,20 @@ const INDIRECT_DIRECTIONS = Object.freeze([
     [1, 0],
     [-1, 0],
     [0, 1],
-    [0, -1]
+    [0, -1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1]
+]);
+
+const BLOCK_LIGHT_NEIGHBORS = Object.freeze([
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1]
 ]);
 
 const AO_RING = Object.freeze([
@@ -79,6 +93,481 @@ function clamp01(value) {
             value
         )
     );
+}
+
+export function getVoxelEmissionLevel(
+    blockType
+) {
+    const type =
+        String(
+            blockType ||
+            ''
+        ).toLowerCase();
+
+    if (
+        !type ||
+        type === 'redstone_torch_off'
+    ) {
+        return 0;
+    }
+
+    if (
+        type === 'torch' ||
+        type === 'copper_torch' ||
+        type === 'end_rod' ||
+        type === 'cave_vines_lit' ||
+        type === 'cave_vines_plant_lit'
+    ) {
+        return 14;
+    }
+
+    if (
+        type === 'lantern' ||
+        type === 'jack_o_lantern' ||
+        type === 'sea_lantern' ||
+        type === 'glowstone' ||
+        type === 'shroomlight' ||
+        type === 'beacon' ||
+        type.endsWith('_froglight') ||
+        type === 'redstone_lamp_on' ||
+        type === 'lava_flow' ||
+        type === 'lava_still' ||
+        type === 'campfire_fire' ||
+        type === 'campfire_log_lit' ||
+        type === 'copper_lantern' ||
+        type === 'exposed_copper_lantern' ||
+        type === 'weathered_copper_lantern' ||
+        type === 'oxidized_copper_lantern' ||
+        type === 'copper_bulb_lit' ||
+        type === 'copper_bulb_lit_powered'
+    ) {
+        return 15;
+    }
+
+    if (
+        type === 'furnace_front_on' ||
+        type === 'blast_furnace_front_on' ||
+        type === 'smoker_front_on'
+    ) {
+        return 13;
+    }
+
+    if (
+        type === 'exposed_copper_bulb_lit' ||
+        type === 'exposed_copper_bulb_lit_powered'
+    ) {
+        return 12;
+    }
+
+    if (
+        type === 'soul_torch' ||
+        type === 'soul_lantern' ||
+        type === 'soul_campfire_fire' ||
+        type === 'soul_campfire_log_lit' ||
+        type === 'crying_obsidian'
+    ) {
+        return 10;
+    }
+
+    if (
+        type === 'weathered_copper_bulb_lit' ||
+        type === 'weathered_copper_bulb_lit_powered'
+    ) {
+        return 8;
+    }
+
+    if (type === 'redstone_torch') {
+        return 7;
+    }
+
+    if (
+        type === 'oxidized_copper_bulb_lit' ||
+        type === 'oxidized_copper_bulb_lit_powered'
+    ) {
+        return 4;
+    }
+
+    if (
+        type === 'magma' ||
+        type === 'candle_lit' ||
+        type.endsWith('_candle_lit')
+    ) {
+        return 3;
+    }
+
+    return 0;
+}
+
+function createBlockLightSampler({
+    blockMap,
+    occlusionCache,
+    lightSources = [],
+    bounds = null
+}) {
+    if (
+        !Array.isArray(lightSources) ||
+        lightSources.length === 0
+    ) {
+        return () => 0;
+    }
+
+    const minX = Math.floor(
+        Number(bounds?.minX)
+    );
+    const maxX = Math.ceil(
+        Number(bounds?.maxX)
+    );
+    const minY = Math.floor(
+        Number(bounds?.minY)
+    );
+    const maxY = Math.ceil(
+        Number(bounds?.maxY)
+    );
+    const minZ = Math.floor(
+        Number(bounds?.minZ)
+    );
+    const maxZ = Math.ceil(
+        Number(bounds?.maxZ)
+    );
+
+    const finiteBounds =
+        [
+            minX,
+            maxX,
+            minY,
+            maxY,
+            minZ,
+            maxZ
+        ].every(Number.isFinite);
+
+    // Chunk rendering always supplies finite local bounds.  A compact byte
+    // field is much cheaper than thousands of string Map keys while flood
+    // filling torch/lava light, which keeps chunk streaming responsive.
+    if (finiteBounds) {
+        const width =
+            maxX - minX + 1;
+        const height =
+            maxY - minY + 1;
+        const depth =
+            maxZ - minZ + 1;
+        const layer =
+            width * depth;
+        const volume =
+            layer * height;
+
+        if (
+            width > 0 &&
+            height > 0 &&
+            depth > 0 &&
+            volume <= 1500000
+        ) {
+            const light =
+                new Uint8Array(
+                    volume
+                );
+            const queue = [];
+            let head = 0;
+
+            const inBounds =
+                (x, y, z) =>
+                    x >= minX &&
+                    x <= maxX &&
+                    y >= minY &&
+                    y <= maxY &&
+                    z >= minZ &&
+                    z <= maxZ;
+
+            const toIndex =
+                (x, y, z) =>
+                    (y - minY) * layer +
+                    (z - minZ) * width +
+                    (x - minX);
+
+            for (const source of lightSources) {
+                const x =
+                    Math.round(
+                        Number(source?.x)
+                    );
+                const y =
+                    Math.round(
+                        Number(source?.y)
+                    );
+                const z =
+                    Math.round(
+                        Number(source?.z)
+                    );
+                const level =
+                    Math.max(
+                        0,
+                        Math.min(
+                            15,
+                            Math.round(
+                                Number(source?.level) ||
+                                getVoxelEmissionLevel(
+                                    source?.blockType
+                                )
+                            )
+                        )
+                    );
+
+                if (
+                    level <= 0 ||
+                    !inBounds(x, y, z)
+                ) {
+                    continue;
+                }
+
+                const index =
+                    toIndex(x, y, z);
+
+                if (level <= light[index]) {
+                    continue;
+                }
+
+                light[index] = level;
+                queue.push(index);
+            }
+
+            while (head < queue.length) {
+                const index =
+                    queue[head++];
+                const level =
+                    light[index];
+
+                if (level <= 1) {
+                    continue;
+                }
+
+                const localY =
+                    Math.floor(
+                        index / layer
+                    );
+                const withinLayer =
+                    index -
+                    localY * layer;
+                const localZ =
+                    Math.floor(
+                        withinLayer / width
+                    );
+                const localX =
+                    withinLayer -
+                    localZ * width;
+
+                const x =
+                    minX + localX;
+                const y =
+                    minY + localY;
+                const z =
+                    minZ + localZ;
+
+                for (
+                    const [dx, dy, dz]
+                    of BLOCK_LIGHT_NEIGHBORS
+                ) {
+                    const nx = x + dx;
+                    const ny = y + dy;
+                    const nz = z + dz;
+
+                    if (!inBounds(nx, ny, nz)) {
+                        continue;
+                    }
+
+                    const neighborType =
+                        getBlockType(
+                            blockMap,
+                            nx,
+                            ny,
+                            nz
+                        );
+
+                    if (
+                        isBlockOccluding(
+                            neighborType
+                        )
+                    ) {
+                        continue;
+                    }
+
+                    const attenuation =
+                        isBlockLiquid(
+                            neighborType
+                        )
+                            ? 2
+                            : 1;
+                    const nextLevel =
+                        level - attenuation;
+
+                    if (nextLevel <= 0) {
+                        continue;
+                    }
+
+                    const neighborIndex =
+                        toIndex(
+                            nx,
+                            ny,
+                            nz
+                        );
+
+                    if (
+                        nextLevel <=
+                        light[neighborIndex]
+                    ) {
+                        continue;
+                    }
+
+                    light[neighborIndex] =
+                        nextLevel;
+                    queue.push(
+                        neighborIndex
+                    );
+                }
+            }
+
+            return (x, y, z) => {
+                const sx = Math.round(x);
+                const sy = Math.round(y);
+                const sz = Math.round(z);
+
+                if (!inBounds(sx, sy, sz)) {
+                    return 0;
+                }
+
+                return (
+                    light[
+                        toIndex(
+                            sx,
+                            sy,
+                            sz
+                        )
+                    ] /
+                    15
+                );
+            };
+        }
+    }
+
+    // Defensive fallback for callers without finite chunk bounds.
+    const light = new Map();
+    const queue = [];
+    let head = 0;
+
+    for (const source of lightSources) {
+        const x = Math.round(Number(source?.x));
+        const y = Math.round(Number(source?.y));
+        const z = Math.round(Number(source?.z));
+        const level = Math.max(
+            0,
+            Math.min(
+                15,
+                Math.round(
+                    Number(source?.level) ||
+                    getVoxelEmissionLevel(
+                        source?.blockType
+                    )
+                )
+            )
+        );
+
+        if (level <= 0) {
+            continue;
+        }
+
+        const sourceKey = key(x, y, z);
+
+        if (
+            level <=
+            (light.get(sourceKey) || 0)
+        ) {
+            continue;
+        }
+
+        light.set(sourceKey, level);
+        queue.push({ x, y, z });
+    }
+
+    while (head < queue.length) {
+        const current = queue[head++];
+        const currentKey =
+            key(
+                current.x,
+                current.y,
+                current.z
+            );
+        const level =
+            light.get(currentKey) || 0;
+
+        if (level <= 1) {
+            continue;
+        }
+
+        for (
+            const [dx, dy, dz]
+            of BLOCK_LIGHT_NEIGHBORS
+        ) {
+            const nx = current.x + dx;
+            const ny = current.y + dy;
+            const nz = current.z + dz;
+            const neighborType =
+                getBlockType(
+                    blockMap,
+                    nx,
+                    ny,
+                    nz
+                );
+
+            if (
+                isBlockOccluding(
+                    neighborType
+                )
+            ) {
+                continue;
+            }
+
+            const nextLevel =
+                level -
+                (
+                    isBlockLiquid(
+                        neighborType
+                    )
+                        ? 2
+                        : 1
+                );
+
+            if (nextLevel <= 0) {
+                continue;
+            }
+
+            const neighborKey =
+                key(nx, ny, nz);
+
+            if (
+                nextLevel <=
+                (light.get(neighborKey) || 0)
+            ) {
+                continue;
+            }
+
+            light.set(
+                neighborKey,
+                nextLevel
+            );
+            queue.push({
+                x: nx,
+                y: ny,
+                z: nz
+            });
+        }
+    }
+
+    return (x, y, z) =>
+        (light.get(
+            key(
+                Math.round(x),
+                Math.round(y),
+                Math.round(z)
+            )
+        ) || 0) /
+        15;
 }
 
 function hash01(
@@ -576,6 +1065,7 @@ function calculateFaceAmbient(
     occlusionCache,
     getSurfaceY,
     hasDirectSky,
+    sampleBlockLight,
     x,
     y,
     z,
@@ -638,13 +1128,52 @@ function calculateFaceAmbient(
             definition
         );
 
+    const blockLight =
+        sampleBlockLight(
+            faceX,
+            faceY,
+            faceZ
+        );
+
+    // Minecraft-like block light is discrete and can bend around corners.
+    // Keep it as a soft indirect floor here while the real PointLight adds
+    // source color/specular nearby.  This removes the hard bright-to-black
+    // cutoff visible around torches without flooding a whole cave.
+    const blockAmbient =
+        blockLight > 0
+            ? 0.045 +
+                Math.pow(
+                    blockLight,
+                    1.32
+                ) *
+                    0.48
+            : 0;
+
+    const skyContribution =
+        skyAmbient *
+        ao *
+        definition.orientation;
+
+    const blockContribution =
+        blockAmbient *
+        (
+            0.88 +
+            definition.orientation *
+                0.12
+        ) *
+        Math.max(
+            0.78,
+            ao
+        );
+
     return Math.max(
         0.035,
         Math.min(
             1,
-            skyAmbient *
-                ao *
-                definition.orientation
+            Math.max(
+                skyContribution,
+                blockContribution
+            )
         )
     );
 }
@@ -654,7 +1183,9 @@ export function createVoxelLightingSampler(
     {
         getSurfaceY:
             rawSurfaceY =
-                null
+                null,
+        lightSources = [],
+        bounds = null
     } = {}
 ) {
     const occlusionCache =
@@ -670,6 +1201,14 @@ export function createVoxelLightingSampler(
             blockMap,
             occlusionCache,
             getSurfaceY
+        });
+
+    const sampleBlockLight =
+        createBlockLightSampler({
+            blockMap,
+            occlusionCache,
+            lightSources,
+            bounds
         });
 
     const sampleCache =
@@ -704,6 +1243,7 @@ export function createVoxelLightingSampler(
                     occlusionCache,
                     getSurfaceY,
                     hasDirectSky,
+                    sampleBlockLight,
                     x,
                     y,
                     z,
@@ -716,6 +1256,7 @@ export function createVoxelLightingSampler(
                     occlusionCache,
                     getSurfaceY,
                     hasDirectSky,
+                    sampleBlockLight,
                     x,
                     y,
                     z,
@@ -728,6 +1269,7 @@ export function createVoxelLightingSampler(
                     occlusionCache,
                     getSurfaceY,
                     hasDirectSky,
+                    sampleBlockLight,
                     x,
                     y,
                     z,
@@ -740,6 +1282,7 @@ export function createVoxelLightingSampler(
                     occlusionCache,
                     getSurfaceY,
                     hasDirectSky,
+                    sampleBlockLight,
                     x,
                     y,
                     z,
@@ -752,6 +1295,7 @@ export function createVoxelLightingSampler(
                     occlusionCache,
                     getSurfaceY,
                     hasDirectSky,
+                    sampleBlockLight,
                     x,
                     y,
                     z,
@@ -764,6 +1308,7 @@ export function createVoxelLightingSampler(
                     occlusionCache,
                     getSurfaceY,
                     hasDirectSky,
+                    sampleBlockLight,
                     x,
                     y,
                     z,
@@ -781,7 +1326,8 @@ export function createVoxelLightingSampler(
 
     return {
         sample,
-        hasDirectSky
+        hasDirectSky,
+        sampleBlockLight
     };
 }
 

@@ -85,13 +85,15 @@ function enableVoxelAmbientMaterial(
                                 voxelNormal
                             );
 
+                        float voxelFaceLight = 1.0;
+
                         if (
                             voxelAbsNormal.x >=
                                 voxelAbsNormal.y &&
                             voxelAbsNormal.x >=
                                 voxelAbsNormal.z
                         ) {
-                            vVoxelAmbient =
+                            voxelFaceLight =
                                 voxelNormal.x >= 0.0
                                     ? instanceVoxelLightA.x
                                     : instanceVoxelLightA.y;
@@ -100,17 +102,62 @@ function enableVoxelAmbientMaterial(
                             voxelAbsNormal.y >=
                                 voxelAbsNormal.z
                         ) {
-                            vVoxelAmbient =
+                            voxelFaceLight =
                                 voxelNormal.y >= 0.0
                                     ? instanceVoxelLightA.z
                                     : instanceVoxelLightA.w;
                         }
                         else {
-                            vVoxelAmbient =
+                            voxelFaceLight =
                                 voxelNormal.z >= 0.0
                                     ? instanceVoxelLightB.x
                                     : instanceVoxelLightB.y;
                         }
+
+                        // Smooth-light approximation inspired by Minecraft:
+                        // each cube vertex also sees the three faces meeting
+                        // at that corner. Because BoxGeometry keeps separate
+                        // vertices per face, this value interpolates across
+                        // the face and creates soft contact/corner shading
+                        // without any extra per-instance attributes.
+                        float voxelXLight =
+                            position.x >= 0.0
+                                ? instanceVoxelLightA.x
+                                : instanceVoxelLightA.y;
+
+                        float voxelYLight =
+                            position.y >= 0.0
+                                ? instanceVoxelLightA.z
+                                : instanceVoxelLightA.w;
+
+                        float voxelZLight =
+                            position.z >= 0.0
+                                ? instanceVoxelLightB.x
+                                : instanceVoxelLightB.y;
+
+                        float voxelCornerLight =
+                            (
+                                voxelXLight +
+                                voxelYLight +
+                                voxelZLight
+                            ) / 3.0;
+
+                        float voxelSoftCorner =
+                            min(
+                                voxelFaceLight,
+                                voxelCornerLight * 1.055
+                            );
+
+                        vVoxelAmbient =
+                            clamp(
+                                mix(
+                                    voxelFaceLight,
+                                    voxelSoftCorner,
+                                    0.44
+                                ),
+                                0.025,
+                                1.0
+                            );
                     #endif
                     `
                 );
@@ -149,7 +196,7 @@ function enableVoxelAmbientMaterial(
                     : '';
 
             return (
-                `${base}|voxel-ambient-v1`
+                `${base}|voxel-ambient-v2`
             );
         };
 }
