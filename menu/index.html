@@ -10,24 +10,27 @@
     <script src="/ui/page_loader.js"></script>
 </head>
 <body>
-    <video class="menu-background-video" autoplay muted loop playsinline preload="auto" aria-hidden="true">
-        <source src="/assets/video/cherry.mp4" type="video/mp4">
-    </video>
-
-    <div class="menu-background-fx moonlit" aria-hidden="true"></div>
-    <div class="menu-vignette" aria-hidden="true"></div>
+    <div class="menu-background-image" aria-hidden="true"></div>
+    <div class="menu-background-overlay" aria-hidden="true"></div>
 
     <div class="menu-shell">
         <aside class="menu-sidebar">
             <div class="menu-logo-wrap">
-                <img class="menu-logo" src="/assets/img/minecraft-logo.png" alt="Minecraft">
                 <div class="menu-logo-wreath" aria-hidden="true"></div>
+                <img class="menu-logo" src="/assets/img/minecraft-logo.png" alt="Minecraft">
             </div>
 
             <nav class="menu-nav" aria-label="Menu principal">
-                <button class="nav-button active" data-page="play" type="button">JOGAR</button>
+                <button class="nav-button active" id="play-survival" data-page="play" type="button">START GAME</button>
                 <button class="nav-button" data-page="avatar" type="button">AVATAR</button>
-                <button class="nav-button" data-page="settings" type="button">CONFIGURAÇÕES</button>
+                <button
+                    class="nav-button nav-route"
+                    id="new-world-button"
+                    data-route="../create_world/index.html"
+                    data-loading-title="CRIANDO UMA NOVA JORNADA"
+                    type="button"
+                >NOVO MUNDO</button>
+                <button class="nav-button" data-page="settings" type="button">SETTINGS</button>
                 <button
                     class="nav-button nav-route"
                     data-route="../craft_blast/index.html"
@@ -44,27 +47,9 @@
         </aside>
 
         <main class="menu-main">
-            <section class="hub-page play-page active" id="play-page">
-                <div class="hero-panel">
-                    <span class="hero-kicker">PROJECT MINECRAFT</span>
-                    <h1 class="hero-title">UM MUNDO MÁGICO,<br>VIVO E CINEMATOGRÁFICO</h1>
-                    <p class="hero-text">
-                        Entre no seu mundo, continue sua jornada ou comece uma nova aventura.
-                    </p>
-                    <div class="hero-actions">
-                        <button class="menu-action-primary" id="play-survival" type="button">START GAME</button>
-                        <button
-                            class="menu-action-secondary"
-                            id="new-world-button"
-                            data-route="../create_world/index.html"
-                            data-loading-title="CRIANDO UMA NOVA JORNADA"
-                            type="button"
-                        >NOVO MUNDO</button>
-                    </div>
-                </div>
-            </section>
+            <section class="hub-page play-page active" id="play-page" aria-hidden="false"></section>
 
-            <section class="hub-page overlay-page avatar-page" id="avatar-page">
+            <section class="hub-page overlay-page avatar-page" id="avatar-page" aria-hidden="true">
                 <div class="overlay-card overlay-card-avatar">
                     <div class="overlay-header">
                         <div>
@@ -103,12 +88,12 @@
                 </div>
             </section>
 
-            <section class="hub-page overlay-page settings-page" id="settings-page">
+            <section class="hub-page overlay-page settings-page" id="settings-page" aria-hidden="true">
                 <div class="overlay-card overlay-card-settings">
                     <div class="overlay-header">
                         <div>
                             <span class="overlay-kicker">SISTEMA</span>
-                            <h2>CONFIGURAÇÕES</h2>
+                            <h2>SETTINGS</h2>
                         </div>
                     </div>
 
@@ -199,7 +184,7 @@
                 </div>
             </section>
 
-            <section class="hub-page overlay-page credits-page" id="credits-page">
+            <section class="hub-page overlay-page credits-page" id="credits-page" aria-hidden="true">
                 <div class="overlay-card overlay-card-credits">
                     <div class="overlay-header">
                         <div>
@@ -212,34 +197,14 @@
                         <div><span>DIREÇÃO & DESENVOLVIMENTO</span><strong>victkttr</strong></div>
                         <div><span>PROJETO</span><strong>Project Minecraft</strong></div>
                         <div><span>EXPERIÊNCIA</span><strong>Open World RPG Sandbox</strong></div>
-                        <div><span>ESTILO</span><strong>Fantasy AAA Cinematic Menu</strong></div>
+                        <div><span>ESTILO</span><strong>Fantasy AAA Reference Menu</strong></div>
                     </div>
                 </div>
             </section>
         </main>
 
-        <aside class="menu-status-hud" aria-label="Status do jogador">
-            <div class="hud-diamond-frame">
-                <canvas id="menu-hud-face" width="40" height="40" aria-hidden="true"></canvas>
-            </div>
-
-            <div class="hud-bars">
-                <div class="hud-player-name" data-player-username>PLAYER</div>
-
-                <div class="hud-bar-row">
-                    <div class="hud-bar-track">
-                        <div class="hud-bar-fill health"></div>
-                    </div>
-                    <div class="hud-bar-value">20/20 <span class="hud-heart">❤</span></div>
-                </div>
-
-                <div class="hud-bar-row hunger-row">
-                    <div class="hud-bar-track hunger-track">
-                        <div class="hud-bar-fill hunger"></div>
-                    </div>
-                    <div class="hud-bar-value">20/20 🍗</div>
-                </div>
-            </div>
+        <aside class="menu-status-hud" aria-label="Perfil do jogador">
+            <div class="profile-button"></div>
         </aside>
     </div>
 
