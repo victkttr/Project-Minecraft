@@ -25,6 +25,7 @@ let currentWeatherAudio = null;
 let currentWeatherPath = null;
 let weatherRetryArmed = false;
 let thunderCooldown = 0;
+let weatherSkyExposure = 1;
 
 const lastPlayed =
     new Map();
@@ -289,7 +290,21 @@ export function playBlockSound(
 
 function updateWeatherVolume() {
     if (!currentWeatherAudio) return;
-    currentWeatherAudio.volume = clamp(0.52 * soundVolume * masterVolume);
+
+    const shelterFactor =
+        0.22 +
+        0.78 *
+            clamp(
+                weatherSkyExposure
+            );
+
+    currentWeatherAudio.volume =
+        clamp(
+            0.52 *
+            shelterFactor *
+            soundVolume *
+            masterVolume
+        );
 }
 
 function stopWeatherAudio() {
@@ -352,14 +367,75 @@ function ensureRainAudio(forceResume = false) {
     audio.play().catch(() => armWeatherRetry());
 }
 
-export function updateWeatherAudio(weather, delta = 0) {
-    const next = weather === 'thunder' ? 'thunder' : weather === 'rain' ? 'rain' : 'clear';
-    const changed = next !== weatherState;
-    weatherState = next;
+export function updateWeatherAudio(weather, delta = 0, skyExposure = 1) {
+    weatherSkyExposure =
+        clamp(
+            Number(skyExposure) || 0
+        );
 
-    if (next === 'clear') {
+    const requested =
+        String(weather || 'clear');
+
+    const next =
+        requested === 'thunder'
+            ? 'thunder'
+            : requested === 'rain'
+                ? 'rain'
+                : requested === 'snow_thunder'
+                    ? 'snow_thunder'
+                    : requested === 'snow'
+                        ? 'snow'
+                        : 'clear';
+
+    const changed =
+        next !== weatherState;
+
+    weatherState =
+        next;
+
+    if (
+        next === 'clear' ||
+        next === 'snow' ||
+        next === 'snow_thunder'
+    ) {
+        // Snow deliberately does not reuse the rain loop. Until a dedicated
+        // blizzard/wind ambience is added, quiet snow sounds much more natural
+        // than liquid rainfall in a frozen biome.
         stopWeatherAudio();
-        thunderCooldown = 0;
+
+        if (next === 'snow_thunder') {
+            thunderCooldown -=
+                Math.max(
+                    0,
+                    Number(delta) || 0
+                );
+
+            if (
+                changed ||
+                thunderCooldown <= 0
+            ) {
+                const thunder =
+                    getRandomSound(
+                        SOUND_REGISTRY.weather?.thunder || []
+                    );
+
+                if (thunder) {
+                    playAudio(
+                        thunder,
+                        0.78,
+                        0.96
+                    );
+                }
+
+                thunderCooldown =
+                    10 +
+                    Math.random() * 16;
+            }
+        }
+        else {
+            thunderCooldown = 0;
+        }
+
         return;
     }
 
