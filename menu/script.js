@@ -1,10 +1,7 @@
 import {
     playSound,
     playMusic,
-    stopMusic,
-    setMusicVolume,
-    setSoundVolume,
-    setMusicEnabled
+    stopMusic
 } from '../game/audio/sound.js';
 
 import {
@@ -12,460 +9,788 @@ import {
     updatePlayerUsernameElements
 } from '../ui/player_profile.js';
 
-const SETTINGS_KEY = 'minecraftSettings';
-
-const DEFAULT_SETTINGS = Object.freeze({
-    fov: 40,
-    musicVolume: 35,
-    soundVolume: 100,
-    sensitivity: 50,
-    graphics: 'Fancy',
-    renderDistance: 12,
-    clouds: true,
-    stars: true,
-    shadows: true,
-    shadowQuality: 'Auto',
-    ambientOcclusion: true,
-    bloom: true,
-    antiAliasing: '4x',
-    localLights: 'Auto',
-    weather: true,
-    viewBobbing: true,
-    smoothLighting: true,
-    particles: 'All',
-    vsync: false
-});
-
-function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, value));
-}
-
 function navigateWithLoader(
     url,
     title = 'CARREGANDO'
 ) {
+
     if (!url) {
         return;
     }
 
     stopMusic();
 
-    if (window.ProjectMinecraftLoader?.navigate) {
+    if (
+        window.ProjectMinecraftLoader
+            ?.navigate
+    ) {
+
         window.ProjectMinecraftLoader.navigate(
             url,
             {
                 title,
-                subtitle: 'PROJECT MINECRAFT',
-                delay: 620
+                subtitle:
+                    'PROJECT MINECRAFT',
+
+                delay:
+                    750
             }
         );
+
         return;
     }
 
-    window.location.href = url;
+    window.location.href =
+        url;
+
 }
 
-function loadMenuSettings() {
-    try {
-        const saved = localStorage.getItem(SETTINGS_KEY);
-        const parsed = saved ? JSON.parse(saved) : {};
-        const result = {
-            ...DEFAULT_SETTINGS,
-            ...parsed
-        };
+(() => {
 
-        result.musicVolume = clamp(Number(result.musicVolume) || 0, 0, 100);
-        result.soundVolume = clamp(Number(result.soundVolume) || 0, 0, 100);
-        result.renderDistance = clamp(Math.round(Number(result.renderDistance) || 12), 4, 50);
-
-        if (!['Fast', 'Fancy', 'Cinematic'].includes(result.graphics)) {
-            result.graphics = 'Fancy';
-        }
-
-        if (!['Off', '2x', '4x', '8x', '16x'].includes(result.antiAliasing)) {
-            result.antiAliasing = '4x';
-        }
-
-        return result;
-    }
-    catch (error) {
-        console.warn('[Menu] Falha ao carregar configurações.', error);
-        return {
-            ...DEFAULT_SETTINGS
-        };
-    }
-}
-
-function saveMenuSettings(settings) {
-    try {
-        localStorage.setItem(
-            SETTINGS_KEY,
-            JSON.stringify(settings)
-        );
-    }
-    catch (error) {
-        console.warn('[Menu] Falha ao salvar configurações.', error);
-    }
-}
-
-function initializeMenu() {
-    if (window.__PROJECT_MINECRAFT_CINEMATIC_MENU__) {
+    if (
+        window.__PROJECT_MINECRAFT_MENU__
+    ) {
         return;
     }
 
-    window.__PROJECT_MINECRAFT_CINEMATIC_MENU__ = true;
 
-    const pages = new Map([
-        ['play', document.getElementById('play-page')],
-        ['avatar', document.getElementById('avatar-page')],
-        ['settings', document.getElementById('settings-page')],
-        ['credits', document.getElementById('credits-page')]
-    ]);
+    window.__PROJECT_MINECRAFT_MENU__ =
+        true;
 
-    const navigationButtons = Array.from(
-        document.querySelectorAll('.nav-button[data-page]')
-    );
 
-    const routeButtons = Array.from(
-        document.querySelectorAll('[data-route]')
-    );
+    function initialize() {
 
-    const playButton = document.getElementById('play-survival');
-    const customizeButton = document.getElementById('customize-button');
-    const lockerOverlay = document.getElementById('locker-overlay');
-    const closeLockerButton = document.getElementById('close-locker');
-    const toast = document.getElementById('toast');
-    const toastTitle = document.getElementById('toast-title');
-    const toastText = document.getElementById('toast-text');
-    const musicToggle = document.getElementById('music-toggle');
+        const body =
+            document.body;
 
-    let currentPage = 'play';
-    let catalogLoaded = false;
-    let catalogLoading = false;
-    let toastTimer = null;
-    let musicStarted = false;
-    let lastHoverAt = 0;
-    let menuMusicEnabled = localStorage.getItem('projectMinecraft.menuMusicEnabled') !== 'false';
 
-    const settings = loadMenuSettings();
+        const playPage =
+            document.getElementById(
+                'play-page'
+            );
 
-    setMusicVolume(settings.musicVolume / 100);
-    setSoundVolume(settings.soundVolume / 100);
-    setMusicEnabled(menuMusicEnabled);
 
-    function updateMusicToggle() {
-        if (!musicToggle) {
-            return;
-        }
+        const avatarPage =
+            document.getElementById(
+                'avatar-page'
+            );
 
-        musicToggle.textContent = menuMusicEnabled
-            ? 'MÚSICA ON'
-            : 'MÚSICA OFF';
-        musicToggle.setAttribute(
-            'aria-pressed',
-            menuMusicEnabled ? 'true' : 'false'
-        );
-    }
 
-    function startMusic() {
-        if (
-            musicStarted ||
-            !menuMusicEnabled ||
-            settings.musicVolume <= 0
+        const playButton =
+            document.getElementById(
+                'play-survival'
+            );
+
+
+        const customizeButton =
+            document.getElementById(
+                'customize-button'
+            );
+
+
+        const navigationButtons =
+            document.querySelectorAll(
+                '.nav-button'
+            );
+
+
+        const lockedCards =
+            document.querySelectorAll(
+                '.locked-card'
+            );
+
+
+        const footerButtons =
+            document.querySelectorAll(
+                '.footer-button'
+            );
+
+
+        const lockerOverlay =
+            document.getElementById(
+                'locker-overlay'
+            );
+
+
+        const closeLockerButton =
+            document.getElementById(
+                'close-locker'
+            );
+
+
+        const toast =
+            document.getElementById(
+                'toast'
+            );
+
+
+        const toastTitle =
+            document.getElementById(
+                'toast-title'
+            );
+
+
+        const toastText =
+            document.getElementById(
+                'toast-text'
+            );
+
+
+        let currentPage =
+            'play';
+
+
+        let catalogLoaded =
+            false;
+
+
+        let catalogLoading =
+            false;
+
+
+        let toastTimer =
+            null;
+
+        function showToast(
+            title,
+            message
         ) {
-            return;
-        }
 
-        musicStarted = true;
-        setMusicEnabled(true);
-        playMusic(
-            'menu',
-            {
-                volume: Math.max(0.01, settings.musicVolume / 100),
-                loop: false
+            if (!toast) {
+                return;
             }
-        );
-    }
 
-    function showToast(title, message) {
-        if (!toast) {
-            return;
-        }
 
-        if (toastTitle) {
-            toastTitle.textContent = title;
-        }
+            if (toastTitle) {
 
-        if (toastText) {
-            toastText.textContent = message;
-        }
+                toastTitle.textContent =
+                    title;
 
-        toast.classList.add('show');
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(
-            () => toast.classList.remove('show'),
-            2300
-        );
-    }
+            }
 
-    function openLocker() {
-        lockerOverlay?.classList.add('open');
-    }
 
-    function closeLocker() {
-        lockerOverlay?.classList.remove('open');
-    }
+            if (toastText) {
 
-    async function loadAvatarCatalog() {
-        if (catalogLoaded || catalogLoading) {
-            return;
-        }
+                toastText.textContent =
+                    message;
 
-        catalogLoading = true;
+            }
 
-        try {
-            await import('./avatar_catalog.js');
-            catalogLoaded = true;
-        }
-        catch (error) {
-            console.error('[Menu] Falha ao carregar catálogo de skins:', error);
-            showToast('AVATAR', 'Não foi possível carregar as skins.');
-        }
-        finally {
-            catalogLoading = false;
-        }
-    }
 
-    function updateNavigation(page) {
-        navigationButtons.forEach(button => {
-            button.classList.toggle(
-                'active',
-                button.dataset.page === page
+            toast.classList.add(
+                'show'
             );
-        });
-    }
 
-    async function showPage(page) {
-        if (!pages.has(page)) {
-            return;
-        }
 
-        currentPage = page;
-
-        pages.forEach((element, key) => {
-            element?.classList.toggle('active', key === page);
-        });
-
-        updateNavigation(page);
-        closeLocker();
-
-        if (page === 'avatar') {
-            await loadAvatarCatalog();
-        }
-    }
-
-    playButton?.addEventListener('click', event => {
-        event.preventDefault();
-        navigateWithLoader(
-            '../sandbox/index.html',
-            'ABRINDO SEUS MUNDOS'
-        );
-    });
-
-    routeButtons.forEach(button => {
-        if (button === playButton) {
-            return;
-        }
-
-        button.addEventListener('click', event => {
-            event.preventDefault();
-            event.stopPropagation();
-            navigateWithLoader(
-                button.dataset.route,
-                button.dataset.loadingTitle || 'CARREGANDO'
+            clearTimeout(
+                toastTimer
             );
-        });
-    });
 
-    navigationButtons.forEach(button => {
-        button.addEventListener('click', event => {
-            event.preventDefault();
-            showPage(button.dataset.page || 'play');
-        });
-    });
 
-    customizeButton?.addEventListener('click', event => {
-        event.preventDefault();
-        openLocker();
-    });
+            toastTimer =
+                setTimeout(
+                    () => {
 
-    closeLockerButton?.addEventListener('click', event => {
-        event.preventDefault();
-        closeLocker();
-    });
+                        toast.classList.remove(
+                            'show'
+                        );
 
-    lockerOverlay?.addEventListener('click', event => {
-        if (event.target === lockerOverlay) {
+                    },
+                    2200
+                );
+
+        }
+
+        function openLocker() {
+
+            lockerOverlay
+                ?.classList
+                .add(
+                    'open'
+                );
+
+        }
+
+
+        function closeLocker() {
+
+            lockerOverlay
+                ?.classList
+                .remove(
+                    'open'
+                );
+
+        }
+
+        async function loadAvatarCatalog() {
+
+            if (
+                catalogLoaded ||
+                catalogLoading
+            ) {
+                return;
+            }
+
+
+            catalogLoading =
+                true;
+
+
+            try {
+
+                await import(
+                    './avatar_catalog.js'
+                );
+
+
+                catalogLoaded =
+                    true;
+
+            }
+            catch (error) {
+
+                console.error(
+                    '[Menu] Falha ao carregar catálogo:',
+                    error
+                );
+
+
+                showToast(
+                    'AVATAR',
+                    'Não foi possível carregar as skins.'
+                );
+
+            }
+            finally {
+
+                catalogLoading =
+                    false;
+
+            }
+
+        }
+
+        function updateNavigation(
+            page
+        ) {
+
+            navigationButtons.forEach(
+                button => {
+
+                    button.classList.toggle(
+                        'active',
+                        button.dataset.page ===
+                            page
+                    );
+
+                }
+            );
+
+        }
+
+
+        async function showPage(
+            page
+        ) {
+
+            if (
+                page !== 'play' &&
+                page !== 'avatar'
+            ) {
+                return;
+            }
+
+
+            currentPage =
+                page;
+
+
+            playPage
+                ?.classList
+                .toggle(
+                    'active',
+                    page === 'play'
+                );
+
+
+            avatarPage
+                ?.classList
+                .toggle(
+                    'active',
+                    page === 'avatar'
+                );
+
+
+            body.classList.toggle(
+                'avatar-browsing',
+                page === 'avatar'
+            );
+
+
+            updateNavigation(
+                page
+            );
+
+
             closeLocker();
-        }
-    });
 
-    window.addEventListener(
-        'project-minecraft-avatar-selected',
-        event => {
-            showToast(
-                'AVATAR EQUIPADO',
-                `${event.detail?.name || 'Skin'} agora é seu personagem.`
+
+            window.scrollTo(
+                0,
+                0
             );
-        }
-    );
 
-    function syncToggle(button, value) {
-        if (!button) {
-            return;
-        }
 
-        const enabled = Boolean(value);
-        button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-        button.textContent = enabled ? 'ON' : 'OFF';
-    }
+            if (
+                page === 'avatar'
+            ) {
 
-    function bindSettings() {
-        const music = document.getElementById('menu-music-volume');
-        const musicValue = document.getElementById('menu-music-volume-value');
-        const sound = document.getElementById('menu-sound-volume');
-        const soundValue = document.getElementById('menu-sound-volume-value');
-        const graphics = document.getElementById('menu-graphics');
-        const antiAliasing = document.getElementById('menu-aa');
-        const renderDistance = document.getElementById('menu-render-distance');
-        const renderDistanceValue = document.getElementById('menu-render-distance-value');
-        const ambientOcclusion = document.getElementById('menu-ao');
-        const bloom = document.getElementById('menu-bloom');
-        const weather = document.getElementById('menu-weather');
+                await loadAvatarCatalog();
 
-        if (music) {
-            music.value = String(settings.musicVolume);
-            musicValue.textContent = `${settings.musicVolume}%`;
-            music.addEventListener('input', () => {
-                settings.musicVolume = clamp(Number(music.value), 0, 100);
-                musicValue.textContent = `${settings.musicVolume}%`;
-                setMusicVolume(settings.musicVolume / 100);
-                saveMenuSettings(settings);
-            });
+            }
+
         }
 
-        if (sound) {
-            sound.value = String(settings.soundVolume);
-            soundValue.textContent = `${settings.soundVolume}%`;
-            sound.addEventListener('input', () => {
-                settings.soundVolume = clamp(Number(sound.value), 0, 100);
-                soundValue.textContent = `${settings.soundVolume}%`;
-                setSoundVolume(settings.soundVolume / 100);
-                saveMenuSettings(settings);
-            });
-        }
+        playButton
+            ?.addEventListener(
+                'click',
+                event => {
 
-        if (graphics) {
-            graphics.value = settings.graphics;
-            graphics.addEventListener('change', () => {
-                settings.graphics = graphics.value;
-                saveMenuSettings(settings);
-            });
-        }
+                    event.preventDefault();
+                    event.stopPropagation();
 
-        if (antiAliasing) {
-            antiAliasing.value = settings.antiAliasing;
-            antiAliasing.addEventListener('change', () => {
-                settings.antiAliasing = antiAliasing.value;
-                saveMenuSettings(settings);
-            });
-        }
 
-        if (renderDistance) {
-            renderDistance.value = String(settings.renderDistance);
-            renderDistanceValue.textContent = String(settings.renderDistance);
-            renderDistance.addEventListener('input', () => {
-                settings.renderDistance = clamp(Math.round(Number(renderDistance.value)), 4, 50);
-                renderDistanceValue.textContent = String(settings.renderDistance);
-                saveMenuSettings(settings);
-            });
-        }
+                    navigateWithLoader(
+                        '../sandbox/index.html',
+                        'PREPARANDO MUNDO'
+                    );
 
-        const toggles = [
-            [ambientOcclusion, 'ambientOcclusion'],
-            [bloom, 'bloom'],
-            [weather, 'weather']
-        ];
+                }
+            );
 
-        toggles.forEach(([button, key]) => {
-            syncToggle(button, settings[key]);
-            button?.addEventListener('click', () => {
-                settings[key] = !settings[key];
-                syncToggle(button, settings[key]);
-                saveMenuSettings(settings);
-            });
-        });
-    }
+        customizeButton
+            ?.addEventListener(
+                'click',
+                event => {
 
-    bindSettings();
-    updateMusicToggle();
+                    event.preventDefault();
+                    event.stopPropagation();
 
-    musicToggle?.addEventListener('click', () => {
-        menuMusicEnabled = !menuMusicEnabled;
-        localStorage.setItem(
-            'projectMinecraft.menuMusicEnabled',
-            menuMusicEnabled ? 'true' : 'false'
+
+                    openLocker();
+
+                }
+            );
+
+
+        closeLockerButton
+            ?.addEventListener(
+                'click',
+                event => {
+
+                    event.preventDefault();
+
+
+                    closeLocker();
+
+                }
+            );
+
+
+        lockerOverlay
+            ?.addEventListener(
+                'click',
+                event => {
+
+                    if (
+                        event.target ===
+                        lockerOverlay
+                    ) {
+
+                        closeLocker();
+
+                    }
+
+                }
+            );
+
+        navigationButtons.forEach(
+            button => {
+
+                button.addEventListener(
+                    'click',
+                    event => {
+
+                        event.preventDefault();
+
+
+                        const page =
+                            button.dataset.page;
+
+
+                        if (
+                            page === 'play'
+                        ) {
+
+                            showPage(
+                                'play'
+                            );
+
+                            return;
+
+                        }
+
+
+                        if (
+                            page === 'avatar'
+                        ) {
+
+                            showPage(
+                                'avatar'
+                            );
+
+                            return;
+
+                        }
+
+
+                        if (
+                            page === 'settings'
+                        ) {
+
+                            showToast(
+                                'SETTINGS',
+                                'As configurações completas serão adicionadas ao hub.'
+                            );
+
+                        }
+
+                    }
+                );
+
+            }
         );
 
-        setMusicEnabled(menuMusicEnabled);
+        lockedCards.forEach(
+            card => {
 
-        if (menuMusicEnabled) {
-            musicStarted = false;
-            startMusic();
-        }
-        else {
-            stopMusic();
-            musicStarted = false;
-        }
+                card.addEventListener(
+                    'click',
+                    event => {
 
-        updateMusicToggle();
-    });
+                        if (
+                            card.dataset.route
+                        ) {
+                            return;
+                        }
 
-    function playHover() {
-        const now = performance.now();
-        if (now - lastHoverAt < 90) {
-            return;
-        }
-        lastHoverAt = now;
-        playSound(
-            'ui',
-            'click',
+
+                        event.preventDefault();
+
+
+                        const mode =
+                            card.dataset.mode ||
+                            'Este modo';
+
+
+                        showToast(
+                            'EM BREVE',
+                            `${mode} ainda está em desenvolvimento.`
+                        );
+
+                    }
+                );
+
+            }
+        );
+
+        footerButtons.forEach(
+            button => {
+
+                button.addEventListener(
+                    'click',
+                    event => {
+
+                        event.preventDefault();
+
+
+                        const action =
+                            button.dataset
+                                .footerAction;
+
+
+                        if (
+                            action ===
+                            'settings'
+                        ) {
+
+                            showToast(
+                                'SETTINGS',
+                                'As configurações completas serão adicionadas ao hub.'
+                            );
+
+
+                            return;
+
+                        }
+
+
+                        if (
+                            action ===
+                            'credits'
+                        ) {
+
+                            showToast(
+                                'PROJECT MINECRAFT',
+                                'Desenvolvido para apresentação na ETEC.'
+                            );
+
+                        }
+
+                    }
+                );
+
+            }
+        );
+
+        window.addEventListener(
+            'project-minecraft-avatar-selected',
+            event => {
+
+                const skinName =
+                    event.detail?.name ||
+                    'Skin';
+
+
+                showPage(
+                    'play'
+                );
+
+
+                showToast(
+                    'AVATAR EQUIPADO',
+                    `${skinName} agora é seu personagem.`
+                );
+
+            }
+        );
+
+        document.addEventListener(
+            'keydown',
+            event => {
+
+                if (
+                    event.key !==
+                    'Escape'
+                ) {
+                    return;
+                }
+
+
+                if (
+                    lockerOverlay
+                        ?.classList
+                        .contains(
+                            'open'
+                        )
+                ) {
+
+                    closeLocker();
+
+
+                    return;
+
+                }
+
+
+                if (
+                    currentPage ===
+                    'avatar'
+                ) {
+
+                    showPage(
+                        'play'
+                    );
+
+                }
+
+            }
+        );
+
+
+        showPage(
+            'play'
+        );
+
+
+        console.info(
+            '[Menu] Lobby carregado.'
+        );
+
+    }
+
+    if (
+        document.readyState ===
+        'loading'
+    ) {
+
+        document.addEventListener(
+            'DOMContentLoaded',
+            initialize,
             {
-                volume: 0.08,
-                pitch: 1.12
+                once: true
             }
         );
+
+    }
+    else {
+
+        initialize();
+
     }
 
-    function playClick() {
-        playSound(
-            'ui',
-            'clickStereo',
+})();
+
+function initializeHubExtras() {
+
+    const start =
+        () => {
+
+            const profile =
+                document.querySelector(
+                    '.profile-button'
+                );
+
+
+            if (profile) {
+
+                mountNavbarPlayerProfile(
+                    profile
+                );
+
+            }
+
+
+            updatePlayerUsernameElements();
+
+
+            setupHubAudio();
+
+        };
+
+
+    if (
+        document.readyState ===
+        'loading'
+    ) {
+
+        document.addEventListener(
+            'DOMContentLoaded',
+            start,
             {
-                volume: 0.18,
-                pitch: 0.96
+                once: true
             }
         );
+
+    }
+    else {
+
+        start();
+
     }
 
-    document
-        .querySelectorAll('button, select, input[type="range"]')
-        .forEach(element => {
-            element.addEventListener('pointerenter', playHover);
-            if (element.tagName === 'BUTTON') {
-                element.addEventListener('click', playClick);
+}
+
+function setupHubAudio() {
+
+    let musicStarted =
+        false;
+
+
+    let lastHoverTime =
+        0;
+
+
+    const startMusic =
+        () => {
+
+            if (
+                musicStarted
+            ) {
+                return;
             }
-        });
+
+
+            musicStarted =
+                true;
+
+
+            playMusic(
+                'menu',
+                {
+                    volume:
+                        0.72,
+
+                    loop:
+                        false
+                }
+            );
+
+        };
+
+
+    const playHover =
+        () => {
+
+            const now =
+                performance.now();
+
+
+            if (
+                now -
+                    lastHoverTime <
+                80
+            ) {
+                return;
+            }
+
+
+            lastHoverTime =
+                now;
+
+
+            playSound(
+                'ui',
+                'click',
+                {
+                    volume:
+                        0.12,
+
+                    pitch:
+                        1.25
+                }
+            );
+
+        };
+
+
+    const playClick =
+        () => {
+
+            playSound(
+                'ui',
+                'clickStereo',
+                {
+                    volume:
+                        0.24,
+
+                    pitch:
+                        1
+                }
+            );
+
+        };
+
 
     window.addEventListener(
         'pointerdown',
@@ -476,6 +801,7 @@ function initializeMenu() {
         }
     );
 
+
     window.addEventListener(
         'keydown',
         startMusic,
@@ -484,28 +810,40 @@ function initializeMenu() {
         }
     );
 
-    document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape') {
-            return;
-        }
 
-        if (lockerOverlay?.classList.contains('open')) {
-            closeLocker();
-            return;
-        }
+    document
+        .querySelectorAll(
+            'button, .game-card, .nav-button, .footer-button, .creator'
+        )
+        .forEach(
+            element => {
 
-        if (currentPage !== 'play') {
-            showPage('play');
-        }
-    });
+                if (
+                    element.dataset.pmAudioBound ===
+                    'true'
+                ) {
+                    return;
+                }
 
-    const profile = document.querySelector('.profile-button');
-    if (profile) {
-        mountNavbarPlayerProfile(profile);
-    }
 
-    updatePlayerUsernameElements();
-    showPage('play');
+                element.dataset.pmAudioBound =
+                    'true';
+
+
+                element.addEventListener(
+                    'pointerenter',
+                    playHover
+                );
+
+
+                element.addEventListener(
+                    'click',
+                    playClick
+                );
+
+            }
+        );
+
 
     window.addEventListener(
         'pagehide',
@@ -515,18 +853,85 @@ function initializeMenu() {
         }
     );
 
-    console.info('[Menu] Interface cinematográfica carregada.');
 }
 
-if (document.readyState === 'loading') {
+initializeHubExtras();
+
+function initializeClickableCards() {
+
+    const clickableCards =
+        document.querySelectorAll(
+            '.play-page .game-card[data-route]'
+        );
+
+
+    clickableCards.forEach(
+        card => {
+
+            card.style.cursor =
+                'pointer';
+
+
+            card.addEventListener(
+                'click',
+                event => {
+
+                    if (
+                        event.target.closest(
+                            'button'
+                        )
+                    ) {
+                        return;
+                    }
+
+
+                    event.preventDefault();
+                    event.stopPropagation();
+
+
+                    const route =
+                        card.dataset.route;
+
+
+                    if (!route) {
+                        return;
+                    }
+
+                    const loadingTitle =
+                        card.dataset
+                            .loadingTitle ||
+                        'CARREGANDO';
+
+
+                    navigateWithLoader(
+                        route,
+                        loadingTitle
+                    );
+
+                }
+            );
+
+        }
+    );
+
+}
+
+if (
+    document.readyState ===
+    'loading'
+) {
+
     document.addEventListener(
         'DOMContentLoaded',
-        initializeMenu,
+        initializeClickableCards,
         {
             once: true
         }
     );
+
 }
 else {
-    initializeMenu();
+
+    initializeClickableCards();
+
 }
