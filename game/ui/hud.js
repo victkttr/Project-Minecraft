@@ -1183,14 +1183,15 @@ export function setupHUD({
             'hunger'
         );
 
-    const hungerIcons =
-        hungerContainer
-            ? Array.from(
-                hungerContainer.querySelectorAll(
-                    'img'
-                )
-            )
-            : [];
+    const hungerBarFill =
+        document.getElementById(
+            'player-hunger-bar-fill'
+        );
+
+    const hungerValue =
+        document.getElementById(
+            'player-hunger-value'
+        );
 
     const hudRoot =
         document.getElementById(
@@ -1359,7 +1360,7 @@ export function setupHUD({
 
     function syncHungerHud() {
 
-        if (!hungerIcons.length) {
+        if (!hungerContainer) {
             return;
         }
 
@@ -1390,41 +1391,40 @@ export function setupHUD({
         lastHunger = hunger;
         lastMaxHunger = maxHunger;
 
-        const hungerPerIcon =
-            maxHunger / hungerIcons.length;
+        const ratio =
+            THREE.MathUtils.clamp(
+                hunger / maxHunger,
+                0,
+                1
+            );
 
-        hungerIcons.forEach(
-            (icon, index) => {
-                const remaining = hunger - index * hungerPerIcon;
+        if (hungerBarFill) {
+            hungerBarFill.style.width =
+                `${Math.round(ratio * 100)}%`;
 
-                if (remaining <= 0) {
-                    icon.src = '/textures/gui/food_empty.png';
-                    icon.style.opacity = '0.6';
-                }
-                else if (
-                    remaining < hungerPerIcon
-                ) {
-                    icon.src = '/textures/gui/food_full.png';
-                    icon.style.opacity = '0.62';
-                }
-                else {
-                    icon.src = '/textures/gui/food_full.png';
-                    icon.style.opacity = '1';
-                }
-            }
+            hungerBarFill.style.filter =
+                ratio <= 0.25
+                    ? 'saturate(0.92) brightness(0.92)'
+                    : 'saturate(1.04) brightness(1)';
+        }
+
+        if (hungerValue) {
+            hungerValue.textContent =
+                `${Math.ceil(hunger)}/${Math.ceil(maxHunger)}`;
+        }
+
+        hungerContainer.classList.toggle(
+            'low',
+            hunger <= maxHunger * 0.25
         );
 
-        if (hungerContainer) {
-            hungerContainer.classList.toggle(
-                'low',
-                hunger <= maxHunger * 0.25
-            );
-            hungerContainer.title = `${Math.ceil(hunger)}/${Math.ceil(maxHunger)} de fome`;
-            hungerContainer.setAttribute(
-                'aria-label',
-                hungerContainer.title
-            );
-        }
+        hungerContainer.title =
+            `${Math.ceil(hunger)}/${Math.ceil(maxHunger)} de fome`;
+
+        hungerContainer.setAttribute(
+            'aria-label',
+            hungerContainer.title
+        );
 
     }
 

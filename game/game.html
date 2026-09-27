@@ -73,56 +73,66 @@
 
             <div
                 id="health"
-                class="player-health-card"
+                class="player-vitals-hud"
                 aria-label="20/20 de vida"
             >
 
-                <div class="player-health-portrait-frame">
-                    <canvas
-                        id="player-health-portrait"
-                        width="32"
-                        height="32"
-                        aria-hidden="true"
-                    ></canvas>
+                <div class="player-vitals-emblem" aria-hidden="true">
+                    <div class="player-vitals-diamond">
+                        <div class="player-vitals-portrait-wrap">
+                            <canvas
+                                id="player-health-portrait"
+                                width="32"
+                                height="32"
+                            ></canvas>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="player-health-panel">
+                <div class="player-vitals-panel">
 
                     <div
                         id="player-health-name"
-                        class="player-health-name"
+                        class="player-vitals-name"
                     >Player</div>
 
-                    <div class="player-health-bar-shell">
-                        <div
-                            id="player-health-bar-fill"
-                            class="player-health-bar-fill"
-                        ></div>
+                    <div class="player-vital-line player-vital-health">
+                        <div class="player-vital-bar-shell">
+                            <div
+                                id="player-health-bar-fill"
+                                class="player-vital-bar-fill"
+                            ></div>
+                            <div class="player-vital-bar-highlight"></div>
+                            <div class="player-vital-bar-segments"></div>
+                        </div>
 
-                        <div class="player-health-bar-segments" aria-hidden="true"></div>
+                        <div class="player-vital-meta">
+                            <span id="player-health-value">20/20</span>
+                            <img src="/textures/gui/heart_full.png" alt="Vida">
+                        </div>
                     </div>
 
-                    <div class="player-health-meta">
-                        <span id="player-health-value">20/20</span>
-                        <img src="/textures/gui/heart_full.png" alt="Vida">
+                    <div
+                        id="hunger"
+                        class="player-vital-line player-vital-hunger"
+                        aria-label="20/20 de fome"
+                    >
+                        <div class="player-vital-bar-shell hunger-shell">
+                            <div
+                                id="player-hunger-bar-fill"
+                                class="player-vital-bar-fill hunger-fill"
+                            ></div>
+                            <div class="player-vital-bar-highlight"></div>
+                            <div class="player-vital-bar-segments"></div>
+                        </div>
+
+                        <div class="player-vital-meta hunger-meta">
+                            <span id="player-hunger-value">20/20</span>
+                            <img src="/textures/gui/food_full.png" alt="Fome">
+                        </div>
                     </div>
 
                 </div>
-
-            </div>
-
-            <div id="hunger">
-
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
-                <img src="/textures/gui/food_full.png" alt="">
 
             </div>
 

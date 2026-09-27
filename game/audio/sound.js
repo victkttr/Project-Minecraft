@@ -20,24 +20,11 @@ let musicEnabled = true;
 let currentMusic = null;
 let currentMusicPath = null;
 
-// Each playlist gets a shuffle bag so every track is heard once before the
-// cycle repeats. The previous random picker could repeat the same few songs
-// indefinitely even though all files were correctly registered.
-const musicShuffleBags =
-    new Map();
-
 let weatherState = 'clear';
 let currentWeatherAudio = null;
 let currentWeatherPath = null;
-let nextWeatherAudio = null;
-let nextWeatherPath = null;
-let weatherCrossfadeElapsed = 0;
 let weatherRetryArmed = false;
 let thunderCooldown = 0;
-let weatherSkyExposure = 1;
-
-const WEATHER_CROSSFADE_SECONDS = 0.42;
-const WEATHER_CROSSFADE_LEAD_SECONDS = 0.56;
 
 const lastPlayed =
     new Map();
@@ -89,135 +76,6 @@ function getRandomSound(
     );
 
     return sound;
-}
-
-function shuffleArray(
-    values
-) {
-    const output =
-        Array.isArray(values)
-            ? [...values]
-            : [];
-
-    for (
-        let index = output.length - 1;
-        index > 0;
-        index--
-    ) {
-        const swapIndex =
-            Math.floor(
-                Math.random() *
-                (index + 1)
-            );
-
-        [
-            output[index],
-            output[swapIndex]
-        ] = [
-            output[swapIndex],
-            output[index]
-        ];
-    }
-
-    return output;
-}
-
-function refillMusicShuffleBag(
-    name,
-    tracks
-) {
-    const queue =
-        shuffleArray(
-            tracks
-        );
-
-    // Avoid joining two cycles with the exact same track when possible.
-    if (
-        queue.length > 1 &&
-        currentMusicPath &&
-        queue[0] === currentMusicPath
-    ) {
-        const swapIndex =
-            queue.findIndex(
-                path =>
-                    path !==
-                    currentMusicPath
-            );
-
-        if (swapIndex > 0) {
-            [
-                queue[0],
-                queue[swapIndex]
-            ] = [
-                queue[swapIndex],
-                queue[0]
-            ];
-        }
-    }
-
-    musicShuffleBags.set(
-        name,
-        queue
-    );
-
-    return queue;
-}
-
-function getNextMusicTrack(
-    name,
-    tracks
-) {
-    if (
-        !Array.isArray(tracks) ||
-        tracks.length === 0
-    ) {
-        return null;
-    }
-
-    if (tracks.length === 1) {
-        return tracks[0];
-    }
-
-    let queue =
-        musicShuffleBags.get(
-            name
-        );
-
-    // Rebuild if this playlist has never been used, finished a cycle, or its
-    // registry changed while developing the project.
-    const validTracks =
-        new Set(tracks);
-
-    const queueIsStale =
-        !Array.isArray(queue) ||
-        queue.length === 0 ||
-        queue.some(
-            path =>
-                !validTracks.has(path)
-        );
-
-    if (queueIsStale) {
-        queue =
-            refillMusicShuffleBag(
-                name,
-                tracks
-            );
-    }
-
-    return queue.shift() || null;
-}
-
-export function resetMusicShuffle(
-    name = null
-) {
-    if (name) {
-        musicShuffleBags.delete(
-            name
-        );
-        return;
-    }
-
-    musicShuffleBags.clear();
 }
 
 function getAudio(
@@ -429,112 +287,18 @@ export function playBlockSound(
     );
 }
 
-function getWeatherTargetVolume() {
-    const shelterFactor =
-        0.22 +
-        0.78 *
-            clamp(
-                weatherSkyExposure
-            );
-
-    return clamp(
-        0.52 *
-        shelterFactor *
-        soundVolume *
-        masterVolume
-    );
+function updateWeatherVolume() {
+    if (!currentWeatherAudio) return;
+    currentWeatherAudio.volume = clamp(0.52 * soundVolume * masterVolume);
 }
 
-function promoteNextWeatherAudio() {
-    if (!nextWeatherAudio) {
-        return;
-    }
-
+function stopWeatherAudio() {
     if (currentWeatherAudio) {
         currentWeatherAudio.pause();
         currentWeatherAudio.currentTime = 0;
     }
-
-    currentWeatherAudio =
-        nextWeatherAudio;
-    currentWeatherPath =
-        nextWeatherPath;
-
-    nextWeatherAudio = null;
-    nextWeatherPath = null;
-    weatherCrossfadeElapsed = 0;
-
-    currentWeatherAudio.volume =
-        getWeatherTargetVolume();
-}
-
-function updateWeatherVolume(delta = 0) {
-    const targetVolume =
-        getWeatherTargetVolume();
-
-    if (!currentWeatherAudio) {
-        return;
-    }
-
-    if (!nextWeatherAudio) {
-        currentWeatherAudio.volume =
-            targetVolume;
-        return;
-    }
-
-    weatherCrossfadeElapsed +=
-        Math.max(
-            0,
-            Number(delta) || 0
-        );
-
-    const progress =
-        clamp(
-            weatherCrossfadeElapsed /
-                WEATHER_CROSSFADE_SECONDS
-        );
-
-    currentWeatherAudio.volume =
-        targetVolume *
-        (1 - progress);
-
-    nextWeatherAudio.volume =
-        targetVolume *
-        progress;
-
-    if (
-        progress >= 1 ||
-        currentWeatherAudio.ended
-    ) {
-        promoteNextWeatherAudio();
-    }
-}
-
-function stopWeatherAudio() {
-    for (
-        const audio of [
-            currentWeatherAudio,
-            nextWeatherAudio
-        ]
-    ) {
-        if (!audio) {
-            continue;
-        }
-
-        audio.pause();
-
-        try {
-            audio.currentTime = 0;
-        }
-        catch {
-        }
-    }
-
     currentWeatherAudio = null;
     currentWeatherPath = null;
-    nextWeatherAudio = null;
-    nextWeatherPath = null;
-    weatherCrossfadeElapsed = 0;
 }
 
 function armWeatherRetry() {
@@ -552,250 +316,54 @@ function armWeatherRetry() {
     window.addEventListener('keydown', retry, { once: true, capture: true });
 }
 
-function createRainAudio(path) {
-    const audio =
-        new Audio(path);
+function ensureRainAudio(forceResume = false) {
+    if (!soundEnabled || (weatherState !== 'rain' && weatherState !== 'thunder')) {
+        stopWeatherAudio();
+        return;
+    }
 
+    if (currentWeatherAudio && !currentWeatherAudio.ended) {
+        updateWeatherVolume();
+        if (forceResume && currentWeatherAudio.paused) {
+            currentWeatherAudio.play().catch(() => armWeatherRetry());
+        }
+        return;
+    }
+
+    const path = getRandomSound(SOUND_REGISTRY.weather?.rain || []);
+    if (!path) return;
+
+    const audio = new Audio(path);
     audio.preload = 'auto';
     audio.loop = false;
+    currentWeatherAudio = audio;
+    currentWeatherPath = path;
+    updateWeatherVolume();
 
-    return audio;
-}
-
-function queueNextRainClip() {
-    if (
-        nextWeatherAudio ||
-        !currentWeatherAudio
-    ) {
-        return;
-    }
-
-    const path =
-        getRandomSound(
-            SOUND_REGISTRY.weather?.rain || []
-        );
-
-    if (!path) {
-        return;
-    }
-
-    const audio =
-        createRainAudio(
-            path
-        );
-
-    nextWeatherAudio =
-        audio;
-    nextWeatherPath =
-        path;
-    weatherCrossfadeElapsed =
-        0;
-
-    audio.volume = 0;
-
-    audio.play()
-        .catch(
-            () => armWeatherRetry()
-        );
-}
-
-function attachCurrentRainEndedHandler(audio) {
-    audio.addEventListener(
-        'ended',
-        () => {
-            if (
-                currentWeatherAudio !==
-                audio
-            ) {
-                return;
-            }
-
-            if (nextWeatherAudio) {
-                promoteNextWeatherAudio();
-                return;
-            }
-
-            currentWeatherAudio = null;
-            currentWeatherPath = null;
-
-            if (
-                weatherState === 'rain' ||
-                weatherState === 'thunder'
-            ) {
-                ensureRainAudio(true);
-            }
+    audio.addEventListener('ended', () => {
+        if (currentWeatherAudio !== audio) return;
+        currentWeatherAudio = null;
+        currentWeatherPath = null;
+        if (weatherState === 'rain' || weatherState === 'thunder') {
+            ensureRainAudio();
         }
-    );
+    });
+
+    audio.play().catch(() => armWeatherRetry());
 }
 
-function ensureRainAudio(
-    forceResume = false,
-    delta = 0
-) {
-    if (
-        !soundEnabled ||
-        (
-            weatherState !== 'rain' &&
-            weatherState !== 'thunder'
-        )
-    ) {
+export function updateWeatherAudio(weather, delta = 0) {
+    const next = weather === 'thunder' ? 'thunder' : weather === 'rain' ? 'rain' : 'clear';
+    const changed = next !== weatherState;
+    weatherState = next;
+
+    if (next === 'clear') {
         stopWeatherAudio();
+        thunderCooldown = 0;
         return;
     }
 
-    if (
-        !currentWeatherAudio ||
-        currentWeatherAudio.ended
-    ) {
-        if (nextWeatherAudio) {
-            promoteNextWeatherAudio();
-        }
-        else {
-            const path =
-                getRandomSound(
-                    SOUND_REGISTRY.weather?.rain || []
-                );
-
-            if (!path) {
-                return;
-            }
-
-            const audio =
-                createRainAudio(
-                    path
-                );
-
-            currentWeatherAudio =
-                audio;
-            currentWeatherPath =
-                path;
-
-            attachCurrentRainEndedHandler(
-                audio
-            );
-
-            audio.volume =
-                getWeatherTargetVolume();
-
-            audio.play()
-                .catch(
-                    () => armWeatherRetry()
-                );
-        }
-    }
-
-    if (
-        forceResume &&
-        currentWeatherAudio?.paused
-    ) {
-        currentWeatherAudio
-            .play()
-            .catch(
-                () => armWeatherRetry()
-            );
-    }
-
-    const duration =
-        Number(
-            currentWeatherAudio?.duration
-        );
-
-    const currentTime =
-        Number(
-            currentWeatherAudio?.currentTime
-        ) || 0;
-
-    if (
-        Number.isFinite(duration) &&
-        duration > 0 &&
-        duration - currentTime <=
-            WEATHER_CROSSFADE_LEAD_SECONDS &&
-        !nextWeatherAudio
-    ) {
-        queueNextRainClip();
-    }
-
-    updateWeatherVolume(
-        delta
-    );
-}
-
-export function updateWeatherAudio(weather, delta = 0, skyExposure = 1) {
-    weatherSkyExposure =
-        clamp(
-            Number(skyExposure) || 0
-        );
-
-    const requested =
-        String(weather || 'clear');
-
-    const next =
-        requested === 'thunder'
-            ? 'thunder'
-            : requested === 'rain'
-                ? 'rain'
-                : requested === 'snow_thunder'
-                    ? 'snow_thunder'
-                    : requested === 'snow'
-                        ? 'snow'
-                        : 'clear';
-
-    const changed =
-        next !== weatherState;
-
-    weatherState =
-        next;
-
-    if (
-        next === 'clear' ||
-        next === 'snow' ||
-        next === 'snow_thunder'
-    ) {
-        // Snow deliberately does not reuse the rain loop. Until a dedicated
-        // blizzard/wind ambience is added, quiet snow sounds much more natural
-        // than liquid rainfall in a frozen biome.
-        stopWeatherAudio();
-
-        if (next === 'snow_thunder') {
-            thunderCooldown -=
-                Math.max(
-                    0,
-                    Number(delta) || 0
-                );
-
-            if (
-                changed ||
-                thunderCooldown <= 0
-            ) {
-                const thunder =
-                    getRandomSound(
-                        SOUND_REGISTRY.weather?.thunder || []
-                    );
-
-                if (thunder) {
-                    playAudio(
-                        thunder,
-                        0.78,
-                        0.96
-                    );
-                }
-
-                thunderCooldown =
-                    10 +
-                    Math.random() * 16;
-            }
-        }
-        else {
-            thunderCooldown = 0;
-        }
-
-        return;
-    }
-
-    ensureRainAudio(
-        false,
-        delta
-    );
+    ensureRainAudio();
 
     if (next === 'thunder') {
         thunderCooldown -= Math.max(0, Number(delta) || 0);
@@ -839,8 +407,7 @@ export function playMusic(
 
     const path =
         options.path ||
-        getNextMusicTrack(
-            name,
+        getRandomSound(
             music
         );
 

@@ -927,21 +927,6 @@ function createMaterial(
             ? 0
             : surfaceProfile.bumpScale;
 
-    // Weather response is deliberately material-level instead of spawning
-    // wet decals on every voxel. This gives the landscape a convincing wet
-    // sheen at virtually no per-block cost. Emitters, water and glass keep
-    // their own physically distinct appearance.
-    material.userData.weatherReactive =
-        !isWater &&
-        !isGlass &&
-        !isEmitter;
-
-    material.userData.weatherBaseRoughness =
-        material.roughness;
-
-    material.userData.weatherBaseColor =
-        material.color.clone();
-
     applyMaterialGraphicsQuality(
         material
     );
@@ -1846,92 +1831,6 @@ export function hasBlockTexture(
         ]
 
     );
-
-}
-
-export function setWeatherSurfaceState({
-    wetness = 0,
-    cold = 0
-} = {}) {
-
-    const wet =
-        THREE.MathUtils.clamp(
-            Number(wetness) || 0,
-            0,
-            1
-        );
-
-    const coldFactor =
-        THREE.MathUtils.clamp(
-            Number(cold) || 0,
-            0,
-            1
-        );
-
-    for (
-        const material of
-        materialCache.values()
-    ) {
-
-        if (
-            !material?.userData
-                ?.weatherReactive
-        ) {
-            continue;
-        }
-
-        const baseRoughness =
-            Number(
-                material.userData
-                    .weatherBaseRoughness
-            );
-
-        if (
-            Number.isFinite(
-                baseRoughness
-            )
-        ) {
-
-            material.roughness =
-                THREE.MathUtils.lerp(
-                    baseRoughness,
-                    Math.max(
-                        0.20,
-                        baseRoughness * 0.48
-                    ),
-                    wet
-                );
-
-        }
-
-        const baseColor =
-            material.userData
-                .weatherBaseColor;
-
-        if (baseColor?.isColor) {
-
-            const wetShade =
-                1 -
-                wet * 0.075;
-
-            material.color.setRGB(
-                baseColor.r *
-                    wetShade *
-                    (1 - coldFactor * 0.035),
-                baseColor.g *
-                    wetShade *
-                    (1 - coldFactor * 0.018),
-                Math.min(
-                    1,
-                    baseColor.b *
-                        wetShade *
-                        (1 + coldFactor * 0.045)
-                )
-            );
-
-        }
-
-    }
 
 }
 

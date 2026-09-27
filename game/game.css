@@ -44,181 +44,277 @@ canvas {
 
 #status {
     position: absolute;
-    top: 18px;
-    left: 18px;
+    top: 14px;
+    left: 12px;
     bottom: auto;
     transform: none;
-    width: auto;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-start;
-    align-items: flex-start;
-    gap: 8px;
     z-index: 24;
+    pointer-events: none;
     filter:
-        drop-shadow(0 1px 0 rgba(0, 0, 0, 0.9))
-        drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+        drop-shadow(0 2px 0 rgba(0, 0, 0, 0.92))
+        drop-shadow(0 4px 5px rgba(0, 0, 0, 0.42));
 }
 
-#health.player-health-card {
+.player-vitals-hud {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 240px;
-    padding: 6px 10px 6px 6px;
-    border: 2px solid rgba(0, 0, 0, 0.96);
-    background:
-        linear-gradient(
-            180deg,
-            rgba(202, 216, 240, 0.14) 0%,
-            rgba(16, 22, 34, 0.58) 46%,
-            rgba(8, 10, 18, 0.74) 100%
-        );
-    box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-        0 2px 0 rgba(0, 0, 0, 0.58);
+    align-items: flex-start;
+    width: 320px;
+    min-height: 96px;
+    padding-left: 74px;
+    box-sizing: border-box;
 }
 
-.player-health-portrait-frame {
-    width: 42px;
-    height: 42px;
-    padding: 2px;
-    border: 2px solid rgba(0, 0, 0, 0.95);
-    background:
-        linear-gradient(
-            180deg,
-            rgba(229, 234, 241, 0.95) 0%,
-            rgba(136, 143, 157, 0.9) 100%
-        );
+.player-vitals-emblem {
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 72px;
+    height: 72px;
+}
+
+.player-vitals-emblem::before,
+.player-vitals-emblem::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    background: rgba(88, 93, 101, 0.94);
+    border: 2px solid #050505;
+    transform: rotate(45deg);
     box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.42),
-        inset 0 0 0 2px rgba(0, 0, 0, 0.34);
+        inset 0 0 0 1px rgba(225, 229, 235, 0.28),
+        0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.player-vitals-emblem::after {
+    inset: 18px -2px;
+    z-index: -1;
+    background: rgba(57, 61, 68, 0.9);
+    border-width: 1px;
+    transform: rotate(45deg) scaleX(1.28) scaleY(0.6);
+    opacity: 0.92;
+}
+
+.player-vitals-diamond {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    width: 48px;
+    height: 48px;
+    transform: rotate(45deg);
+    overflow: hidden;
+    background: linear-gradient(145deg, #2e3338, #777c80);
+    border: 2px solid #050505;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+        0 0 0 1px rgba(168, 174, 180, 0.42);
+    z-index: 2;
+}
+
+.player-vitals-portrait-wrap {
+    position: absolute;
+    inset: -10px;
+    transform: rotate(-45deg);
+    display: grid;
+    place-items: center;
+    background:
+        linear-gradient(180deg, rgba(141, 147, 151, 0.6), rgba(44, 48, 53, 0.82));
 }
 
 #player-health-portrait {
-    width: 100%;
-    height: 100%;
+    width: 44px;
+    height: 44px;
     display: block;
-    background: rgba(5, 8, 14, 0.6);
     image-rendering: pixelated;
 }
 
-.player-health-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 176px;
+.player-vitals-panel {
+    position: relative;
+    width: 246px;
+    padding-top: 4px;
 }
 
-.player-health-name {
-    color: #f1f3f7;
-    font-size: 16px;
+.player-vitals-name {
+    margin-left: 10px;
+    margin-bottom: 4px;
+    color: #ffffff;
+    font-size: 17px;
     line-height: 1;
+    letter-spacing: 0.15px;
     text-shadow:
-        1px 1px 0 rgba(0, 0, 0, 0.95),
-        0 0 4px rgba(0, 0, 0, 0.22);
-    letter-spacing: 0.3px;
+        2px 2px 0 #222,
+        1px 1px 0 #222,
+        -1px -1px 0 #222,
+        0 0 4px rgba(0, 0, 0, 0.25);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.player-health-bar-shell {
+.player-vital-line {
+    position: relative;
+    margin-bottom: 4px;
+}
+
+.player-vital-bar-shell {
     position: relative;
     width: 100%;
-    height: 14px;
-    border: 2px solid rgba(0, 0, 0, 0.98);
-    background:
-        linear-gradient(
-            180deg,
-            rgba(46, 46, 49, 0.96) 0%,
-            rgba(17, 17, 19, 0.96) 100%
-        );
+    height: 16px;
+    box-sizing: border-box;
     overflow: hidden;
+    border: 3px solid #020202;
+    background: #24272b;
     box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.06),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+        inset 0 0 0 1px #73787e,
+        inset 0 -2px 0 rgba(0, 0, 0, 0.68),
+        0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-.player-health-bar-fill {
+.player-vital-bar-fill {
     position: absolute;
-    inset: 0 auto 0 0;
-    width: 100%;
+    left: 1px;
+    top: 1px;
+    bottom: 1px;
+    width: calc(100% - 2px);
     background:
         linear-gradient(
             180deg,
-            #8dff60 0%,
-            #30e025 52%,
-            #149f13 100%
+            #52f329 0%,
+            #21d80f 43%,
+            #16bd0b 56%,
+            #0d9208 100%
         );
     box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.2),
-        0 0 8px rgba(92, 239, 72, 0.18);
-    transition:
-        width 180ms ease,
-        filter 180ms ease;
+        inset 0 1px 0 rgba(189, 255, 169, 0.48),
+        inset 0 -1px 0 rgba(0, 55, 0, 0.6);
+    transition: width 150ms steps(10, end), filter 120ms linear;
 }
 
-.player-health-bar-segments {
+.player-vital-bar-highlight {
     position: absolute;
-    inset: 0;
+    left: 4px;
+    right: 4px;
+    top: 3px;
+    height: 2px;
+    background: rgba(184, 255, 174, 0.3);
+    pointer-events: none;
+}
+
+.player-vital-bar-segments {
+    position: absolute;
+    inset: 2px;
+    pointer-events: none;
     background:
         repeating-linear-gradient(
             to right,
             transparent 0,
-            transparent 22%,
-            rgba(0, 0, 0, 0.42) 22%,
-            rgba(0, 0, 0, 0.42) 24%,
-            transparent 24%,
-            transparent 48%,
-            rgba(255, 255, 255, 0.09) 48%,
-            rgba(255, 255, 255, 0.09) 50%
+            transparent 23px,
+            rgba(0, 68, 0, 0.42) 23px,
+            rgba(0, 68, 0, 0.42) 25px,
+            transparent 25px,
+            transparent 49px
         );
-    mix-blend-mode: normal;
-    pointer-events: none;
 }
 
-.player-health-meta {
+.player-vital-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
+    min-height: 18px;
+    padding-left: 10px;
     color: #ffffff;
-    font-size: 13px;
+    font-size: 15px;
     line-height: 1;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.95);
+    text-shadow:
+        2px 2px 0 #303030,
+        1px 1px 0 #303030,
+        -1px -1px 0 #303030;
 }
 
-.player-health-meta img {
-    width: 14px;
-    height: 14px;
-    display: block;
-    image-rendering: pixelated;
-}
-
-#health.critical .player-health-bar-fill {
-    background:
-        linear-gradient(
-            180deg,
-            #ff867f 0%,
-            #ff3e35 54%,
-            #c91916 100%
-        );
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.16),
-        0 0 8px rgba(255, 82, 82, 0.18);
-}
-
-#hunger {
-    display: flex;
-    align-items: center;
-    gap: 0;
-    margin-left: 54px;
-    opacity: 0.82;
-}
-
-#hunger img {
-    width: 14px;
-    height: 14px;
+.player-vital-meta img {
+    width: 18px;
+    height: 18px;
     display: block;
     image-rendering: pixelated;
     object-fit: contain;
+}
+
+.player-vital-hunger {
+    margin-top: -1px;
+}
+
+.hunger-shell {
+    height: 12px;
+    width: 78%;
+}
+
+.hunger-fill {
+    background:
+        linear-gradient(
+            180deg,
+            #ffd35f 0%,
+            #f0a51d 50%,
+            #c96a0b 100%
+        );
+    box-shadow:
+        inset 0 1px 0 rgba(255, 239, 173, 0.5),
+        inset 0 -1px 0 rgba(90, 35, 0, 0.58);
+}
+
+.player-vital-hunger .player-vital-bar-segments {
+    background:
+        repeating-linear-gradient(
+            to right,
+            transparent 0,
+            transparent 18px,
+            rgba(94, 45, 0, 0.42) 18px,
+            rgba(94, 45, 0, 0.42) 20px,
+            transparent 20px,
+            transparent 39px
+        );
+}
+
+.hunger-meta {
+    position: absolute;
+    left: calc(78% + 7px);
+    top: -2px;
+    padding-left: 0;
+    white-space: nowrap;
+    font-size: 13px;
+}
+
+.hunger-meta img {
+    width: 15px;
+    height: 15px;
+}
+
+#health.critical .player-vital-health .player-vital-bar-fill {
+    background:
+        linear-gradient(
+            180deg,
+            #ff6d5f 0%,
+            #ee2f27 48%,
+            #a81713 100%
+        );
+}
+
+#hunger.low .hunger-fill {
+    background:
+        linear-gradient(
+            180deg,
+            #ffb068 0%,
+            #e76423 50%,
+            #9e3216 100%
+        );
+}
+
+@media (max-width: 700px) {
+    #status {
+        top: 10px;
+        left: 8px;
+        transform: scale(0.86);
+        transform-origin: top left;
+    }
 }
 
 #hud-compass {
@@ -3774,31 +3870,3 @@ body.inventory-open #weapon-view {
 .mc-equipment-slots-creative > .mc-slot:nth-child(4) { left: 214px; top: 64px; }
 
 
-@media (max-width: 700px) {
-    #health.player-health-card {
-        min-width: 198px;
-        gap: 8px;
-        padding: 5px 8px 5px 5px;
-    }
-
-    .player-health-portrait-frame {
-        width: 36px;
-        height: 36px;
-    }
-
-    .player-health-panel {
-        min-width: 142px;
-    }
-
-    .player-health-name {
-        font-size: 14px;
-    }
-
-    .player-health-bar-shell {
-        height: 12px;
-    }
-
-    #hunger {
-        margin-left: 46px;
-    }
-}

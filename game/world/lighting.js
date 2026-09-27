@@ -2,13 +2,8 @@ import * as THREE from 'three';
 
 import {
     isBlockOccluding,
-    isBlockSolid,
-    isBlockLiquid
+    isBlockSolid
 } from '../blocks/block_properties.js';
-
-import {
-    setWeatherSurfaceState
-} from '../blocks/block_textures.js';
 
 import {
     getTerrainProfile
@@ -112,66 +107,6 @@ const COLORS = {
             0x101c2c
         ),
 
-    stormZenith:
-        new THREE.Color(
-            0x526775
-        ),
-
-    stormHorizon:
-        new THREE.Color(
-            0x81929c
-        ),
-
-    stormFog:
-        new THREE.Color(
-            0x738995
-        ),
-
-    stormNightZenith:
-        new THREE.Color(
-            0x0a1c35
-        ),
-
-    stormNightHorizon:
-        new THREE.Color(
-            0x183a58
-        ),
-
-    stormNightFog:
-        new THREE.Color(
-            0x152b42
-        ),
-
-    snowStormNightZenith:
-        new THREE.Color(
-            0x102842
-        ),
-
-    snowStormNightHorizon:
-        new THREE.Color(
-            0x244761
-        ),
-
-    snowStormNightFog:
-        new THREE.Color(
-            0x20394d
-        ),
-
-    snowStormZenith:
-        new THREE.Color(
-            0x6b7e8e
-        ),
-
-    snowStormHorizon:
-        new THREE.Color(
-            0xa4b4c0
-        ),
-
-    snowStormFog:
-        new THREE.Color(
-            0x9daeb9
-        ),
-
     skyLightDay:
         new THREE.Color(
             0xbfdfff
@@ -225,9 +160,6 @@ const tempColorA =
 const tempColorB =
     new THREE.Color();
 
-const tempColorC =
-    new THREE.Color();
-
 const tempMatrix =
     new THREE.Matrix4();
 
@@ -245,45 +177,6 @@ const sunDirection =
 
 const moonDirection =
     new THREE.Vector3();
-
-const weatherTextureLoader =
-    new THREE.TextureLoader();
-
-const weatherTextureCache =
-    new Map();
-
-function getWeatherTexture(path) {
-    if (
-        weatherTextureCache.has(
-            path
-        )
-    ) {
-        return weatherTextureCache.get(
-            path
-        );
-    }
-
-    const texture =
-        weatherTextureLoader.load(
-            path
-        );
-
-    texture.colorSpace =
-        THREE.SRGBColorSpace;
-    texture.magFilter =
-        THREE.NearestFilter;
-    texture.minFilter =
-        THREE.NearestFilter;
-    texture.generateMipmaps =
-        false;
-
-    weatherTextureCache.set(
-        path,
-        texture
-    );
-
-    return texture;
-}
 
 function clamp01(
     value
@@ -1143,8 +1036,7 @@ function createPrecipitationSystem({
     count,
     color,
     size,
-    opacity,
-    texturePath
+    opacity
 }) {
 
     const positions =
@@ -1201,18 +1093,6 @@ function createPrecipitationSystem({
 
             color,
 
-            map:
-                texturePath
-                    ? getWeatherTexture(
-                        texturePath
-                    )
-                    : null,
-
-            alphaTest:
-                texturePath
-                    ? 0.02
-                    : 0,
-
             size,
 
             sizeAttenuation:
@@ -1251,8 +1131,7 @@ function createPrecipitationSystem({
 
     return {
         points,
-        positions,
-        material
+        positions
     };
 
 }
@@ -1263,15 +1142,13 @@ function createRain() {
         name:
             'weather-rain',
         count:
-            520,
+            230,
         color:
-            0xb7d3e6,
+            0xa8cae8,
         size:
-            0.88,
+            0.045,
         opacity:
-            0.78,
-        texturePath:
-            '/textures/particle/weather_rain.png'
+            0.48
     });
 
 }
@@ -1282,226 +1159,15 @@ function createSnow() {
         name:
             'weather-snow',
         count:
-            280,
+            150,
         color:
-            0xf4f8ff,
+            0xf2f7ff,
         size:
-            0.36,
+            0.055,
         opacity:
-            0.88,
-        texturePath:
-            '/textures/particle/weather_snow.png'
+            0.52
     });
 
-}
-
-function createRainSplashSystem() {
-    const group =
-        new THREE.Group();
-
-    group.name =
-        'weather-rain-splashes';
-
-    group.visible =
-        false;
-
-    const geometry =
-        new THREE.PlaneGeometry(
-            0.72,
-            0.72
-        );
-
-    geometry.rotateX(
-        -Math.PI / 2
-    );
-
-    const texture =
-        getWeatherTexture(
-            '/textures/particle/weather_splash.png'
-        );
-
-    const items =
-        [];
-
-    for (
-        let index = 0;
-        index < 28;
-        index++
-    ) {
-        const material =
-            new THREE.MeshBasicMaterial({
-                map: texture,
-                color: 0xc8e8ff,
-                transparent: true,
-                opacity: 0,
-                alphaTest: 0.025,
-                depthWrite: false,
-                depthTest: true,
-                side: THREE.DoubleSide,
-                fog: true,
-                toneMapped: false
-            });
-
-        const mesh =
-            new THREE.Mesh(
-                geometry,
-                material
-            );
-
-        mesh.visible =
-            false;
-        mesh.frustumCulled =
-            false;
-
-        group.add(
-            mesh
-        );
-
-        items.push({
-            mesh,
-            material,
-            age: 0,
-            duration: 0.22,
-            size: 0.4
-        });
-    }
-
-    return {
-        group,
-        items,
-        cursor: 0
-    };
-}
-
-function spawnRainSplash(
-    lighting,
-    x,
-    y,
-    z,
-    liquid = false
-) {
-    const system =
-        lighting.rainSplashes;
-
-    if (
-        !system ||
-        !system.items.length
-    ) {
-        return;
-    }
-
-    const item =
-        system.items[
-            system.cursor %
-                system.items.length
-        ];
-
-    system.cursor =
-        (
-            system.cursor + 1
-        ) % system.items.length;
-
-    item.age =
-        0;
-    item.duration =
-        0.16 +
-        Math.random() * 0.10;
-    item.size =
-        (
-            liquid
-                ? 0.58
-                : 0.38
-        ) +
-        Math.random() * 0.18;
-
-    item.mesh.position.set(
-        x +
-            (
-                Math.random() -
-                0.5
-            ) * 0.30,
-        y + 0.012,
-        z +
-            (
-                Math.random() -
-                0.5
-            ) * 0.30
-    );
-
-    item.mesh.scale.setScalar(
-        item.size * 0.45
-    );
-    item.material.opacity =
-        0.70;
-    item.mesh.visible =
-        true;
-    system.group.visible =
-        true;
-}
-
-function updateRainSplashes(
-    lighting,
-    delta
-) {
-    const system =
-        lighting.rainSplashes;
-
-    if (!system) {
-        return;
-    }
-
-    let anyVisible =
-        false;
-
-    for (
-        const item of
-        system.items
-    ) {
-        if (!item.mesh.visible) {
-            continue;
-        }
-
-        item.age +=
-            delta;
-
-        const progress =
-            THREE.MathUtils.clamp(
-                item.age /
-                    item.duration,
-                0,
-                1
-            );
-
-        if (progress >= 1) {
-            item.mesh.visible =
-                false;
-            item.material.opacity =
-                0;
-            continue;
-        }
-
-        const scale =
-            item.size *
-            THREE.MathUtils.lerp(
-                0.45,
-                1.18,
-                progress
-            );
-
-        item.mesh.scale.setScalar(
-            scale
-        );
-        item.material.opacity =
-            (
-                1 - progress
-            ) * 0.66;
-
-        anyVisible =
-            true;
-    }
-
-    system.group.visible =
-        anyVisible;
 }
 
 
@@ -4142,34 +3808,6 @@ function updateSkyPalette(
             )
         );
 
-    const weatherVisual =
-        THREE.MathUtils.clamp(
-            Number(
-                lighting.weatherVisualStrength
-            ) || 0,
-            0,
-            1
-        );
-
-    const coldVisual =
-        THREE.MathUtils.clamp(
-            Number(
-                lighting.coldStrength
-            ) || 0,
-            0,
-            1
-        );
-
-    // Weather at night keeps the world's blue nocturnal identity instead of
-    // reusing the neutral grey daytime storm palette. 0 = day storm,
-    // 1 = fully night-tinted storm.
-    const nightWeatherBlend =
-        smoothstep(
-            0.18,
-            0.82,
-            night
-        );
-
     lighting.daylight =
         daylight;
 
@@ -4199,45 +3837,6 @@ function updateSkyPalette(
             0.28
 
     );
-
-    if (
-        weatherVisual >
-        0.001
-    ) {
-        tempColorB
-            .copy(
-                COLORS.stormZenith
-            )
-            .lerp(
-                COLORS.snowStormZenith,
-                coldVisual
-            );
-
-        const nightStormZenith =
-            tempColorC
-                .copy(
-                    COLORS.stormNightZenith
-                )
-                .lerp(
-                    COLORS.snowStormNightZenith,
-                    coldVisual
-                );
-
-        tempColorB.lerp(
-            nightStormZenith,
-            nightWeatherBlend
-        );
-
-        tempColorA.lerp(
-            tempColorB,
-            weatherVisual *
-                THREE.MathUtils.lerp(
-                    0.90,
-                    0.72,
-                    nightWeatherBlend
-                )
-        );
-    }
 
     uniforms
         .uZenith
@@ -4277,45 +3876,6 @@ function updateSkyPalette(
 
     );
 
-    if (
-        weatherVisual >
-        0.001
-    ) {
-        tempColorB
-            .copy(
-                COLORS.stormHorizon
-            )
-            .lerp(
-                COLORS.snowStormHorizon,
-                coldVisual
-            );
-
-        const nightStormHorizon =
-            tempColorC
-                .copy(
-                    COLORS.stormNightHorizon
-                )
-                .lerp(
-                    COLORS.snowStormNightHorizon,
-                    coldVisual
-                );
-
-        tempColorB.lerp(
-            nightStormHorizon,
-            nightWeatherBlend
-        );
-
-        tempColorA.lerp(
-            tempColorB,
-            weatherVisual *
-                THREE.MathUtils.lerp(
-                    0.90,
-                    0.76,
-                    nightWeatherBlend
-                )
-        );
-    }
-
     uniforms
         .uHorizon
         .value
@@ -4338,42 +3898,6 @@ function updateSkyPalette(
             )
         );
 
-    if (
-        weatherVisual >
-        0.001
-    ) {
-        tempColorB
-            .setHex(
-                coldVisual > 0.5
-                    ? 0x71818c
-                    : 0x56646a
-            );
-
-        tempColorC.setHex(
-            coldVisual > 0.5
-                ? 0x162d42
-                : 0x10283b
-        );
-
-        tempColorB.lerp(
-            tempColorC,
-            nightWeatherBlend
-        );
-
-        uniforms
-            .uGround
-            .value
-            .lerp(
-                tempColorB,
-                weatherVisual *
-                    THREE.MathUtils.lerp(
-                        0.56,
-                        0.46,
-                        nightWeatherBlend
-                    )
-            );
-    }
-
     uniforms
         .uSunColor
         .value
@@ -4389,11 +3913,6 @@ function updateSkyPalette(
             0.16 +
             twilight *
                 0.95
-        ) *
-        (
-            1 -
-            weatherVisual *
-                0.90
         );
 
     tempColorA
@@ -4416,45 +3935,6 @@ function updateSkyPalette(
     );
 
     if (
-        weatherVisual >
-        0.001
-    ) {
-        tempColorB
-            .copy(
-                COLORS.stormFog
-            )
-            .lerp(
-                COLORS.snowStormFog,
-                coldVisual
-            );
-
-        const nightStormFog =
-            tempColorC
-                .copy(
-                    COLORS.stormNightFog
-                )
-                .lerp(
-                    COLORS.snowStormNightFog,
-                    coldVisual
-                );
-
-        tempColorB.lerp(
-            nightStormFog,
-            nightWeatherBlend
-        );
-
-        tempColorA.lerp(
-            tempColorB,
-            weatherVisual *
-                THREE.MathUtils.lerp(
-                    0.90,
-                    0.78,
-                    nightWeatherBlend
-                )
-        );
-    }
-
-    if (
         scene.fog?.isFogExp2
     ) {
 
@@ -4473,12 +3953,7 @@ function updateSkyPalette(
 
                 daylight
 
-            ) +
-            weatherVisual *
-                0.0034 +
-            coldVisual *
-                weatherVisual *
-                0.0006;
+            );
 
     }
 
@@ -4689,13 +4164,6 @@ export function createLighting(
         snowSystem.points
     );
 
-    const rainSplashSystem =
-        createRainSplashSystem();
-
-    scene.add(
-        rainSplashSystem.group
-    );
-
     const ambientLife =
         createAmbientLife(
             scene
@@ -4742,20 +4210,11 @@ export function createLighting(
         rainPositions:
             rainSystem.positions,
 
-        rainMaterial:
-            rainSystem.material,
-
-        rainSplashes:
-            rainSplashSystem,
-
         snow:
             snowSystem.points,
 
         snowPositions:
             snowSystem.positions,
-
-        snowMaterial:
-            snowSystem.material,
 
         localLights,
 
@@ -4806,9 +4265,6 @@ export function createLighting(
         automaticWeather:
             true,
 
-        manualWeatherOverride:
-            false,
-
         weather:
             'clear',
 
@@ -4822,18 +4278,6 @@ export function createLighting(
 
         weatherBiomeType:
             'normal',
-
-        weatherVisualStrength:
-            0,
-
-        coldStrength:
-            0,
-
-        surfaceWetness:
-            0,
-
-        weatherSurfaceTimer:
-            0,
 
         windEnabled:
             true,
@@ -4937,37 +4381,21 @@ function precipitationHitsBlock(
                 worldZ
             );
 
-        if (block) {
-            const blockType =
+        if (
+            block &&
+            isBlockSolid(
                 block.userData
-                    ?.blockType;
+                    ?.blockType
+            )
+        ) {
 
-            const liquid =
-                isBlockLiquid(
-                    blockType
-                );
+            return true;
 
-            if (
-                liquid ||
-                isBlockSolid(
-                    blockType
-                )
-            ) {
-
-                return {
-                    x: worldX,
-                    y,
-                    z: worldZ,
-                    blockType,
-                    liquid
-                };
-
-            }
         }
 
     }
 
-    return null;
+    return false;
 
 }
 
@@ -5077,40 +4505,27 @@ function updatePrecipitation(
                 index + 1
             ] -=
                 delta *
-                3.0 *
+                3.2 *
                 speedNoise;
-
-            const snowGust =
-                0.34 +
-                lighting.weatherVisualStrength *
-                    0.45;
 
             positions[index] +=
                 delta *
                 (
-                    snowGust +
+                    0.32 +
                     Math.sin(
                         index *
                             0.19 +
                         lighting.cloudDriftX *
-                            0.02 +
-                        lighting.ambienceTime *
-                            0.8
+                            0.02
                     ) *
-                    0.32
+                    0.28
                 );
 
             positions[
                 index + 2
             ] +=
                 delta *
-                (
-                    0.10 +
-                    Math.cos(
-                        index * 0.13 +
-                        lighting.ambienceTime * 0.55
-                    ) * 0.08
-                );
+                0.12;
 
         }
         else {
@@ -5119,24 +4534,12 @@ function updatePrecipitation(
                 index + 1
             ] -=
                 delta *
-                25.5 *
+                24 *
                 speedNoise;
-
-            const rainWind =
-                lighting.weather ===
-                    'thunder'
-                    ? 2.15
-                    : 1.10;
 
             positions[index] +=
                 delta *
-                rainWind;
-
-            positions[
-                index + 2
-            ] +=
-                delta *
-                0.18;
+                0.72;
 
         }
 
@@ -5153,23 +4556,6 @@ function updatePrecipitation(
                     index + 2
                 ]
             );
-
-        if (
-            hitBlock &&
-            !isSnow &&
-            Math.random() <
-                0.34
-        ) {
-
-            spawnRainSplash(
-                lighting,
-                hitBlock.x,
-                hitBlock.y + 0.5,
-                hitBlock.z,
-                hitBlock.liquid
-            );
-
-        }
 
         if (
             hitBlock ||
@@ -5294,20 +4680,13 @@ function setWeatherVisualState(
         lighting.weatherBiomeType ===
             'snow';
 
-    const manualOverride =
-        lighting.manualWeatherOverride ===
-            true;
-
     const shouldRain =
         allowed &&
         precipitating &&
         lighting.weatherBiomeType !==
             'snow' &&
-        (
-            lighting.weatherBiomeType !==
-                'dry' ||
-            manualOverride
-        );
+        lighting.weatherBiomeType !==
+            'dry';
 
     lighting.rainEnabled =
         shouldRain;
@@ -5393,117 +4772,6 @@ function chooseAutomaticWeather(
 
 }
 
-function updateWeatherAtmosphereState(
-    lighting,
-    delta
-) {
-    const precipitating =
-        lighting.weatherEnabled !== false &&
-        (
-            lighting.weather === 'rain' ||
-            lighting.weather === 'thunder'
-        );
-
-    const targetVisual =
-        precipitating
-            ? 1
-            : 0;
-
-    const targetCold =
-        precipitating &&
-        lighting.weatherBiomeType === 'snow'
-            ? 1
-            : 0;
-
-    const visualBlend =
-        1 -
-        Math.exp(
-            -Math.max(0, delta) *
-                (targetVisual > lighting.weatherVisualStrength
-                    ? 2.35
-                    : 0.62)
-        );
-
-    lighting.weatherVisualStrength =
-        THREE.MathUtils.lerp(
-            lighting.weatherVisualStrength,
-            targetVisual,
-            visualBlend
-        );
-
-    const coldBlend =
-        1 -
-        Math.exp(
-            -Math.max(0, delta) *
-                1.20
-        );
-
-    lighting.coldStrength =
-        THREE.MathUtils.lerp(
-            lighting.coldStrength,
-            targetCold,
-            coldBlend
-        );
-
-    const targetWetness =
-        lighting.rainEnabled
-            ? 1
-            : 0;
-
-    const wetBlend =
-        1 -
-        Math.exp(
-            -Math.max(0, delta) *
-                (targetWetness > lighting.surfaceWetness
-                    ? 0.65
-                    : 0.045)
-        );
-
-    lighting.surfaceWetness =
-        THREE.MathUtils.lerp(
-            lighting.surfaceWetness,
-            targetWetness,
-            wetBlend
-        );
-
-    if (lighting.rainMaterial) {
-        lighting.rainMaterial.opacity =
-            0.64 +
-            lighting.weatherVisualStrength *
-                0.22;
-    }
-
-    if (lighting.snowMaterial) {
-        lighting.snowMaterial.opacity =
-            0.74 +
-            lighting.coldStrength *
-                0.18;
-    }
-
-    lighting.weatherSurfaceTimer -=
-        delta;
-
-    if (
-        lighting.weatherSurfaceTimer <= 0
-    ) {
-        lighting.weatherSurfaceTimer =
-            0.22;
-
-        setWeatherSurfaceState({
-            wetness:
-                lighting.surfaceWetness,
-            cold:
-                lighting.coldStrength *
-                0.75
-        });
-    }
-
-    updateRainSplashes(
-        lighting,
-        delta
-    );
-}
-
 function updateWeather(
     lighting,
     player,
@@ -5530,11 +4798,6 @@ function updateWeather(
             lighting.snow.visible =
                 false;
         }
-
-        updateWeatherAtmosphereState(
-            lighting,
-            delta
-        );
 
         return;
 
@@ -5581,11 +4844,6 @@ function updateWeather(
 
     setWeatherVisualState(
         lighting
-    );
-
-    updateWeatherAtmosphereState(
-        lighting,
-        delta
     );
 
     updatePrecipitation(
@@ -5946,24 +5204,6 @@ export function updateLighting(
             daylight
         );
 
-    const weatherShade =
-        THREE.MathUtils.clamp(
-            Number(
-                lighting.weatherVisualStrength
-            ) || 0,
-            0,
-            1
-        );
-
-    const coldShade =
-        THREE.MathUtils.clamp(
-            Number(
-                lighting.coldStrength
-            ) || 0,
-            0,
-            1
-        );
-
     lighting.sun
         .color
         .copy(
@@ -5981,34 +5221,11 @@ export function updateLighting(
 
         );
 
-    if (
-        weatherShade >
-        0.001
-    ) {
-        tempColorA
-            .setHex(
-                coldShade > 0.5
-                    ? 0xdce8f0
-                    : 0xc1c8cc
-            );
-
-        lighting.sun
-            .color
-            .lerp(
-                tempColorA,
-                weatherShade * 0.55
-            );
-    }
-
     lighting.sun.intensity =
         (
             0.015 +
             daylight *
                 3.05
-        ) *
-        (
-            1 -
-            weatherShade * 0.70
         );
 
     lighting.sun.visible =
@@ -6058,101 +5275,26 @@ export function updateLighting(
             daylightEase
         );
 
-
-    if (
-        weatherShade >
-        0.001
-    ) {
-        const nightWeatherLighting =
-            smoothstep(
-                0.18,
-                0.82,
-                night
-            );
-
-        tempColorA.setHex(
-            coldShade > 0.5
-                ? 0xbfd4e4
-                : 0x9eb1bd
-        );
-        tempColorA.lerp(
-            tempColorB.setHex(
-                coldShade > 0.5
-                    ? 0x567b9e
-                    : 0x405f83
-            ),
-            nightWeatherLighting
-        );
-        lighting.hemisphere
-            .color
-            .lerp(
-                tempColorA,
-                weatherShade *
-                    THREE.MathUtils.lerp(
-                        0.52,
-                        0.40,
-                        nightWeatherLighting
-                    )
-            );
-
-        tempColorA.setHex(
-            coldShade > 0.5
-                ? 0x384650
-                : 0x3e4949
-        );
-        tempColorA.lerp(
-            tempColorB.setHex(
-                coldShade > 0.5
-                    ? 0x182b3e
-                    : 0x16273a
-            ),
-            nightWeatherLighting
-        );
-        lighting.hemisphere
-            .groundColor
-            .lerp(
-                tempColorA,
-                weatherShade *
-                    THREE.MathUtils.lerp(
-                        0.45,
-                        0.38,
-                        nightWeatherLighting
-                    )
-            );
-    }
-
     // Global light describes the sky/time only. Per-voxel sky visibility and
     // ambient occlusion are applied by the block shader, so a cave can be dark
     // while the landscape visible through its entrance remains bright.
     lighting.hemisphere.intensity =
-        (
-            THREE.MathUtils.lerp(
-                0.20,
-                1.24,
-                daylightEase
-            ) +
-            night *
-                0.055
-        ) *
-        (
-            1 -
-            weatherShade * 0.28
-        );
+        THREE.MathUtils.lerp(
+            0.20,
+            1.24,
+            daylightEase
+        ) +
+        night *
+            0.055;
 
     lighting.ambient.intensity =
-        (
-            THREE.MathUtils.lerp(
-                0.028,
-                0.18,
-                daylightEase
-            ) +
-            night *
-                0.035
-        ) *
-        (
-            1 -
-            weatherShade * 0.24
-        );
+        THREE.MathUtils.lerp(
+            0.028,
+            0.18,
+            daylightEase
+        ) +
+        night *
+            0.035;
 
     lighting.sunDisk.visible =
         sunHeight >
@@ -6165,10 +5307,6 @@ export function updateLighting(
             -0.10,
             0.12,
             sunHeight
-        ) *
-        (
-            1 -
-            weatherShade * 0.94
         );
 
     lighting.moonDisk.visible =
@@ -6182,15 +5320,6 @@ export function updateLighting(
             -0.10,
             0.12,
             moonDirection.y
-        ) *
-        (
-            1 -
-            weatherShade *
-                THREE.MathUtils.lerp(
-                    0.78,
-                    0.48,
-                    night
-                )
         );
 
     lighting.stars
@@ -6212,16 +5341,7 @@ export function updateLighting(
                 0.20,
                 0.82,
                 night
-            ) *
-                (
-                    1 -
-                    weatherShade *
-                        (
-                            lighting.weather === 'thunder'
-                                ? 0.72
-                                : 0.58
-                        )
-                )
+            )
             : 0;
 
     lighting.cloudDriftX =
@@ -6280,18 +5400,19 @@ export function updateLighting(
         lighting.cloudsEnabled;
 
     const stormFactor =
-        weatherShade *
-        (
-            lighting.weather === 'thunder'
-                ? 1
-                : 0.78
-        );
+        lighting.weather ===
+            'thunder'
+            ? 1
+            : lighting.weather ===
+                'rain'
+                ? 0.62
+                : 0;
 
     tempColorA.setHex(
         daylight >
             0.22
             ? 0xffffff
-            : 0x3d5875
+            : 0x657487
     );
 
     if (
@@ -6316,38 +5437,12 @@ export function updateLighting(
         0
     ) {
 
-        tempColorB.setHex(
-            coldShade > 0.5
-                ? 0x889aa8
-                : 0x69757d
-        );
-
-        if (
-            night >
-            0.25
-        ) {
-            tempColorB.lerp(
-                tempColorC.setHex(
-                    coldShade > 0.5
-                        ? 0x496985
-                        : 0x344f6d
-                ),
-                smoothstep(
-                    0.20,
-                    0.86,
-                    night
-                )
-            );
-        }
-
         tempColorA.lerp(
-            tempColorB,
+            new THREE.Color(
+                0x7f8995
+            ),
             stormFactor *
-                THREE.MathUtils.lerp(
-                    0.62,
-                    0.52,
-                    night
-                )
+                0.42
         );
 
     }
@@ -6359,17 +5454,13 @@ export function updateLighting(
         );
 
     lighting.cloudMaterial.opacity =
-        THREE.MathUtils.clamp(
-            THREE.MathUtils.lerp(
-                0.62,
-                0.86,
-                daylight
-            ) +
-            stormFactor *
-                0.18,
-            0.45,
-            0.98
-        );
+        THREE.MathUtils.lerp(
+            0.62,
+            0.86,
+            daylight
+        ) +
+        stormFactor *
+            0.06;
 
     lighting.localLightTimer +=
         safeDelta;
@@ -6411,9 +5502,7 @@ export function updateLighting(
             daylightEase *
                 0.08 +
             night *
-                0.06 -
-            weatherShade *
-                0.055;
+                0.06;
 
         lighting.renderer
             .toneMappingExposure =
@@ -6693,9 +5782,6 @@ export function setWeatherEnabled(
     lighting.automaticWeather =
         lighting.weatherEnabled;
 
-    lighting.manualWeatherOverride =
-        false;
-
     if (
         !lighting.weatherEnabled
     ) {
@@ -6742,23 +5828,12 @@ export function setRain(
     lighting.automaticWeather =
         false;
 
-    lighting.manualWeatherOverride =
-        true;
-
     lighting.weather =
         Boolean(
             enabled
         )
             ? 'rain'
             : 'clear';
-
-    if (enabled) {
-        lighting.weatherVisualStrength =
-            Math.max(
-                Number(lighting.weatherVisualStrength) || 0,
-                0.58
-            );
-    }
 
     setWeatherVisualState(
         lighting
@@ -6793,9 +5868,6 @@ export function setWeather(
     lighting.automaticWeather =
         false;
 
-    lighting.manualWeatherOverride =
-        true;
-
     if (
         value ===
             'rain' ||
@@ -6821,17 +5893,6 @@ export function setWeather(
         lighting.weather =
             'clear';
 
-    }
-
-    if (
-        lighting.weather === 'rain' ||
-        lighting.weather === 'thunder'
-    ) {
-        lighting.weatherVisualStrength =
-            Math.max(
-                Number(lighting.weatherVisualStrength) || 0,
-                0.58
-            );
     }
 
     setWeatherVisualState(

@@ -1251,21 +1251,9 @@ function animate() {
             delta
         );
 
-        const weatherAudioState =
-            lighting.weatherEnabled === false
-                ? 'clear'
-                : lighting.snowEnabled
-                    ? (
-                        lighting.weather === 'thunder'
-                            ? 'snow_thunder'
-                            : 'snow'
-                    )
-                    : lighting.weather;
-
         updateWeatherAudio(
-            weatherAudioState,
-            delta,
-            lighting.skyExposure
+            lighting.weatherEnabled === false ? 'clear' : lighting.weather,
+            delta
         );
 
         updateEnvironmentMaterials(
