@@ -20,6 +20,12 @@ let musicEnabled = true;
 let currentMusic = null;
 let currentMusicPath = null;
 
+// Each playlist gets a shuffle bag so every track is heard once before the
+// cycle repeats. The previous random picker could repeat the same few songs
+// indefinitely even though all files were correctly registered.
+const musicShuffleBags =
+    new Map();
+
 let weatherState = 'clear';
 let currentWeatherAudio = null;
 let currentWeatherPath = null;
@@ -83,6 +89,135 @@ function getRandomSound(
     );
 
     return sound;
+}
+
+function shuffleArray(
+    values
+) {
+    const output =
+        Array.isArray(values)
+            ? [...values]
+            : [];
+
+    for (
+        let index = output.length - 1;
+        index > 0;
+        index--
+    ) {
+        const swapIndex =
+            Math.floor(
+                Math.random() *
+                (index + 1)
+            );
+
+        [
+            output[index],
+            output[swapIndex]
+        ] = [
+            output[swapIndex],
+            output[index]
+        ];
+    }
+
+    return output;
+}
+
+function refillMusicShuffleBag(
+    name,
+    tracks
+) {
+    const queue =
+        shuffleArray(
+            tracks
+        );
+
+    // Avoid joining two cycles with the exact same track when possible.
+    if (
+        queue.length > 1 &&
+        currentMusicPath &&
+        queue[0] === currentMusicPath
+    ) {
+        const swapIndex =
+            queue.findIndex(
+                path =>
+                    path !==
+                    currentMusicPath
+            );
+
+        if (swapIndex > 0) {
+            [
+                queue[0],
+                queue[swapIndex]
+            ] = [
+                queue[swapIndex],
+                queue[0]
+            ];
+        }
+    }
+
+    musicShuffleBags.set(
+        name,
+        queue
+    );
+
+    return queue;
+}
+
+function getNextMusicTrack(
+    name,
+    tracks
+) {
+    if (
+        !Array.isArray(tracks) ||
+        tracks.length === 0
+    ) {
+        return null;
+    }
+
+    if (tracks.length === 1) {
+        return tracks[0];
+    }
+
+    let queue =
+        musicShuffleBags.get(
+            name
+        );
+
+    // Rebuild if this playlist has never been used, finished a cycle, or its
+    // registry changed while developing the project.
+    const validTracks =
+        new Set(tracks);
+
+    const queueIsStale =
+        !Array.isArray(queue) ||
+        queue.length === 0 ||
+        queue.some(
+            path =>
+                !validTracks.has(path)
+        );
+
+    if (queueIsStale) {
+        queue =
+            refillMusicShuffleBag(
+                name,
+                tracks
+            );
+    }
+
+    return queue.shift() || null;
+}
+
+export function resetMusicShuffle(
+    name = null
+) {
+    if (name) {
+        musicShuffleBags.delete(
+            name
+        );
+        return;
+    }
+
+    musicShuffleBags.clear();
 }
 
 function getAudio(
@@ -704,7 +839,8 @@ export function playMusic(
 
     const path =
         options.path ||
-        getRandomSound(
+        getNextMusicTrack(
+            name,
             music
         );
 
