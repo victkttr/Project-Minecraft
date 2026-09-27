@@ -71,18 +71,43 @@
 
         <div id="status">
 
-            <div id="health">
+            <div
+                id="health"
+                class="player-health-card"
+                aria-label="20/20 de vida"
+            >
 
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
-                <img src="/textures/gui/heart_full.png" alt="">
+                <div class="player-health-portrait-frame">
+                    <canvas
+                        id="player-health-portrait"
+                        width="32"
+                        height="32"
+                        aria-hidden="true"
+                    ></canvas>
+                </div>
+
+                <div class="player-health-panel">
+
+                    <div
+                        id="player-health-name"
+                        class="player-health-name"
+                    >Player</div>
+
+                    <div class="player-health-bar-shell">
+                        <div
+                            id="player-health-bar-fill"
+                            class="player-health-bar-fill"
+                        ></div>
+
+                        <div class="player-health-bar-segments" aria-hidden="true"></div>
+                    </div>
+
+                    <div class="player-health-meta">
+                        <span id="player-health-value">20/20</span>
+                        <img src="/textures/gui/heart_full.png" alt="Vida">
+                    </div>
+
+                </div>
 
             </div>
 

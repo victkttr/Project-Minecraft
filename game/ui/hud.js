@@ -5,6 +5,11 @@ import {
     SEA_LEVEL
 } from '../world/biomes.js';
 
+import {
+    getSavedPlayerSkin,
+    onPlayerSkinChanged
+} from '../player/player_skin.js';
+
 const MAP_SIZE = 160;
 const MAP_GRID = 40;
 const MAP_CELL = MAP_SIZE / MAP_GRID;
@@ -45,6 +50,154 @@ const blockColors =
         dark_oak_planks: 0x4d3522,
         glass: 0xa8c7c8
     });
+
+function getHudPlayerName() {
+
+    const keys = [
+        'projectMinecraft.playerUsername',
+        'project-minecraft-player-username',
+        'minecraft.playerUsername',
+        'playerUsername'
+    ];
+
+    for (const key of keys) {
+
+        const value =
+            globalThis.localStorage
+                ?.getItem(key)
+                ?.trim();
+
+        if (value) {
+            return value.slice(0, 24);
+        }
+
+    }
+
+    return 'Player';
+
+}
+
+function createPlayerPortraitRenderer(
+    canvas
+) {
+
+    if (!canvas) {
+        return {
+            refresh() {},
+            dispose() {}
+        };
+    }
+
+    const context =
+        canvas.getContext(
+            '2d'
+        );
+
+    if (!context) {
+        return {
+            refresh() {},
+            dispose() {}
+        };
+    }
+
+    context.imageSmoothingEnabled =
+        false;
+
+    let disposed = false;
+    let image = null;
+
+    function drawFrame() {
+
+        if (
+            disposed ||
+            !image
+        ) {
+            return;
+        }
+
+        context.clearRect(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        const scale = 4;
+        const size = 8 * scale;
+
+        context.drawImage(
+            image,
+            8,
+            8,
+            8,
+            8,
+            0,
+            0,
+            size,
+            size
+        );
+
+        context.drawImage(
+            image,
+            40,
+            8,
+            8,
+            8,
+            0,
+            0,
+            size,
+            size
+        );
+
+    }
+
+    function loadSkin(
+        source = getSavedPlayerSkin()
+    ) {
+
+        if (disposed) {
+            return;
+        }
+
+        const next = new Image();
+        next.decoding = 'async';
+        next.onload = () => {
+
+            if (disposed) {
+                return;
+            }
+
+            image = next;
+            drawFrame();
+
+        };
+
+        next.onerror = () => {
+            // Mantemos a última skin válida sem quebrar a HUD.
+        };
+
+        next.src = source;
+
+    }
+
+    loadSkin();
+
+    const unsubscribe =
+        onPlayerSkinChanged(
+            skin => {
+                loadSkin(skin);
+            }
+        );
+
+    return {
+        refresh: drawFrame,
+        dispose() {
+            disposed = true;
+            unsubscribe?.();
+        }
+    };
+
+}
 
 function normalizeHeading(
     degrees
@@ -1005,14 +1158,25 @@ export function setupHUD({
             'health'
         );
 
-    const healthIcons =
-        healthContainer
-            ? Array.from(
-                healthContainer.querySelectorAll(
-                    'img'
-                )
-            )
-            : [];
+    const healthBarFill =
+        document.getElementById(
+            'player-health-bar-fill'
+        );
+
+    const healthValue =
+        document.getElementById(
+            'player-health-value'
+        );
+
+    const healthName =
+        document.getElementById(
+            'player-health-name'
+        );
+
+    const portraitCanvas =
+        document.getElementById(
+            'player-health-portrait'
+        );
 
     const hungerContainer =
         document.getElementById(
@@ -1053,6 +1217,16 @@ export function setupHUD({
             'hud-location-subtitle'
         );
 
+    if (healthName) {
+        healthName.textContent =
+            getHudPlayerName();
+    }
+
+    const portraitRenderer =
+        createPlayerPortraitRenderer(
+            portraitCanvas
+        );
+
     let lastHealth = -1;
     let lastMaxHealth = -1;
     let lastHunger = -1;
@@ -1063,7 +1237,7 @@ export function setupHUD({
 
     function syncHealthHud() {
 
-        if (!healthIcons.length) {
+        if (!healthContainer) {
             return;
         }
 
@@ -1097,37 +1271,29 @@ export function setupHUD({
         lastHealth = health;
         lastMaxHealth = maxHealth;
 
-        const healthPerIcon =
-            maxHealth / healthIcons.length;
+        const ratio =
+            THREE.MathUtils.clamp(
+                health / maxHealth,
+                0,
+                1
+            );
 
-        healthIcons.forEach(
-            (icon, index) => {
+        if (healthBarFill) {
+            healthBarFill.style.width =
+                `${Math.round(ratio * 100)}%`;
 
-                const remaining =
-                    health -
-                    index * healthPerIcon;
+            healthBarFill.style.filter =
+                ratio <= 0.3
+                    ? 'saturate(0.92) brightness(0.95)'
+                    : ratio <= 0.6
+                        ? 'saturate(1) brightness(0.98)'
+                        : 'saturate(1.08) brightness(1)';
+        }
 
-                if (remaining <= 0) {
-                    icon.src =
-                        '/textures/gui/heart_empty.png';
-                    icon.style.opacity = '1';
-                }
-                else if (
-                    remaining <
-                    healthPerIcon
-                ) {
-                    icon.src =
-                        '/textures/gui/heart_full.png';
-                    icon.style.opacity = '0.55';
-                }
-                else {
-                    icon.src =
-                        '/textures/gui/heart_full.png';
-                    icon.style.opacity = '1';
-                }
-
-            }
-        );
+        if (healthValue) {
+            healthValue.textContent =
+                `${Math.ceil(health)}/${Math.ceil(maxHealth)}`;
+        }
 
         healthContainer.classList.toggle(
             'critical',
@@ -1999,6 +2165,7 @@ export function setupHUD({
 
         void delta;
 
+        portraitRenderer.refresh();
         syncHealthHud();
         syncHungerHud();
 
@@ -2075,6 +2242,7 @@ export function setupHUD({
         update,
 
         dispose() {
+            portraitRenderer.dispose();
         }
     };
 
