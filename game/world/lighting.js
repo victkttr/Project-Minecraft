@@ -2972,8 +2972,6 @@ function createAmbientLife(scene) {
         createDayLeafMoteSystem();
     const fallingLeaves =
         createFallingLeafSystem();
-    const birds =
-        createBirdSystem();
     const butterflies =
         createButterflySystem();
 
@@ -2981,7 +2979,6 @@ function createAmbientLife(scene) {
         fireflies.points,
         dayLeafMotes.points,
         fallingLeaves.points,
-        birds.group,
         butterflies.group
     );
 
@@ -2989,7 +2986,7 @@ function createAmbientLife(scene) {
         fireflies,
         dayLeafMotes,
         fallingLeaves,
-        birds,
+        birds: null,
         butterflies
     };
 }
@@ -3019,12 +3016,6 @@ function updateAmbientLife(
     );
 
     updateFallingLeaves(
-        lighting,
-        player,
-        delta
-    );
-
-    updateBirds(
         lighting,
         player,
         delta

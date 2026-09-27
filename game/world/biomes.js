@@ -242,8 +242,14 @@ export const BIOMES =
                 tree:
                     'oak',
 
+                treeVariants: [
+                    'oak',
+                    'oak',
+                    'giant_oak'
+                ],
+
                 treeChance:
-                    0.010,
+                    0.014,
 
                 treeMinDistance:
                     6,
@@ -299,8 +305,14 @@ export const BIOMES =
                 tree:
                     'oak',
 
+                treeVariants: [
+                    'oak',
+                    'oak',
+                    'giant_oak'
+                ],
+
                 treeChance:
-                    0.006,
+                    0.010,
 
                 treeMinDistance:
                     7,
@@ -358,11 +370,12 @@ export const BIOMES =
 
                 treeVariants: [
                     'oak',
-                    'birch'
+                    'birch',
+                    'giant_oak'
                 ],
 
                 treeChance:
-                    0.008,
+                    0.012,
 
                 treeMinDistance:
                     7,
@@ -490,11 +503,13 @@ export const BIOMES =
 
                 treeVariants: [
                     'oak',
-                    'birch'
+                    'birch',
+                    'giant_oak',
+                    'giant_birch'
                 ],
 
                 treeChance:
-                    0.068,
+                    0.078,
 
                 treeMinDistance:
                     3,
@@ -550,11 +565,13 @@ export const BIOMES =
                 treeVariants: [
                     'oak',
                     'birch',
-                    'cherry'
+                    'cherry',
+                    'giant_oak',
+                    'giant_birch'
                 ],
 
                 treeChance:
-                    0.045,
+                    0.056,
 
                 treeMinDistance:
                     4,
@@ -642,8 +659,15 @@ export const BIOMES =
                 tree:
                     'birch',
 
+                treeVariants: [
+                    'birch',
+                    'giant_birch',
+                    'birch',
+                    'giant_birch'
+                ],
+
                 treeChance:
-                    0.060,
+                    0.070,
 
                 treeMinDistance:
                     3,
@@ -743,8 +767,14 @@ export const BIOMES =
                 tree:
                     'spruce',
 
+                treeVariants: [
+                    'spruce',
+                    'giant_spruce',
+                    'spruce'
+                ],
+
                 treeChance:
-                    0.062,
+                    0.068,
 
                 treeMinDistance:
                     4,
@@ -807,7 +837,7 @@ export const BIOMES =
                 ],
 
                 treeChance:
-                    0.075,
+                    0.086,
 
                 treeMinDistance:
                     4,
@@ -859,8 +889,14 @@ export const BIOMES =
                 tree:
                     'spruce',
 
+                treeVariants: [
+                    'spruce',
+                    'giant_spruce',
+                    'spruce'
+                ],
+
                 treeChance:
-                    0.055,
+                    0.060,
 
                 treeMinDistance:
                     4,
@@ -892,8 +928,13 @@ export const BIOMES =
                 tree:
                     'spruce',
 
+                treeVariants: [
+                    'spruce',
+                    'giant_spruce'
+                ],
+
                 treeChance:
-                    0.012,
+                    0.018,
 
                 treeMinDistance:
                     7,
@@ -919,8 +960,15 @@ export const BIOMES =
                 tree:
                     'jungle',
 
+                treeVariants: [
+                    'jungle',
+                    'giant_jungle',
+                    'jungle',
+                    'giant_jungle'
+                ],
+
                 treeChance:
-                    0.085,
+                    0.092,
 
                 treeMinDistance:
                     3,
@@ -966,8 +1014,13 @@ export const BIOMES =
                 tree:
                     'jungle',
 
+                treeVariants: [
+                    'jungle',
+                    'giant_jungle'
+                ],
+
                 treeChance:
-                    0.035,
+                    0.042,
 
                 treeMinDistance:
                     5,
@@ -1006,8 +1059,13 @@ export const BIOMES =
                 tree:
                     'oak',
 
+                treeVariants: [
+                    'oak',
+                    'giant_oak'
+                ],
+
                 treeChance:
-                    0.038,
+                    0.044,
 
                 treeMinDistance:
                     5,
@@ -1110,21 +1168,28 @@ export const BIOMES =
                         block:
                             'cactus',
                         chance:
-                            0.030
+                            0.058
                     },
 
                     {
                         block:
                             'dead_bush',
                         chance:
-                            0.034
+                            0.060
                     },
 
                     {
                         block:
                             'short_dry_grass',
                         chance:
-                            0.050
+                            0.090
+                    },
+
+                    {
+                        block:
+                            'tall_dry_grass',
+                        chance:
+                            0.032
                     }
                 ],
 
@@ -1160,14 +1225,21 @@ export const BIOMES =
                         block:
                             'short_dry_grass',
                         chance:
-                            0.18
+                            0.22
                     },
 
                     {
                         block:
                             'short_grass',
                         chance:
-                            0.05
+                            0.07
+                    },
+
+                    {
+                        block:
+                            'tall_dry_grass',
+                        chance:
+                            0.020
                     }
                 ],
 
@@ -2246,21 +2318,58 @@ export function getTerrainProfile(
                 }
             );
 
+        const megaDunes =
+            ridgeNoise2D(
+                x * 0.0048 - 913,
+                z * 0.0048 + 517,
+                {
+                    octaves:
+                        4,
+
+                    gain:
+                        0.54,
+
+                    salt:
+                        1789
+                }
+            );
+
         const duneLift =
             Math.pow(
                 dunes,
-                2.0
+                2.15
             ) *
-            9;
+            14 +
+            Math.pow(
+                megaDunes,
+                3.15
+            ) *
+            16;
 
         const duneUndulation =
             (rolling - 0.5) *
-            5;
+            8 +
+            (detail - 0.5) *
+            4;
 
         height +=
             Math.round(
                 duneLift +
                 duneUndulation
+            );
+
+    }
+
+    if (
+        biome.id === 'plains' ||
+        biome.id === 'sunflower_plains' ||
+        biome.id === 'meadow'
+    ) {
+
+        height +=
+            Math.round(
+                (rolling - 0.5) * 4 +
+                Math.pow(hills, 2.1) * 5 * roughness
             );
 
     }
@@ -2278,8 +2387,26 @@ export function getTerrainProfile(
         // relief to avoid feeling like a flat decoration layer.
         height +=
             Math.round(
-                (rolling - 0.5) * 3 +
-                Math.pow(hills, 2.2) * 4 * roughness
+                (rolling - 0.5) * 4 +
+                Math.pow(hills, 2.2) * 7 * roughness
+            );
+
+    }
+
+    if (
+        biome.id === 'taiga' ||
+        biome.id === 'old_growth_taiga' ||
+        biome.id === 'snowy_taiga' ||
+        biome.id === 'snowy_plains' ||
+        biome.id === 'savanna' ||
+        biome.id === 'jungle' ||
+        biome.id === 'sparse_jungle'
+    ) {
+
+        height +=
+            Math.round(
+                (rolling - 0.5) * 4 +
+                Math.pow(hills, 2.05) * 6 * roughness
             );
 
     }

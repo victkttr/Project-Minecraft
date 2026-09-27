@@ -24,6 +24,49 @@ import {
     SMAAPass
 } from 'three/addons/postprocessing/SMAAPass.js';
 
+function normalizeAntiAliasing(
+    value
+) {
+    if (value === false || value == null) {
+        return 'Off';
+    }
+
+    if (value === true) {
+        return '4x';
+    }
+
+    const normalized =
+        String(value)
+            .trim()
+            .toLowerCase();
+
+    if (
+        normalized === 'off' ||
+        normalized === '0' ||
+        normalized === 'disabled'
+    ) {
+        return 'Off';
+    }
+
+    if (normalized === '2x') return '2x';
+    if (normalized === '8x') return '8x';
+    if (normalized === '16x') return '16x';
+
+    return '4x';
+}
+
+function getRequestedAASamples(
+    value
+) {
+    const level =
+        normalizeAntiAliasing(
+            value
+        );
+
+    if (level === 'Off') return 0;
+    return Number.parseInt(level, 10) || 4;
+}
+
 function normalizeMode(
     mode
 ) {
@@ -248,13 +291,58 @@ export function createGraphicsPipeline({
         bloom:
             true,
         antiAliasing:
-            true
+            '4x'
     };
 
+    function updateMultisampling() {
+        const requestedSamples =
+            getRequestedAASamples(
+                featureOptions
+                    .antiAliasing
+            );
+
+        const maxSamples =
+            Math.max(
+                0,
+                Number(
+                    renderer.capabilities
+                        ?.maxSamples
+                ) || 0
+            );
+
+        const safeSamples =
+            requestedSamples > 0
+                ? Math.min(
+                    requestedSamples,
+                    maxSamples || requestedSamples
+                )
+                : 0;
+
+        if (composer.renderTarget1) {
+            composer.renderTarget1.samples =
+                safeSamples;
+        }
+
+        if (composer.renderTarget2) {
+            composer.renderTarget2.samples =
+                safeSamples;
+        }
+    }
+
     function refreshPassState() {
+        const aaLevel =
+            normalizeAntiAliasing(
+                featureOptions
+                    .antiAliasing
+            );
+
+        const antiAliasingActive =
+            aaLevel !== 'Off';
+
         const active =
             Boolean(
-                quality.enabled
+                quality.enabled ||
+                antiAliasingActive
             );
 
         gtaoPass.enabled =
@@ -278,10 +366,10 @@ export function createGraphicsPipeline({
         smaaPass.enabled =
             Boolean(
                 active &&
-                quality.smaa &&
-                featureOptions
-                    .antiAliasing
+                antiAliasingActive
             );
+
+        updateMultisampling();
     }
 
     function setFeatures(
@@ -291,6 +379,12 @@ export function createGraphicsPipeline({
             ...featureOptions,
             ...options
         };
+
+        featureOptions.antiAliasing =
+            normalizeAntiAliasing(
+                featureOptions
+                    .antiAliasing
+            );
 
         refreshPassState();
 
@@ -397,8 +491,14 @@ export function createGraphicsPipeline({
     function render(
         delta = 0
     ) {
+        const antiAliasingActive =
+            normalizeAntiAliasing(
+                featureOptions
+                    .antiAliasing
+            ) !== 'Off';
+
         if (
-            !quality.enabled ||
+            (!quality.enabled && !antiAliasingActive) ||
             !postProcessingReady
         ) {
             renderer.render(
@@ -469,8 +569,14 @@ export function createGraphicsPipeline({
             quality.mode,
         isPostProcessingActive: () =>
             Boolean(
-                quality.enabled &&
-                postProcessingReady
+                postProcessingReady &&
+                (
+                    quality.enabled ||
+                    normalizeAntiAliasing(
+                        featureOptions
+                            .antiAliasing
+                    ) !== 'Off'
+                )
             )
     };
 }

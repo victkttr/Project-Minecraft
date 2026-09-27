@@ -1,5 +1,9 @@
 import { BLOCK_REGISTRY } from './block_registry.js';
 import { BLOCK_SOUND_MAP } from './block_sound_map.js';
+import {
+    BLOCK_MODEL_KIND,
+    getBlockModelKind
+} from './block_models.js';
 
 const cachedProperties = new Map();
 
@@ -170,6 +174,23 @@ export function isBlockSolid(
         normalized === 'snow'
     ) {
         return true;
+    }
+
+    const modelKind =
+        getBlockModelKind(
+            normalized
+        );
+
+    // Decorative plants/ground cover/torches must never behave as full
+    // collision voxels. This keeps visual model classification and physics in
+    // sync, preventing tall flowers such as lilac/peony from blocking players.
+    if (
+        modelKind === BLOCK_MODEL_KIND.CROSS ||
+        modelKind === BLOCK_MODEL_KIND.TALL_CROSS ||
+        modelKind === BLOCK_MODEL_KIND.GROUND_COVER ||
+        modelKind === BLOCK_MODEL_KIND.TORCH
+    ) {
+        return false;
     }
 
     return !matchesAny(

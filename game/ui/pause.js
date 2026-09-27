@@ -526,7 +526,7 @@ const DEFAULT_SETTINGS = {
         true,
 
     antiAliasing:
-        true,
+        '4x',
 
     localLights:
         'Auto',
@@ -609,6 +609,30 @@ function loadSettings() {
         ) {
             loaded.shadowQuality =
                 'Auto';
+        }
+
+        const antiAliasingModes =
+            ['Off', '2x', '4x', '8x', '16x'];
+
+        if (
+            loaded.antiAliasing === true
+        ) {
+            loaded.antiAliasing =
+                '4x';
+        }
+        else if (
+            loaded.antiAliasing === false
+        ) {
+            loaded.antiAliasing =
+                'Off';
+        }
+        else if (
+            !antiAliasingModes.includes(
+                loaded.antiAliasing
+            )
+        ) {
+            loaded.antiAliasing =
+                '4x';
         }
 
         const localLightModes =
@@ -1539,7 +1563,7 @@ function updateVideoUI() {
         `Bloom: ${settings.bloom ? 'ON' : 'OFF'}`;
 
     antiAliasingButton.textContent =
-        `Anti-Aliasing: ${settings.antiAliasing ? 'ON' : 'OFF'}`;
+        `Anti-Aliasing: ${settings.antiAliasing}`;
 
     localLightsButton.textContent =
         `Local Lights: ${settings.localLights}`;
@@ -1827,8 +1851,23 @@ antiAliasingButton.addEventListener(
     'click',
 
     () => {
+        const modes =
+            ['Off', '2x', '4x', '8x', '16x'];
+
+        const currentIndex =
+            Math.max(
+                0,
+                modes.indexOf(
+                    settings.antiAliasing
+                )
+            );
+
         settings.antiAliasing =
-            !settings.antiAliasing;
+            modes[
+                (currentIndex + 1) %
+                    modes.length
+            ];
+
         updateVideoUI();
         saveSettings();
     }

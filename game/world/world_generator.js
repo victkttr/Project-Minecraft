@@ -670,6 +670,94 @@ function createCrossPlantGeometry() {
 const crossPlantGeometry =
     createCrossPlantGeometry();
 
+function createTallCrossPlantGeometry() {
+    const geometry =
+        new THREE.BufferGeometry();
+
+    const positions =
+        new Float32Array([
+            // bottom half, diagonal plane A
+            -0.5, -0.5, -0.5,
+             0.5, -0.5,  0.5,
+             0.5,  0.5,  0.5,
+            -0.5,  0.5, -0.5,
+            // bottom half, diagonal plane B
+            -0.5, -0.5,  0.5,
+             0.5, -0.5, -0.5,
+             0.5,  0.5, -0.5,
+            -0.5,  0.5,  0.5,
+            // top half, diagonal plane A
+            -0.5,  0.5, -0.5,
+             0.5,  0.5,  0.5,
+             0.5,  1.5,  0.5,
+            -0.5,  1.5, -0.5,
+            // top half, diagonal plane B
+            -0.5,  0.5,  0.5,
+             0.5,  0.5, -0.5,
+             0.5,  1.5, -0.5,
+            -0.5,  1.5,  0.5
+        ]);
+
+    const uvs =
+        new Float32Array([
+            0, 0, 1, 0, 1, 1, 0, 1,
+            0, 0, 1, 0, 1, 1, 0, 1,
+            0, 0, 1, 0, 1, 1, 0, 1,
+            0, 0, 1, 0, 1, 1, 0, 1
+        ]);
+
+    const indices = new Uint16Array([
+        0, 1, 2, 0, 2, 3,
+        4, 5, 6, 4, 6, 7,
+        8, 9, 10, 8, 10, 11,
+        12, 13, 14, 12, 14, 15
+    ]);
+
+    geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(
+            positions,
+            3
+        )
+    );
+
+    geometry.setAttribute(
+        'uv',
+        new THREE.BufferAttribute(
+            uvs,
+            2
+        )
+    );
+
+    geometry.setIndex(
+        new THREE.BufferAttribute(
+            indices,
+            1
+        )
+    );
+
+    geometry.computeVertexNormals();
+    geometry.clearGroups();
+
+    // getBlockMaterials order is right, left, top, bottom, front, back.
+    // The bottom section uses material index 3 and the upper section index 2.
+    geometry.addGroup(
+        0,
+        12,
+        3
+    );
+    geometry.addGroup(
+        12,
+        12,
+        2
+    );
+
+    return geometry;
+}
+
+const tallCrossPlantGeometry =
+    createTallCrossPlantGeometry();
+
 const groundCoverGeometry =
     new THREE.PlaneGeometry(
         0.92,
@@ -1986,7 +2074,23 @@ function getTreeBlocks(
                 'oak_leaves'
         },
 
+        giant_oak: {
+            log:
+                'oak_log',
+
+            leaves:
+                'oak_leaves'
+        },
+
         birch: {
+            log:
+                'birch_log',
+
+            leaves:
+                'birch_leaves'
+        },
+
+        giant_birch: {
             log:
                 'birch_log',
 
@@ -2035,6 +2139,14 @@ function getTreeBlocks(
         },
 
         jungle: {
+            log:
+                'jungle_log',
+
+            leaves:
+                'jungle_leaves'
+        },
+
+        giant_jungle: {
             log:
                 'jungle_log',
 
@@ -2415,6 +2527,287 @@ function generateTree(
             leaves
         );
 
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'giant_jungle'
+    ) {
+
+        const treeHeight =
+            12 +
+            Math.floor(
+                randomHeight *
+                7
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + y,
+                z,
+                log
+            );
+
+            if (y <= treeHeight - 3 && y % 2 === 0) {
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+                    x + 1,
+                    groundY + y,
+                    z,
+                    log
+                );
+            }
+
+        }
+
+        for (
+            let index = 0;
+            index < 4;
+            index++
+        ) {
+            const directions = [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1]
+            ];
+            const [dx, dz] = directions[index];
+            const branchY = groundY + treeHeight - 4 - (index % 2);
+            for (let step = 1; step <= 3; step++) {
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+                    x + dx * step,
+                    branchY + (step > 1 ? 1 : 0),
+                    z + dz * step,
+                    log
+                );
+            }
+            addLeafBlob(
+                scene,
+                blocks,
+                leaves,
+                x + dx * 3,
+                branchY + 2,
+                z + dz * 3,
+                3,
+                6621 + index * 17
+            );
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight,
+            z,
+            4,
+            6651
+        );
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight + 3,
+            z,
+            2,
+            6667
+        );
+
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'giant_oak'
+    ) {
+
+        const treeHeight =
+            9 +
+            Math.floor(
+                randomHeight *
+                5
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + y,
+                z,
+                log
+            );
+        }
+
+        const directions = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1]
+        ];
+
+        for (
+            let index = 0;
+            index < 4;
+            index++
+        ) {
+            if (
+                random2D(
+                    x + index * 13,
+                    z - index * 17,
+                    6921
+                ) < 0.18
+            ) {
+                continue;
+            }
+            const [dx, dz] = directions[index];
+            const branchY = groundY + treeHeight - 3 + (index % 2);
+            for (let step = 1; step <= 2; step++) {
+                addGeneratedBlock(
+                    scene,
+                    blocks,
+                    x + dx * step,
+                    branchY + (step === 2 ? 1 : 0),
+                    z + dz * step,
+                    log
+                );
+            }
+            addLeafBlob(
+                scene,
+                blocks,
+                leaves,
+                x + dx * 2,
+                branchY + 2,
+                z + dz * 2,
+                2,
+                6941 + index * 19
+            );
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight,
+            z,
+            3,
+            7001
+        );
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight + 2,
+            z,
+            2,
+            7011
+        );
+        return;
+
+    }
+
+    if (
+        treeType ===
+        'giant_birch'
+    ) {
+
+        const treeHeight =
+            10 +
+            Math.floor(
+                randomHeight *
+                4
+            );
+
+        for (
+            let y = 1;
+            y <= treeHeight;
+            y++
+        ) {
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x,
+                groundY + y,
+                z,
+                log
+            );
+        }
+
+        for (
+            let index = 0;
+            index < 3;
+            index++
+        ) {
+            const directions = [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1]
+            ];
+            const [dx, dz] = directions[Math.floor(random2D(x + index * 7, z - index * 9, 6963) * 4)];
+            const branchY = groundY + treeHeight - 2 - (index % 2);
+            addGeneratedBlock(
+                scene,
+                blocks,
+                x + dx,
+                branchY,
+                z + dz,
+                log
+            );
+            addLeafBlob(
+                scene,
+                blocks,
+                leaves,
+                x + dx * 2,
+                branchY + 1,
+                z + dz * 2,
+                2,
+                6981 + index * 23
+            );
+        }
+
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight,
+            z,
+            2,
+            7031
+        );
+        addLeafBlob(
+            scene,
+            blocks,
+            leaves,
+            x,
+            groundY + treeHeight + 2,
+            z,
+            1,
+            7049
+        );
         return;
 
     }
@@ -3705,6 +4098,10 @@ function rebuildChunkRender(
             modelKind ===
             BLOCK_MODEL_KIND.CROSS;
 
+        const tallCrossPlant =
+            modelKind ===
+            BLOCK_MODEL_KIND.TALL_CROSS;
+
         const groundCover =
             modelKind ===
             BLOCK_MODEL_KIND.GROUND_COVER;
@@ -3723,14 +4120,17 @@ function rebuildChunkRender(
 
         const decorativePlant =
             crossPlant ||
+            tallCrossPlant ||
             groundCover ||
             torch ||
             lantern;
 
         const baseRenderGeometry =
-            crossPlant
-                ? crossPlantGeometry
-                : groundCover
+            tallCrossPlant
+                ? tallCrossPlantGeometry
+                : crossPlant
+                    ? crossPlantGeometry
+                    : groundCover
                     ? groundCoverGeometry
                     : torch
                         ? getTorchGeometry(blockType)
@@ -4172,23 +4572,23 @@ function refreshAroundChunk(
 }
 
 const BIOME_DECORATION_DENSITY = Object.freeze({
-    plains: 2.00,
-    sunflower_plains: 2.18,
-    meadow: 2.32,
-    cherry_grove: 1.78,
-    lavender_fields: 2.62,
-    forest: 1.58,
-    conifer_forest: 1.72,
-    flower_forest: 2.45,
-    birch_forest: 1.62,
-    savanna: 1.48,
-    taiga: 1.36,
-    old_growth_taiga: 1.34,
-    jungle: 1.42,
-    sparse_jungle: 1.52,
-    swamp: 1.48,
-    mangrove_swamp: 1.38,
-    desert: 1.35
+    plains: 2.22,
+    sunflower_plains: 2.36,
+    meadow: 2.48,
+    cherry_grove: 1.96,
+    lavender_fields: 2.82,
+    forest: 1.92,
+    conifer_forest: 1.96,
+    flower_forest: 2.68,
+    birch_forest: 1.94,
+    savanna: 1.64,
+    taiga: 1.62,
+    old_growth_taiga: 1.62,
+    jungle: 1.72,
+    sparse_jungle: 1.66,
+    swamp: 1.62,
+    mangrove_swamp: 1.56,
+    desert: 1.72
 });
 
 function chooseBiomeDecoration(

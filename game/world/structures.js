@@ -13,19 +13,19 @@ import {
 } from './underground.js';
 
 const VILLAGE_REGION_SIZE =
-    164;
+    156;
 
 const VILLAGE_RADIUS =
-    58;
+    68;
 
 const VILLAGE_CHANCE =
-    0.42;
+    0.46;
 
 const LANDMARK_REGION_SIZE =
     128;
 
 const LANDMARK_CHANCE =
-    0.30;
+    0.16;
 
 const MAX_CACHE_SIZE =
     700;
@@ -717,7 +717,7 @@ function createVillageCandidate(
 
     if (
         validSamples <
-        8
+        9
     ) {
 
         return null;
@@ -733,8 +733,9 @@ function createVillageCandidate(
         );
 
     if (
+        spread < 3 ||
         spread >
-        10
+        16
     ) {
 
         return null;
@@ -982,25 +983,12 @@ function getLandmarkType(
             'meadow'
     ) {
 
-        if (
+        return (
             roll <
-            0.42
-        ) {
-
-            return 'abandoned_farmstead';
-
-        }
-
-        if (
-            roll <
-            0.83
-        ) {
-
-            return 'windmill';
-
-        }
-
-        return 'ancient_keep';
+            0.62
+        )
+            ? 'abandoned_farmstead'
+            : 'windmill';
 
     }
 
@@ -1011,7 +999,7 @@ function getLandmarkType(
 
         return (
             roll <
-            0.82
+            0.88
         )
             ? 'cherry_lodge'
             : 'windmill';
@@ -1037,10 +1025,10 @@ function getLandmarkType(
 
         return (
             roll <
-            0.88
+            0.78
         )
             ? 'desert_ruin'
-            : 'ancient_keep';
+            : null;
 
     }
 
@@ -1054,10 +1042,10 @@ function getLandmarkType(
 
         return (
             roll <
-            0.83
+            0.74
         )
             ? 'frontier_outpost'
-            : 'ancient_keep';
+            : null;
 
     }
 
@@ -1079,12 +1067,7 @@ function getLandmarkType(
         )
     ) {
 
-        return (
-            roll <
-            0.82
-        )
-            ? 'mountain_lodge'
-            : 'ancient_keep';
+        return 'mountain_lodge';
 
     }
 
@@ -1105,25 +1088,12 @@ function getLandmarkType(
             'old_growth_taiga'
     ) {
 
-        if (
+        return (
             roll <
-            0.58
-        ) {
-
-            return 'forest_watchtower';
-
-        }
-
-        if (
-            roll <
-            0.90
-        ) {
-
-            return 'abandoned_farmstead';
-
-        }
-
-        return 'ancient_keep';
+            0.68
+        )
+            ? 'abandoned_farmstead'
+            : null;
 
     }
 
@@ -6050,6 +6020,27 @@ function getVillagePlots(
             depth: 7,
             role: 'house',
             porch: true
+        },
+
+        {
+            x: -2,
+            z: 50,
+            facing: 2,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: 2
+        },
+
+        {
+            x: 39,
+            z: -18,
+            facing: 1,
+            width: 11,
+            depth: 9,
+            role: 'library',
+            storeys: 2
         }
 
     ];
@@ -7773,6 +7764,105 @@ function buildFrontierOutpost(
         }
     );
 
+    const cottage =
+        transform(
+            -10,
+            4
+        );
+
+    buildGabledBuilding(
+        writer,
+        {
+
+            x:
+                cottage.x,
+
+            z:
+                cottage.z,
+
+            rotation:
+                landmark.rotation,
+
+            palette,
+
+            width:
+                7,
+
+            depth:
+                7,
+
+            wallHeight:
+                4,
+
+            role:
+                'house',
+
+            porch:
+                true,
+
+            chimney:
+                true,
+
+            stoneLower:
+                true
+
+        }
+    );
+
+    const farmCenter =
+        transform(
+            0,
+            13
+        );
+
+    const baseY =
+        writer.profile(
+            farmCenter.x,
+            farmCenter.z
+        ).height;
+
+    const farmTransform =
+        createTransform(
+            farmCenter.x,
+            farmCenter.z,
+            landmark.rotation
+        );
+
+    prepareRect(
+        writer,
+        farmTransform,
+        9,
+        9,
+        baseY,
+        'cobblestone',
+        4,
+        0
+    );
+
+    for (let x = -4; x <= 4; x++) {
+        for (let z = -4; z <= 4; z++) {
+            const border = Math.abs(x) === 4 || Math.abs(z) === 4;
+            if (border) {
+                setLocal(writer, farmTransform, x, baseY, z, 'acacia_log');
+                continue;
+            }
+            setLocal(writer, farmTransform, x, baseY, z, x === 0 ? 'water' : 'farmland_moist');
+            if (x !== 0 && random2D(farmCenter.x + x, farmCenter.z + z, 77231) > 0.10) {
+                setLocal(writer, farmTransform, x, baseY + 1, z, random2D(farmCenter.x + x, farmCenter.z + z, 77233) < 0.5 ? 'wheat_stage7' : 'carrots_stage3');
+            }
+        }
+    }
+
+    buildLandmarkPath(
+        writer,
+        landmark,
+        [
+            [0, 0],
+            [0, 8],
+            [0, 16]
+        ]
+    );
+
 }
 
 function buildWindmill(
@@ -7932,13 +8022,140 @@ function buildWindmill(
         'oak_log'
     );
 
+    const cottage =
+        transform(
+            -11,
+            4
+        );
+
+    buildGabledBuilding(
+        writer,
+        {
+            x:
+                cottage.x,
+            z:
+                cottage.z,
+            rotation:
+                landmark.rotation,
+            palette,
+            width:
+                7,
+            depth:
+                9,
+            wallHeight:
+                4,
+            role:
+                'house',
+            porch:
+                true,
+            chimney:
+                true,
+            stoneLower:
+                true
+        }
+    );
+
+    const shed =
+        transform(
+            10,
+            -5
+        );
+
+    buildGabledBuilding(
+        writer,
+        {
+            x:
+                shed.x,
+            z:
+                shed.z,
+            rotation:
+                landmark.rotation,
+            palette,
+            width:
+                7,
+            depth:
+                7,
+            wallHeight:
+                4,
+            role:
+                'workshop',
+            porch:
+                true,
+            stoneLower:
+                true
+        }
+    );
+
+    const farmCenter =
+        transform(
+            11,
+            11
+        );
+
+    const farmY =
+        writer.profile(
+            farmCenter.x,
+            farmCenter.z
+        ).height;
+
+    const farmTransform =
+        createTransform(
+            farmCenter.x,
+            farmCenter.z,
+            landmark.rotation
+        );
+
+    prepareRect(
+        writer,
+        farmTransform,
+        9,
+        11,
+        farmY,
+        'cobblestone',
+        4,
+        0
+    );
+
+    for (let x = -4; x <= 4; x++) {
+        for (let z = -5; z <= 5; z++) {
+            const border = Math.abs(x) === 4 || Math.abs(z) === 5;
+            if (border) {
+                setLocal(writer, farmTransform, x, farmY, z, 'oak_log');
+                continue;
+            }
+            setLocal(writer, farmTransform, x, farmY, z, x === 0 ? 'water' : 'farmland_moist');
+            if (x !== 0 && random2D(farmCenter.x + x, farmCenter.z + z, 78191) > 0.08) {
+                setLocal(writer, farmTransform, x, farmY + 1, z, random2D(farmCenter.x + x, farmCenter.z + z, 78199) < 0.55 ? 'wheat_stage7' : 'beetroots_stage3');
+            }
+        }
+    }
+
+    buildHayPile(
+        writer,
+        { x: farmCenter.x, z: farmCenter.z, rotation: landmark.rotation },
+        -7,
+        -3
+    );
+
     buildLandmarkPath(
         writer,
         landmark,
         [
             [0, 4],
-            [2, 11],
-            [0, 19]
+            [-4, 8],
+            [-10, 8],
+            [-10, 12]
+        ]
+    );
+
+    buildLandmarkPath(
+        writer,
+        landmark,
+        [
+            [0, 4],
+            [4, 8],
+            [10, 8],
+            [10, 14]
         ]
     );
 

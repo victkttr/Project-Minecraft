@@ -12,6 +12,7 @@ export const BLOCK_MODEL_KIND = Object.freeze({
     TORCH: 'torch',
     LANTERN: 'lantern',
     CROSS: 'cross',
+    TALL_CROSS: 'tall_cross',
     GROUND_COVER: 'ground_cover'
 });
 
@@ -30,6 +31,13 @@ const LANTERN_BLOCKS = new Set([
     'exposed_copper_lantern',
     'weathered_copper_lantern',
     'oxidized_copper_lantern'
+]);
+
+const TALL_CROSS_PLANT_EXACT = new Set([
+    'lilac',
+    'peony',
+    'rose_bush',
+    'sunflower'
 ]);
 
 const CROSS_PLANT_EXACT = new Set([
@@ -146,6 +154,10 @@ export function isSlabBlock(type) {
     return id.endsWith('_slab') || id === 'slab';
 }
 
+export function isTallCrossPlantBlock(type) {
+    return TALL_CROSS_PLANT_EXACT.has(normalize(type));
+}
+
 export function isCrossPlantBlock(type) {
     const id = normalize(type);
 
@@ -183,6 +195,7 @@ export function getBlockModelKind(type) {
     if (isTorchBlock(type)) return BLOCK_MODEL_KIND.TORCH;
     if (isLanternBlock(type)) return BLOCK_MODEL_KIND.LANTERN;
     if (isSlabBlock(type)) return BLOCK_MODEL_KIND.SLAB;
+    if (isTallCrossPlantBlock(type)) return BLOCK_MODEL_KIND.TALL_CROSS;
     if (isCrossPlantBlock(type)) return BLOCK_MODEL_KIND.CROSS;
     if (isGroundCoverBlock(type)) return BLOCK_MODEL_KIND.GROUND_COVER;
     return BLOCK_MODEL_KIND.CUBE;
@@ -266,6 +279,17 @@ export function getBlockSelectionBounds(type) {
         };
     }
 
+    if (kind === BLOCK_MODEL_KIND.TALL_CROSS) {
+        return {
+            minX: -0.40,
+            maxX: 0.40,
+            minY: -0.5,
+            maxY: 1.5,
+            minZ: -0.40,
+            maxZ: 0.40
+        };
+    }
+
     return getBlockCollisionBounds(type);
 }
 
@@ -278,6 +302,7 @@ export function shouldUseSpriteHeldModel(type) {
 
     if (
         kind === BLOCK_MODEL_KIND.CROSS ||
+        kind === BLOCK_MODEL_KIND.TALL_CROSS ||
         kind === BLOCK_MODEL_KIND.GROUND_COVER
     ) {
         return true;

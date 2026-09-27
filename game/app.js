@@ -671,6 +671,9 @@ let shadowTimer =
 let previousGraphicsMode =
     null;
 
+let previousAntiAliasingMode =
+    null;
+
 let previousRenderDistance =
     null;
 
@@ -742,12 +745,25 @@ function updateAdaptiveResolution(delta, paused) {
             settings.graphics || 'Fancy'
         ).toLowerCase();
 
+    const antiAliasingScale =
+        getAntiAliasingRenderScale(
+            settings.antiAliasing
+        );
+
     const minPixelRatio =
-        graphics === 'fast'
-            ? 0.62
-            : graphics === 'cinematic'
-                ? 0.78
-                : 0.74;
+        Math.min(
+            baseRenderPixelRatio,
+            (
+                graphics === 'fast'
+                    ? 0.62
+                    : graphics === 'cinematic'
+                        ? 0.80
+                        : 0.78
+            ) * Math.min(
+                1.10,
+                antiAliasingScale
+            )
+        );
 
     let nextPixelRatio =
         currentRenderPixelRatio;
@@ -784,6 +800,23 @@ function updateAdaptiveResolution(delta, paused) {
             nextPixelRatio
         );
     }
+}
+
+function getAntiAliasingRenderScale(
+    value
+) {
+    const normalized =
+        value === false || value == null
+            ? 'off'
+            : value === true
+                ? '4x'
+                : String(value).toLowerCase();
+
+    if (normalized === '16x') return 1.22;
+    if (normalized === '8x') return 1.14;
+    if (normalized === '4x') return 1.07;
+    if (normalized === '2x') return 1.02;
+    return 1;
 }
 
 function applyPerformanceSettings() {
@@ -840,11 +873,16 @@ function applyPerformanceSettings() {
 
     if (
         graphics !==
-        previousGraphicsMode
+            previousGraphicsMode ||
+        settings.antiAliasing !==
+            previousAntiAliasingMode
     ) {
 
         previousGraphicsMode =
             graphics;
+
+        previousAntiAliasingMode =
+            settings.antiAliasing;
 
         const devicePixelRatio =
             window.devicePixelRatio ||
@@ -866,14 +904,26 @@ function applyPerformanceSettings() {
                     ? 1.28
                     : 1.40;
 
+        const antiAliasingScale =
+            getAntiAliasingRenderScale(
+                settings.antiAliasing
+            );
+
+        const baseModeRatio =
+            fast
+                ? 0.75
+                : cinematic
+                    ? cinematicPixelCap
+                    : 1;
+
         const pixelRatio =
             Math.min(
-                devicePixelRatio,
-                fast
-                    ? 0.75
-                    : cinematic
-                        ? cinematicPixelCap
-                        : 1
+                1.75,
+                Math.max(
+                    0.5,
+                    baseModeRatio *
+                        antiAliasingScale
+                )
             );
 
         baseRenderPixelRatio =
@@ -916,8 +966,7 @@ function applyPerformanceSettings() {
             settings.bloom !==
             false,
         antiAliasing:
-            settings.antiAliasing !==
-            false
+            settings.antiAliasing
     });
 
     setBlockMaterialQuality(
