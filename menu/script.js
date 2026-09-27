@@ -12,6 +12,11 @@ import {
     updatePlayerUsernameElements
 } from '../ui/player_profile.js';
 
+import {
+    getSavedPlayerSkin,
+    onPlayerSkinChanged
+} from '../game/player/player_skin.js';
+
 const SETTINGS_KEY = 'minecraftSettings';
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -106,6 +111,61 @@ function saveMenuSettings(settings) {
     catch (error) {
         console.warn('[Menu] Falha ao salvar configurações.', error);
     }
+}
+
+function drawDefaultHudFace(context) {
+    context.clearRect(0, 0, 40, 40);
+    context.fillStyle = '#6d4a32';
+    context.fillRect(8, 8, 24, 24);
+    context.fillStyle = '#2b1c17';
+    context.fillRect(8, 8, 24, 6);
+    context.fillStyle = '#e6c08d';
+    context.fillRect(12, 15, 4, 4);
+    context.fillRect(24, 15, 4, 4);
+    context.fillStyle = '#2e2e2e';
+    context.fillRect(13, 16, 2, 2);
+    context.fillRect(25, 16, 2, 2);
+}
+
+function renderHudPortrait() {
+    const canvas = document.getElementById('menu-hud-face');
+    if (!canvas) {
+        return;
+    }
+
+    const context = canvas.getContext('2d');
+    if (!context) {
+        return;
+    }
+
+    context.imageSmoothingEnabled = false;
+
+    const savedSkin = getSavedPlayerSkin?.();
+    const skinImage = savedSkin?.image || savedSkin?.imageElement || null;
+
+    if (!skinImage) {
+        drawDefaultHudFace(context);
+        return;
+    }
+
+    const paint = () => {
+        try {
+            context.clearRect(0, 0, 40, 40);
+            context.drawImage(skinImage, 8, 8, 8, 8, 8, 8, 24, 24);
+            context.drawImage(skinImage, 40, 8, 8, 8, 8, 8, 24, 24);
+        }
+        catch (error) {
+            console.warn('[Menu] Falha ao desenhar retrato HUD.', error);
+            drawDefaultHudFace(context);
+        }
+    };
+
+    if ('complete' in skinImage && !skinImage.complete) {
+        skinImage.addEventListener('load', paint, { once: true });
+        return;
+    }
+
+    paint();
 }
 
 function initializeMenu() {
@@ -505,6 +565,8 @@ function initializeMenu() {
     }
 
     updatePlayerUsernameElements();
+    renderHudPortrait();
+    onPlayerSkinChanged?.(() => renderHudPortrait());
     showPage('play');
 
     window.addEventListener(
