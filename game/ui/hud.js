@@ -10,6 +10,10 @@ import {
     onPlayerSkinChanged
 } from '../player/player_skin.js';
 
+import {
+    createWorldMapSystem
+} from './world_map.js';
+
 const MAP_SIZE = 160;
 const MAP_GRID = 40;
 const MAP_CELL = MAP_SIZE / MAP_GRID;
@@ -1140,7 +1144,8 @@ function drawCompass(
 export function setupHUD({
     scene,
     player,
-    camera
+    camera,
+    renderer
 } = {}) {
 
     const minimap =
@@ -1511,6 +1516,14 @@ export function setupHUD({
         };
 
     }
+
+    const worldMapSystem =
+        createWorldMapSystem({
+            scene,
+            player,
+            camera,
+            renderer
+        });
 
     minimap.width =
         MAP_SIZE;
@@ -2163,7 +2176,10 @@ export function setupHUD({
         paused = false
     ) {
 
-        void delta;
+        worldMapSystem.update(
+            delta,
+            paused
+        );
 
         portraitRenderer.refresh();
         syncHealthHud();
@@ -2242,6 +2258,7 @@ export function setupHUD({
         update,
 
         dispose() {
+            worldMapSystem.dispose();
             portraitRenderer.dispose();
         }
     };

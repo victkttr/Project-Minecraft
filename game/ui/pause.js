@@ -37,6 +37,7 @@ function pointerUnlockBelongsToUi() {
         document.body.classList.contains('inventory-open') ||
         document.body.classList.contains('game-chat-open') ||
         document.body.classList.contains('multiplayer-chat-open') ||
+        document.body.classList.contains('world-map-open') ||
         document.querySelector('.pm-network-modal.visible')
     );
 

@@ -329,7 +329,8 @@ const hudSystem =
     setupHUD({
         scene,
         player,
-        camera
+        camera,
+        renderer
     });
 
 const lighting =
@@ -412,7 +413,8 @@ function isInputBlocked() {
         Boolean(multiplayerSystem?.isChatOpen?.()) ||
         Boolean(cheatsSystem?.isOpen?.()) ||
         document.body.classList.contains('game-chat-open') ||
-        document.body.classList.contains('inventory-open')
+        document.body.classList.contains('inventory-open') ||
+        document.body.classList.contains('world-map-open')
     );
 
 }

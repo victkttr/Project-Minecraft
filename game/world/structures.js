@@ -1590,6 +1590,71 @@ function getLandmarkCandidatesInBounds(
 
 }
 
+export function getMapPointsOfInterestInBounds(
+    minX,
+    maxX,
+    minZ,
+    maxZ
+) {
+
+    const villages =
+        getVillageCandidatesInBounds(
+            minX,
+            maxX,
+            minZ,
+            maxZ
+        );
+
+    const landmarks =
+        getLandmarkCandidatesInBounds(
+            minX,
+            maxX,
+            minZ,
+            maxZ
+        );
+
+    return [
+        ...villages.map(
+            village => ({
+                id:
+                    `village:${village.id}`,
+                kind:
+                    'village',
+                subtype:
+                    village.type,
+                x:
+                    village.x,
+                y:
+                    village.y,
+                z:
+                    village.z,
+                radius:
+                    village.radius
+            })
+        ),
+
+        ...landmarks.map(
+            landmark => ({
+                id:
+                    `landmark:${landmark.id}`,
+                kind:
+                    'landmark',
+                subtype:
+                    landmark.type,
+                x:
+                    landmark.x,
+                y:
+                    landmark.y,
+                z:
+                    landmark.z,
+                radius:
+                    landmark.radius
+            })
+        )
+    ];
+
+}
+
 export function isStructureReservedAt(
     x,
     z
