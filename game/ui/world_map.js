@@ -13,6 +13,10 @@ const MIN_WORLD_SPAN = 220;
 const MAX_WORLD_SPAN = 1600;
 const TERRAIN_ROWS_PER_FRAME = 9;
 const PLAYER_REFRESH_MS = 180;
+const MARKER_PIXEL_SPACING_FAR = 48;
+const MARKER_PIXEL_SPACING_NEAR = 28;
+const MAX_VISIBLE_POIS_FAR = 9;
+const MAX_VISIBLE_POIS_NEAR = 16;
 
 const POI_LABELS = Object.freeze({
     plains: 'Vila das Planícies',
@@ -205,6 +209,39 @@ function markerGlyph(kind) {
     }
 }
 
+
+function markerPriority(marker) {
+    switch (marker?.kind) {
+        case 'spawn': return 0;
+        case 'player': return 1;
+        case 'remote': return 2;
+        case 'village': return 3;
+        case 'landmark': return 4;
+        default: return 5;
+    }
+}
+
+function describeMarker(marker) {
+    if (!marker) {
+        return 'Selecione um ponto de interesse para ver os detalhes.';
+    }
+
+    switch (marker.kind) {
+        case 'player':
+            return 'Sua posição atual no mundo.';
+        case 'spawn':
+            return 'Ponto principal de retorno do jogador.';
+        case 'village':
+            return 'Assentamento importante encontrado nesta região.';
+        case 'landmark':
+            return 'Local especial para exploração e descoberta.';
+        case 'remote':
+            return 'Outro jogador ativo no mundo.';
+        default:
+            return 'Ponto de interesse do mundo.';
+    }
+}
+
 export function createWorldMapSystem({
     scene,
     player,
@@ -293,6 +330,61 @@ export function createWorldMapSystem({
         };
     }
 
+    function pruneMarkers(markers) {
+        const essentials = markers.filter(marker =>
+            marker.kind === 'player' ||
+            marker.kind === 'spawn' ||
+            marker.kind === 'remote'
+        );
+
+        const pois = markers
+            .filter(marker => marker.kind === 'village' || marker.kind === 'landmark')
+            .sort((a, b) => {
+                const diff = markerPriority(a) - markerPriority(b);
+                if (diff !== 0) return diff;
+                const da = Math.hypot(a.x - centerX, a.z - centerZ);
+                const db = Math.hypot(b.x - centerX, b.z - centerZ);
+                return da - db;
+            });
+
+        const chosen = [];
+        const maxPois =
+            worldSpan > 920
+                ? MAX_VISIBLE_POIS_FAR
+                : MAX_VISIBLE_POIS_NEAR;
+        const minPixelDistance =
+            worldSpan > 920
+                ? MARKER_PIXEL_SPACING_FAR
+                : MARKER_PIXEL_SPACING_NEAR;
+        const selectedMarker = selectedMarkerId
+            ? markers.find(marker => marker.id === selectedMarkerId)
+            : null;
+
+        if (selectedMarker && !essentials.includes(selectedMarker)) {
+            chosen.push(selectedMarker);
+        }
+
+        for (const marker of pois) {
+            if (chosen.includes(marker)) continue;
+            if (chosen.length >= maxPois) break;
+
+            const point = worldToCanvas(marker.x, marker.z);
+            const crowded = chosen.some(other => {
+                const otherPoint = worldToCanvas(other.x, other.z);
+                return Math.hypot(
+                    point.x - otherPoint.x,
+                    point.y - otherPoint.y
+                ) < minPixelDistance;
+            });
+
+            if (!crowded) {
+                chosen.push(marker);
+            }
+        }
+
+        return [...essentials, ...chosen];
+    }
+
     function gatherMarkers() {
         const bounds = worldBounds();
         const markers = [];
@@ -345,12 +437,14 @@ export function createWorldMapSystem({
             });
         }
 
-        return markers.filter(marker =>
+        const visibleMarkers = markers.filter(marker =>
             marker.x >= bounds.minX &&
             marker.x <= bounds.maxX &&
             marker.z >= bounds.minZ &&
             marker.z <= bounds.maxZ
         );
+
+        return pruneMarkers(visibleMarkers);
     }
 
     function drawMarker(marker) {
@@ -546,15 +640,21 @@ export function createWorldMapSystem({
         }
 
         if (!marker) {
-            detailTitle.textContent = 'Mapa do Mundo';
-            detailText.textContent = 'Selecione um ponto de interesse para ver os detalhes.';
+            const currentProfile = getTerrainProfile(
+                Math.round(player.position.x),
+                Math.round(player.position.z)
+            );
+
+            detailTitle.textContent = 'Região Atual';
+            detailText.textContent =
+                `${normalizeBiomeName(currentProfile?.biome?.id)} • X ${Math.round(player.position.x)} • Z ${Math.round(player.position.z)} • ${pointsOfInterest.length} pontos mapeados`;
             drawMap();
             return;
         }
 
         detailTitle.textContent = marker.label || 'Ponto de Interesse';
         detailText.textContent =
-            `X ${Math.round(marker.x)}  •  Y ${Math.round(marker.y || 0)}  •  Z ${Math.round(marker.z)}`;
+            `${describeMarker(marker)} X ${Math.round(marker.x)}  •  Y ${Math.round(marker.y || 0)}  •  Z ${Math.round(marker.z)}`;
 
         drawMap();
     }
