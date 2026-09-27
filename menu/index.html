@@ -12,9 +12,15 @@
 <body>
     <div class="menu-background-image" aria-hidden="true"></div>
     <div class="menu-background-overlay" aria-hidden="true"></div>
+    <div class="menu-embers" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+    </div>
 
     <div class="menu-shell">
         <aside class="menu-sidebar">
+            <div class="menu-sidebar-vines" aria-hidden="true"></div>
             <div class="menu-logo-wrap">
                 <div class="menu-logo-wreath" aria-hidden="true"></div>
                 <img class="menu-logo" src="/assets/img/minecraft-logo.png" alt="Minecraft">
@@ -23,13 +29,6 @@
             <nav class="menu-nav" aria-label="Menu principal">
                 <button class="nav-button active" id="play-survival" data-page="play" type="button">START GAME</button>
                 <button class="nav-button" data-page="avatar" type="button">AVATAR</button>
-                <button
-                    class="nav-button nav-route"
-                    id="new-world-button"
-                    data-route="../create_world/index.html"
-                    data-loading-title="CRIANDO UMA NOVA JORNADA"
-                    type="button"
-                >NOVO MUNDO</button>
                 <button class="nav-button" data-page="settings" type="button">SETTINGS</button>
                 <button
                     class="nav-button nav-route"
@@ -39,11 +38,6 @@
                 >CRAFT BLAST</button>
                 <button class="nav-button" data-page="credits" type="button">CRÉDITOS</button>
             </nav>
-
-            <div class="menu-sidebar-footer">
-                <button class="menu-mini-button" id="music-toggle" type="button">MÚSICA ON</button>
-                <span class="menu-version">V. 0.1</span>
-            </div>
         </aside>
 
         <main class="menu-main">
@@ -197,7 +191,7 @@
                         <div><span>DIREÇÃO & DESENVOLVIMENTO</span><strong>victkttr</strong></div>
                         <div><span>PROJETO</span><strong>Project Minecraft</strong></div>
                         <div><span>EXPERIÊNCIA</span><strong>Open World RPG Sandbox</strong></div>
-                        <div><span>ESTILO</span><strong>Fantasy AAA Reference Menu</strong></div>
+                        <div><span>ESTILO</span><strong>Fantasy AAA Menu</strong></div>
                     </div>
                 </div>
             </section>
