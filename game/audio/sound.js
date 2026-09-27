@@ -23,9 +23,15 @@ let currentMusicPath = null;
 let weatherState = 'clear';
 let currentWeatherAudio = null;
 let currentWeatherPath = null;
+let nextWeatherAudio = null;
+let nextWeatherPath = null;
+let weatherCrossfadeElapsed = 0;
 let weatherRetryArmed = false;
 let thunderCooldown = 0;
 let weatherSkyExposure = 1;
+
+const WEATHER_CROSSFADE_SECONDS = 0.42;
+const WEATHER_CROSSFADE_LEAD_SECONDS = 0.56;
 
 const lastPlayed =
     new Map();
@@ -288,9 +294,7 @@ export function playBlockSound(
     );
 }
 
-function updateWeatherVolume() {
-    if (!currentWeatherAudio) return;
-
+function getWeatherTargetVolume() {
     const shelterFactor =
         0.22 +
         0.78 *
@@ -298,22 +302,104 @@ function updateWeatherVolume() {
                 weatherSkyExposure
             );
 
-    currentWeatherAudio.volume =
-        clamp(
-            0.52 *
-            shelterFactor *
-            soundVolume *
-            masterVolume
-        );
+    return clamp(
+        0.52 *
+        shelterFactor *
+        soundVolume *
+        masterVolume
+    );
 }
 
-function stopWeatherAudio() {
+function promoteNextWeatherAudio() {
+    if (!nextWeatherAudio) {
+        return;
+    }
+
     if (currentWeatherAudio) {
         currentWeatherAudio.pause();
         currentWeatherAudio.currentTime = 0;
     }
+
+    currentWeatherAudio =
+        nextWeatherAudio;
+    currentWeatherPath =
+        nextWeatherPath;
+
+    nextWeatherAudio = null;
+    nextWeatherPath = null;
+    weatherCrossfadeElapsed = 0;
+
+    currentWeatherAudio.volume =
+        getWeatherTargetVolume();
+}
+
+function updateWeatherVolume(delta = 0) {
+    const targetVolume =
+        getWeatherTargetVolume();
+
+    if (!currentWeatherAudio) {
+        return;
+    }
+
+    if (!nextWeatherAudio) {
+        currentWeatherAudio.volume =
+            targetVolume;
+        return;
+    }
+
+    weatherCrossfadeElapsed +=
+        Math.max(
+            0,
+            Number(delta) || 0
+        );
+
+    const progress =
+        clamp(
+            weatherCrossfadeElapsed /
+                WEATHER_CROSSFADE_SECONDS
+        );
+
+    currentWeatherAudio.volume =
+        targetVolume *
+        (1 - progress);
+
+    nextWeatherAudio.volume =
+        targetVolume *
+        progress;
+
+    if (
+        progress >= 1 ||
+        currentWeatherAudio.ended
+    ) {
+        promoteNextWeatherAudio();
+    }
+}
+
+function stopWeatherAudio() {
+    for (
+        const audio of [
+            currentWeatherAudio,
+            nextWeatherAudio
+        ]
+    ) {
+        if (!audio) {
+            continue;
+        }
+
+        audio.pause();
+
+        try {
+            audio.currentTime = 0;
+        }
+        catch {
+        }
+    }
+
     currentWeatherAudio = null;
     currentWeatherPath = null;
+    nextWeatherAudio = null;
+    nextWeatherPath = null;
+    weatherCrossfadeElapsed = 0;
 }
 
 function armWeatherRetry() {
@@ -331,40 +417,172 @@ function armWeatherRetry() {
     window.addEventListener('keydown', retry, { once: true, capture: true });
 }
 
-function ensureRainAudio(forceResume = false) {
-    if (!soundEnabled || (weatherState !== 'rain' && weatherState !== 'thunder')) {
+function createRainAudio(path) {
+    const audio =
+        new Audio(path);
+
+    audio.preload = 'auto';
+    audio.loop = false;
+
+    return audio;
+}
+
+function queueNextRainClip() {
+    if (
+        nextWeatherAudio ||
+        !currentWeatherAudio
+    ) {
+        return;
+    }
+
+    const path =
+        getRandomSound(
+            SOUND_REGISTRY.weather?.rain || []
+        );
+
+    if (!path) {
+        return;
+    }
+
+    const audio =
+        createRainAudio(
+            path
+        );
+
+    nextWeatherAudio =
+        audio;
+    nextWeatherPath =
+        path;
+    weatherCrossfadeElapsed =
+        0;
+
+    audio.volume = 0;
+
+    audio.play()
+        .catch(
+            () => armWeatherRetry()
+        );
+}
+
+function attachCurrentRainEndedHandler(audio) {
+    audio.addEventListener(
+        'ended',
+        () => {
+            if (
+                currentWeatherAudio !==
+                audio
+            ) {
+                return;
+            }
+
+            if (nextWeatherAudio) {
+                promoteNextWeatherAudio();
+                return;
+            }
+
+            currentWeatherAudio = null;
+            currentWeatherPath = null;
+
+            if (
+                weatherState === 'rain' ||
+                weatherState === 'thunder'
+            ) {
+                ensureRainAudio(true);
+            }
+        }
+    );
+}
+
+function ensureRainAudio(
+    forceResume = false,
+    delta = 0
+) {
+    if (
+        !soundEnabled ||
+        (
+            weatherState !== 'rain' &&
+            weatherState !== 'thunder'
+        )
+    ) {
         stopWeatherAudio();
         return;
     }
 
-    if (currentWeatherAudio && !currentWeatherAudio.ended) {
-        updateWeatherVolume();
-        if (forceResume && currentWeatherAudio.paused) {
-            currentWeatherAudio.play().catch(() => armWeatherRetry());
+    if (
+        !currentWeatherAudio ||
+        currentWeatherAudio.ended
+    ) {
+        if (nextWeatherAudio) {
+            promoteNextWeatherAudio();
         }
-        return;
+        else {
+            const path =
+                getRandomSound(
+                    SOUND_REGISTRY.weather?.rain || []
+                );
+
+            if (!path) {
+                return;
+            }
+
+            const audio =
+                createRainAudio(
+                    path
+                );
+
+            currentWeatherAudio =
+                audio;
+            currentWeatherPath =
+                path;
+
+            attachCurrentRainEndedHandler(
+                audio
+            );
+
+            audio.volume =
+                getWeatherTargetVolume();
+
+            audio.play()
+                .catch(
+                    () => armWeatherRetry()
+                );
+        }
     }
 
-    const path = getRandomSound(SOUND_REGISTRY.weather?.rain || []);
-    if (!path) return;
+    if (
+        forceResume &&
+        currentWeatherAudio?.paused
+    ) {
+        currentWeatherAudio
+            .play()
+            .catch(
+                () => armWeatherRetry()
+            );
+    }
 
-    const audio = new Audio(path);
-    audio.preload = 'auto';
-    audio.loop = false;
-    currentWeatherAudio = audio;
-    currentWeatherPath = path;
-    updateWeatherVolume();
+    const duration =
+        Number(
+            currentWeatherAudio?.duration
+        );
 
-    audio.addEventListener('ended', () => {
-        if (currentWeatherAudio !== audio) return;
-        currentWeatherAudio = null;
-        currentWeatherPath = null;
-        if (weatherState === 'rain' || weatherState === 'thunder') {
-            ensureRainAudio();
-        }
-    });
+    const currentTime =
+        Number(
+            currentWeatherAudio?.currentTime
+        ) || 0;
 
-    audio.play().catch(() => armWeatherRetry());
+    if (
+        Number.isFinite(duration) &&
+        duration > 0 &&
+        duration - currentTime <=
+            WEATHER_CROSSFADE_LEAD_SECONDS &&
+        !nextWeatherAudio
+    ) {
+        queueNextRainClip();
+    }
+
+    updateWeatherVolume(
+        delta
+    );
 }
 
 export function updateWeatherAudio(weather, delta = 0, skyExposure = 1) {
@@ -439,7 +657,10 @@ export function updateWeatherAudio(weather, delta = 0, skyExposure = 1) {
         return;
     }
 
-    ensureRainAudio();
+    ensureRainAudio(
+        false,
+        delta
+    );
 
     if (next === 'thunder') {
         thunderCooldown -= Math.max(0, Number(delta) || 0);

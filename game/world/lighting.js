@@ -1230,13 +1230,13 @@ function createRain() {
         name:
             'weather-rain',
         count:
-            280,
+            520,
         color:
-            0xb8d8f0,
+            0xb7d3e6,
         size:
-            0.30,
+            0.88,
         opacity:
-            0.60,
+            0.78,
         texturePath:
             '/textures/particle/weather_rain.png'
     });
@@ -1249,13 +1249,13 @@ function createSnow() {
         name:
             'weather-snow',
         count:
-            190,
+            280,
         color:
             0xf4f8ff,
         size:
-            0.17,
+            0.36,
         opacity:
-            0.78,
+            0.88,
         texturePath:
             '/textures/particle/weather_snow.png'
     });
@@ -4173,7 +4173,7 @@ function updateSkyPalette(
         tempColorA.lerp(
             tempColorB,
             weatherVisual *
-                0.74
+                0.90
         );
     }
 
@@ -4231,7 +4231,7 @@ function updateSkyPalette(
         tempColorA.lerp(
             tempColorB,
             weatherVisual *
-                0.80
+                0.90
         );
     }
 
@@ -4274,7 +4274,7 @@ function updateSkyPalette(
             .lerp(
                 tempColorB,
                 weatherVisual *
-                    0.46
+                    0.56
             );
     }
 
@@ -4335,7 +4335,7 @@ function updateSkyPalette(
         tempColorA.lerp(
             tempColorB,
             weatherVisual *
-                0.82
+                0.90
         );
     }
 
@@ -4360,7 +4360,7 @@ function updateSkyPalette(
 
             ) +
             weatherVisual *
-                0.0024 +
+                0.0034 +
             coldVisual *
                 weatherVisual *
                 0.0006;
@@ -4690,6 +4690,9 @@ export function createLighting(
 
         automaticWeather:
             true,
+
+        manualWeatherOverride:
+            false,
 
         weather:
             'clear',
@@ -5176,13 +5179,20 @@ function setWeatherVisualState(
         lighting.weatherBiomeType ===
             'snow';
 
+    const manualOverride =
+        lighting.manualWeatherOverride ===
+            true;
+
     const shouldRain =
         allowed &&
         precipitating &&
         lighting.weatherBiomeType !==
             'snow' &&
-        lighting.weatherBiomeType !==
-            'dry';
+        (
+            lighting.weatherBiomeType !==
+                'dry' ||
+            manualOverride
+        );
 
     lighting.rainEnabled =
         shouldRain;
@@ -5295,8 +5305,8 @@ function updateWeatherAtmosphereState(
         Math.exp(
             -Math.max(0, delta) *
                 (targetVisual > lighting.weatherVisualStrength
-                    ? 0.72
-                    : 0.42)
+                    ? 2.35
+                    : 0.62)
         );
 
     lighting.weatherVisualStrength =
@@ -5310,7 +5320,7 @@ function updateWeatherAtmosphereState(
         1 -
         Math.exp(
             -Math.max(0, delta) *
-                0.55
+                1.20
         );
 
     lighting.coldStrength =
@@ -5343,16 +5353,16 @@ function updateWeatherAtmosphereState(
 
     if (lighting.rainMaterial) {
         lighting.rainMaterial.opacity =
-            0.46 +
+            0.64 +
             lighting.weatherVisualStrength *
-                0.20;
+                0.22;
     }
 
     if (lighting.snowMaterial) {
         lighting.snowMaterial.opacity =
-            0.62 +
+            0.74 +
             lighting.coldStrength *
-                0.22;
+                0.18;
     }
 
     lighting.weatherSurfaceTimer -=
@@ -5883,7 +5893,7 @@ export function updateLighting(
         ) *
         (
             1 -
-            weatherShade * 0.62
+            weatherShade * 0.70
         );
 
     lighting.sun.visible =
@@ -5978,7 +5988,7 @@ export function updateLighting(
         ) *
         (
             1 -
-            weatherShade * 0.22
+            weatherShade * 0.28
         );
 
     lighting.ambient.intensity =
@@ -5993,7 +6003,7 @@ export function updateLighting(
         ) *
         (
             1 -
-            weatherShade * 0.18
+            weatherShade * 0.24
         );
 
     lighting.sunDisk.visible =
@@ -6176,7 +6186,7 @@ export function updateLighting(
                 daylight
             ) +
             stormFactor *
-                0.13,
+                0.18,
             0.45,
             0.98
         );
@@ -6503,6 +6513,9 @@ export function setWeatherEnabled(
     lighting.automaticWeather =
         lighting.weatherEnabled;
 
+    lighting.manualWeatherOverride =
+        false;
+
     if (
         !lighting.weatherEnabled
     ) {
@@ -6549,12 +6562,23 @@ export function setRain(
     lighting.automaticWeather =
         false;
 
+    lighting.manualWeatherOverride =
+        true;
+
     lighting.weather =
         Boolean(
             enabled
         )
             ? 'rain'
             : 'clear';
+
+    if (enabled) {
+        lighting.weatherVisualStrength =
+            Math.max(
+                Number(lighting.weatherVisualStrength) || 0,
+                0.58
+            );
+    }
 
     setWeatherVisualState(
         lighting
@@ -6589,6 +6613,9 @@ export function setWeather(
     lighting.automaticWeather =
         false;
 
+    lighting.manualWeatherOverride =
+        true;
+
     if (
         value ===
             'rain' ||
@@ -6614,6 +6641,17 @@ export function setWeather(
         lighting.weather =
             'clear';
 
+    }
+
+    if (
+        lighting.weather === 'rain' ||
+        lighting.weather === 'thunder'
+    ) {
+        lighting.weatherVisualStrength =
+            Math.max(
+                Number(lighting.weatherVisualStrength) || 0,
+                0.58
+            );
     }
 
     setWeatherVisualState(
