@@ -22,7 +22,10 @@ import {
 } from './block_models.js';
 import { isPlaceableBlock } from '../items/inventory.js';
 import { getBlockMaterials } from './block_textures.js';
-import { applyPlayerDamage } from '../player/player.js';
+import {
+    applyPlayerDamage,
+    tryFeedPlayer
+} from '../player/player.js';
 
 const BLOCK_SIZE = 1;
 const MAX_REACH = 5;
@@ -883,7 +886,15 @@ export function setupBlockSystem(
     function placeBlock({ allowOneShotItems = true } = {}) {
         if (interactionBlocked() || !hasGameplayPointer()) return false;
         const hit = getTargetBlock();
-        if (!hit || (!hit.face && !hit.worldNormal)) return false;
+        if (!hit) {
+            if (!allowOneShotItems) return false;
+            return tryFeedPlayer(
+                player,
+                inventory?.getSelectedStack?.()?.type,
+                () => inventory?.consumeSelected?.(1)
+            );
+        }
+        if (!hit.face && !hit.worldNormal) return false;
 
         if (tryActivateBlock(hit)) return true;
 
@@ -893,6 +904,17 @@ export function setupBlockSystem(
         }
 
         if (tryUseSpawnEgg(hit, allowOneShotItems)) return true;
+
+        if (
+            allowOneShotItems &&
+            tryFeedPlayer(
+                player,
+                inventory?.getSelectedStack?.()?.type,
+                () => inventory?.consumeSelected?.(1)
+            )
+        ) {
+            return true;
+        }
 
         const selected = inventory?.getSelectedStack?.();
         const blockType = selected?.type;

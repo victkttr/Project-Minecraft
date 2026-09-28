@@ -1173,16 +1173,19 @@ function animate() {
 
         if (worldSaveTimer >= 5) {
             worldSaveTimer = 0;
-            saveRuntimeWorld({
+            const savedWorld = saveRuntimeWorld({
                 worldId: activeWorld.id,
                 scene,
                 player,
                 environment: {
                     time: lighting?.time,
                     weather: lighting?.weather
-                }
+                },
+                includeWorldEdits: worldSaveDirty
             });
-            worldSaveDirty = false;
+            if (savedWorld && worldSaveDirty) {
+                worldSaveDirty = false;
+            }
         }
     }
 
@@ -1441,7 +1444,8 @@ window.addEventListener(
                 environment: {
                     time: lighting?.time,
                     weather: lighting?.weather
-                }
+                },
+                includeWorldEdits: worldSaveDirty
             });
         }
 

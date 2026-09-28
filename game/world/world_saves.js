@@ -1,6 +1,13 @@
 const WORLD_INDEX_KEY = 'projectMinecraft.worldSaves.v1';
 const ACTIVE_WORLD_KEY = 'projectMinecraft.activeWorldId';
 const WORLD_KEY_PREFIX = 'projectMinecraft.world.v1.';
+const WORLD_RUNTIME_KEY_PREFIX = 'projectMinecraft.worldRuntime.v1.';
+const AUXILIARY_WORLD_KEY_PREFIXES = [
+    'projectMinecraft.inventory.',
+    'projectMinecraft.containers.',
+    'projectMinecraft.equipment.',
+    'projectMinecraft.progression.v1.'
+];
 const WORLD_CONFIG_STORAGE_KEY = 'projectMinecraft.worldConfig';
 const WORLD_SEED_STORAGE_KEY = 'projectMinecraft.worldSeed';
 const WORLD_NAME_STORAGE_KEY = 'projectMinecraft.worldName';
@@ -67,6 +74,10 @@ function worldStorageKey(id) {
     return `${WORLD_KEY_PREFIX}${id}`;
 }
 
+function worldRuntimeStorageKey(id) {
+    return `${WORLD_RUNTIME_KEY_PREFIX}${id}`;
+}
+
 function readIndex() {
     const index = safeParse(localStorage.getItem(WORLD_INDEX_KEY), []);
     return Array.isArray(index) ? index : [];
@@ -125,7 +136,31 @@ export function listWorldSaves() {
 
 export function getWorldSave(id) {
     if (!id) return null;
-    return normalizeWorld(safeParse(localStorage.getItem(worldStorageKey(id)), null));
+
+    const stored = normalizeWorld(
+        safeParse(localStorage.getItem(worldStorageKey(id)), null)
+    );
+    if (!stored) return null;
+
+    const runtime = safeParse(
+        localStorage.getItem(worldRuntimeStorageKey(id)),
+        null
+    );
+
+    if (!runtime || typeof runtime !== 'object') {
+        return stored;
+    }
+
+    // Runtime saves intentionally contain only lightweight state. World edits
+    // remain in the canonical save until the world is actually modified.
+    return normalizeWorld({
+        ...stored,
+        lastPlayedAt: Number(runtime.lastPlayedAt) || stored.lastPlayedAt,
+        playerState: runtime.playerState || stored.playerState,
+        environment: runtime.environment && typeof runtime.environment === 'object'
+            ? { ...stored.environment, ...runtime.environment }
+            : stored.environment
+    });
 }
 
 export function getActiveWorldId() {
@@ -185,6 +220,7 @@ export function updateWorldSave(id, patch = {}) {
     });
 
     localStorage.setItem(worldStorageKey(id), JSON.stringify(next));
+    localStorage.removeItem(worldRuntimeStorageKey(id));
     upsertMetadata(next);
 
     if (getActiveWorldId() === id) {
@@ -202,10 +238,20 @@ export function deleteWorldSave(id) {
     if (!id) return false;
 
     localStorage.removeItem(worldStorageKey(id));
+    localStorage.removeItem(worldRuntimeStorageKey(id));
+
+    for (const prefix of AUXILIARY_WORLD_KEY_PREFIXES) {
+        localStorage.removeItem(`${prefix}${id}`);
+    }
+
     writeIndex(readIndex().filter(entry => entry?.id !== id));
 
     if (localStorage.getItem(ACTIVE_WORLD_KEY) === id) {
         localStorage.removeItem(ACTIVE_WORLD_KEY);
+        localStorage.removeItem(WORLD_CONFIG_STORAGE_KEY);
+        localStorage.removeItem(WORLD_SEED_STORAGE_KEY);
+        localStorage.removeItem(WORLD_NAME_STORAGE_KEY);
+        localStorage.removeItem(GAME_MODE_STORAGE_KEY);
     }
 
     return true;
@@ -251,6 +297,11 @@ export function capturePlayerState(player) {
             x: Number(player.rotation.x) || 0,
             y: Number(player.rotation.y) || 0,
             z: Number(player.rotation.z) || 0
+        },
+        vitals: {
+            health: Number(player.userData.health),
+            hunger: Number(player.userData.hunger),
+            saturation: Number(player.userData.saturation)
         }
     };
 }
@@ -274,19 +325,74 @@ export function restorePlayerState(player, state) {
         );
     }
 
+    const vitals = state.vitals;
+    if (vitals && typeof vitals === 'object') {
+        const maxHealth = Math.max(1, Number(player.userData.maxHealth) || 20);
+        const maxHunger = Math.max(1, Number(player.userData.maxHunger) || 20);
+        if (typeof vitals.health === 'number' && Number.isFinite(vitals.health)) {
+            player.userData.health = Math.min(maxHealth, Math.max(0, vitals.health));
+        }
+        if (typeof vitals.hunger === 'number' && Number.isFinite(vitals.hunger)) {
+            player.userData.hunger = Math.min(maxHunger, Math.max(0, vitals.hunger));
+        }
+        if (typeof vitals.saturation === 'number' && Number.isFinite(vitals.saturation)) {
+            player.userData.saturation = Math.min(
+                player.userData.hunger,
+                Math.max(0, vitals.saturation)
+            );
+        }
+    }
+
     return true;
 }
 
-export function saveRuntimeWorld({ worldId, scene, player, environment = {} } = {}) {
+export function saveRuntimeWorld({
+    worldId,
+    scene,
+    player,
+    environment = {},
+    includeWorldEdits = true
+} = {}) {
     const id = worldId || getActiveWorldId();
     if (!id) return null;
 
-    return updateWorldSave(id, {
+    const runtimeState = {
         lastPlayedAt: Date.now(),
         playerState: capturePlayerState(player),
-        worldEdits: serializeWorldEdits(scene),
         environment
-    });
+    };
+
+    if (includeWorldEdits) {
+        return updateWorldSave(id, {
+            ...runtimeState,
+            worldEdits: serializeWorldEdits(scene)
+        });
+    }
+
+    const lightweight = {
+        ...runtimeState,
+        environment: { ...environment }
+    };
+
+    localStorage.setItem(
+        worldRuntimeStorageKey(id),
+        JSON.stringify(lightweight)
+    );
+
+    // Keep the world list fresh without reading/parsing the potentially large
+    // canonical world payload on every autosave tick.
+    const index = readIndex();
+    const metadata = index.find(entry => entry?.id === id);
+    if (metadata) {
+        metadata.lastPlayedAt = lightweight.lastPlayedAt;
+        index.sort((a, b) =>
+            (b.lastPlayedAt || b.updatedAt || 0) -
+            (a.lastPlayedAt || a.updatedAt || 0)
+        );
+        writeIndex(index);
+    }
+
+    return lightweight;
 }
 
 export function importLegacyWorldIfNeeded() {

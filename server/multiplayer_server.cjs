@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const PORT = Number(process.env.MINECRAFT_MULTIPLAYER_PORT || 8787);
 const HOST = process.env.MINECRAFT_MULTIPLAYER_HOST || '0.0.0.0';
 const PROTOCOL_VERSION = 'pm-mp-3';
+const MAX_ROOM_PLAYERS = Math.max(2, Number(process.env.MINECRAFT_MAX_ROOM_PLAYERS) || 32);
+const MAX_FRAME_BYTES = Math.max(64 * 1024, Number(process.env.MINECRAFT_MAX_FRAME_BYTES) || 32 * 1024 * 1024);
+const MAX_CLIENT_BUFFER_BYTES = MAX_FRAME_BYTES + 64 * 1024;
 
 const rooms = new Map();
 const clients = new Set();
@@ -155,6 +158,15 @@ function removeFromRoom(client, reason = 'left') {
 }
 
 function joinRoom(client, room) {
+    if (!room.members.has(client.clientId) && room.members.size >= MAX_ROOM_PLAYERS) {
+        send(client, {
+            type: 'error',
+            code: 'ROOM_FULL',
+            message: `Sala cheia (${MAX_ROOM_PLAYERS} jogadores).`
+        });
+        return false;
+    }
+
     const kickExpiresAt = room.kicks.get(client.clientId) || 0;
     if (kickExpiresAt > Date.now()) {
         const remainingSeconds = Math.ceil((kickExpiresAt - Date.now()) / 1000);
@@ -431,6 +443,11 @@ function handleMessage(client, message) {
 }
 
 function consumeFrames(client, chunk) {
+    if (client.buffer.length + chunk.length > MAX_CLIENT_BUFFER_BYTES) {
+        closeClient(client, 1009, 'message too large');
+        return;
+    }
+
     client.buffer = Buffer.concat([client.buffer, chunk]);
 
     while (client.buffer.length >= 2) {
@@ -452,6 +469,11 @@ function consumeFrames(client, chunk) {
             if (big > BigInt(Number.MAX_SAFE_INTEGER)) return closeClient(client, 1009, 'frame too large');
             length = Number(big);
             offset = 10;
+        }
+
+        if (length > MAX_FRAME_BYTES) {
+            closeClient(client, 1009, 'frame too large');
+            return;
         }
 
         const maskLength = masked ? 4 : 0;

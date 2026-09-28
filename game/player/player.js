@@ -53,6 +53,47 @@ const JUMP_FORCE =
 const MAX_HEALTH =
     20;
 
+const MAX_HUNGER =
+    20;
+
+const HUNGER_EXHAUSTION_THRESHOLD =
+    4;
+
+const STARVATION_INTERVAL =
+    4;
+
+const REGEN_INTERVAL =
+    4;
+
+const FOOD_VALUES = new Map([
+    ['apple', [4, 2.4]],
+    ['bread', [5, 6]],
+    ['carrot', [3, 3.6]],
+    ['golden_carrot', [6, 14.4]],
+    ['potato', [1, 0.6]],
+    ['baked_potato', [5, 6]],
+    ['beef', [3, 1.8]],
+    ['cooked_beef', [8, 12.8]],
+    ['porkchop', [3, 1.8]],
+    ['cooked_porkchop', [8, 12.8]],
+    ['chicken', [2, 1.2]],
+    ['cooked_chicken', [6, 7.2]],
+    ['mutton', [2, 1.2]],
+    ['cooked_mutton', [6, 9.6]],
+    ['rabbit', [3, 1.8]],
+    ['cooked_rabbit', [5, 6]],
+    ['cod', [2, 0.4]],
+    ['cooked_cod', [5, 6]],
+    ['salmon', [2, 0.4]],
+    ['cooked_salmon', [6, 9.6]],
+    ['melon_slice', [2, 1.2]],
+    ['sweet_berries', [2, 0.4]],
+    ['glow_berries', [2, 0.4]],
+    ['cookie', [2, 0.4]],
+    ['pumpkin_pie', [8, 4.8]],
+    ['golden_apple', [4, 9.6]]
+]);
+
 const SAFE_FALL_DISTANCE =
     3;
 
@@ -110,6 +151,13 @@ function respawnPlayer(
             player.userData.maxHealth
         ) ||
         MAX_HEALTH;
+
+    player.userData.hunger =
+        Number(player.userData.maxHunger) || MAX_HUNGER;
+    player.userData.saturation = 5;
+    player.userData.hungerExhaustion = 0;
+    player.userData.regenTimer = 0;
+    player.userData.starvationTimer = 0;
 
     player.userData.velocityY =
         0;
@@ -231,6 +279,141 @@ export function applyPlayerDamage(
 
     return false;
 
+}
+
+export function tryFeedPlayer(
+    player,
+    itemType,
+    consumeItem
+) {
+    if (!player || player.userData.gameMode === 'creative') return false;
+
+    const food = FOOD_VALUES.get(String(itemType || '').toLowerCase());
+    if (!food) return false;
+
+    const maxHunger = Math.max(1, Number(player.userData.maxHunger) || MAX_HUNGER);
+    const currentHunger = Number.isFinite(Number(player.userData.hunger))
+        ? Number(player.userData.hunger)
+        : maxHunger;
+
+    if (currentHunger >= maxHunger) return false;
+    if (typeof consumeItem !== 'function' || !consumeItem()) return false;
+
+    const [nutrition, saturationGain] = food;
+    const nextHunger = Math.min(maxHunger, currentHunger + nutrition);
+    const currentSaturation = Number.isFinite(Number(player.userData.saturation))
+        ? Number(player.userData.saturation)
+        : 0;
+
+    player.userData.hunger = nextHunger;
+    player.userData.saturation = Math.min(
+        nextHunger,
+        Math.max(0, currentSaturation + saturationGain)
+    );
+
+    window.dispatchEvent(new CustomEvent('project-minecraft-player-eat', {
+        detail: {
+            itemType,
+            hunger: nextHunger,
+            maxHunger,
+            nutrition
+        }
+    }));
+
+    return true;
+}
+
+function addHungerExhaustion(player, amount) {
+    if (!player || player.userData.gameMode === 'creative') return;
+
+    let exhaustion = Math.max(0, Number(player.userData.hungerExhaustion) || 0);
+    exhaustion += Math.max(0, Number(amount) || 0);
+
+    while (exhaustion >= HUNGER_EXHAUSTION_THRESHOLD) {
+        exhaustion -= HUNGER_EXHAUSTION_THRESHOLD;
+
+        const saturation = Math.max(0, Number(player.userData.saturation) || 0);
+        if (saturation > 0) {
+            player.userData.saturation = Math.max(0, saturation - 1);
+            continue;
+        }
+
+        const hunger = Math.max(0, Number(player.userData.hunger) || 0);
+        player.userData.hunger = Math.max(0, hunger - 1);
+    }
+
+    player.userData.hungerExhaustion = exhaustion;
+}
+
+function updateSurvivalVitals(
+    player,
+    delta,
+    horizontalDistance,
+    sprinting,
+    jumped
+) {
+    const maxHunger = Math.max(1, Number(player.userData.maxHunger) || MAX_HUNGER);
+
+    if (player.userData.gameMode === 'creative') {
+        player.userData.hunger = maxHunger;
+        player.userData.saturation = Math.min(maxHunger, 5);
+        player.userData.hungerExhaustion = 0;
+        player.userData.regenTimer = 0;
+        player.userData.starvationTimer = 0;
+        return false;
+    }
+
+    if (!Number.isFinite(Number(player.userData.hunger))) {
+        player.userData.hunger = maxHunger;
+    }
+    if (!Number.isFinite(Number(player.userData.saturation))) {
+        player.userData.saturation = Math.min(maxHunger, 5);
+    }
+
+    const distance = Math.max(0, Number(horizontalDistance) || 0);
+    if (distance > 0) {
+        addHungerExhaustion(
+            player,
+            distance * (sprinting ? 0.03 : 0.006)
+        );
+    }
+    if (jumped) {
+        addHungerExhaustion(player, sprinting ? 0.18 : 0.08);
+    }
+
+    const hunger = Math.max(0, Number(player.userData.hunger) || 0);
+    const maxHealth = Math.max(1, Number(player.userData.maxHealth) || MAX_HEALTH);
+    const health = Math.max(0, Number(player.userData.health) || 0);
+
+    if (hunger >= 18 && health < maxHealth) {
+        player.userData.regenTimer = (Number(player.userData.regenTimer) || 0) + delta;
+        if (player.userData.regenTimer >= REGEN_INTERVAL) {
+            player.userData.regenTimer -= REGEN_INTERVAL;
+            player.userData.health = Math.min(maxHealth, health + 1);
+            addHungerExhaustion(player, 1.5);
+        }
+    }
+    else {
+        player.userData.regenTimer = 0;
+    }
+
+    if (hunger <= 0) {
+        player.userData.starvationTimer = (Number(player.userData.starvationTimer) || 0) + delta;
+        if (player.userData.starvationTimer >= STARVATION_INTERVAL) {
+            player.userData.starvationTimer -= STARVATION_INTERVAL;
+            return applyPlayerDamage(
+                player,
+                1,
+                'starvation',
+                { bypassArmor: true }
+            );
+        }
+    }
+    else {
+        player.userData.starvationTimer = 0;
+    }
+
+    return false;
 }
 
 function applyFallDamage(
@@ -841,6 +1024,13 @@ export function createPlayer(
         .health =
         MAX_HEALTH;
 
+    player.userData.maxHunger = MAX_HUNGER;
+    player.userData.hunger = MAX_HUNGER;
+    player.userData.saturation = 5;
+    player.userData.hungerExhaustion = 0;
+    player.userData.regenTimer = 0;
+    player.userData.starvationTimer = 0;
+
     player.userData
         .fallPeakY =
         player.position.y;
@@ -964,6 +1154,10 @@ export function updatePlayer(
             0.05
         );
 
+    const movementStartX = player.position.x;
+    const movementStartZ = player.position.z;
+    let jumpedThisFrame = false;
+
     let velocityY =
         Number(
             player.userData.velocityY
@@ -996,6 +1190,14 @@ export function updatePlayer(
     const creative =
         player.userData.gameMode ===
         'creative';
+
+    if (creative) {
+        player.userData.hunger = Number(player.userData.maxHunger) || MAX_HUNGER;
+        player.userData.saturation = 5;
+        player.userData.hungerExhaustion = 0;
+        player.userData.regenTimer = 0;
+        player.userData.starvationTimer = 0;
+    }
 
     if (
         creative &&
@@ -1290,6 +1492,7 @@ export function updatePlayer(
 
         velocityY = JUMP_FORCE;
         grounded = false;
+        jumpedThisFrame = true;
 
         playBlockSound(
             getGroundBlockType(
@@ -1501,6 +1704,23 @@ export function updatePlayer(
     player.userData.isCrouching = crouching;
     player.userData.isMoving = hasMoveInput;
     player.userData.isSprinting = sprinting;
+
+    const horizontalDistance = Math.hypot(
+        player.position.x - movementStartX,
+        player.position.z - movementStartZ
+    );
+
+    if (
+        updateSurvivalVitals(
+            player,
+            dt,
+            horizontalDistance,
+            sprinting,
+            jumpedThisFrame
+        )
+    ) {
+        return;
+    }
 
     const fluidAfter =
         samplePlayerFluidVolumes(
