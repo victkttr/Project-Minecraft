@@ -90,17 +90,18 @@ const STREAMING_CAPABILITY_BONUS =
         : SYSTEM_THREADS >= 8
             ? 1.12
             : 1;
-const STREAMING_FRAME_BUDGET_MOVING_MS = 2.8 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_FRAME_BUDGET_IDLE_MS = 7.5 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_IDLE_AFTER_MS = 150;
-const FULL_CAVE_STREAM_RADIUS_SQ = 9;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 4.2 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 10.5 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_IDLE_AFTER_MS = 120;
+const FULL_CAVE_STREAM_RADIUS_SQ = 4.84;
 const CAVE_UPGRADE_RADIUS_SQ = 6.25;
-const MAX_STREAM_STEPS_PER_FRAME = Math.round(28 * STREAMING_CAPABILITY_BONUS);
-const SURFACE_COLUMNS_PER_STEP = 8;
-const CAVE_DETAIL_COLUMNS_PER_STEP = 4;
-const CAVE_SURFACE_COLUMNS_PER_STEP = 8;
-const VISIBILITY_BLOCKS_PER_STEP = 512;
+const MAX_STREAM_STEPS_PER_FRAME = Math.round(46 * STREAMING_CAPABILITY_BONUS);
+const SURFACE_COLUMNS_PER_STEP = 16;
+const CAVE_DETAIL_COLUMNS_PER_STEP = 6;
+const CAVE_SURFACE_COLUMNS_PER_STEP = 12;
+const VISIBILITY_BLOCKS_PER_STEP = 1024;
 const UNLOAD_PADDING = 3;
+const MAX_UNLOADS_PER_FRAME = SYSTEM_THREADS >= 8 ? 2 : 1;
 
 const TREE_MIN_HEIGHT = 4;
 const TREE_MAX_HEIGHT = 6;
@@ -938,6 +939,7 @@ function ensureWorldStores(scene) {
     scene.userData.loadedTerrainChunks ??= new Set();
     scene.userData.generatingTerrainChunks ??= new Set();
     scene.userData.deferredUndergroundChunks ??= new Set();
+    scene.userData.chunkUnloadQueue ??= [];
     scene.userData.worldEditsByChunk ??= new Map();
     scene.userData.terrainProfileCache ??= new Map();
 
@@ -7584,25 +7586,34 @@ export function updateWorldStreaming(
             stateKey;
 
         const desired = [];
+        const hasMotionDirection =
+            Math.hypot(directionX, directionZ) > 0.15;
+        const prefetchRadius = radius + 1;
 
         for (
-            let dx = -radius;
-            dx <= radius;
+            let dx = -prefetchRadius;
+            dx <= prefetchRadius;
             dx++
         ) {
             for (
-                let dz = -radius;
-                dz <= radius;
+                let dz = -prefetchRadius;
+                dz <= prefetchRadius;
                 dz++
             ) {
-                if (
-                    dx * dx +
-                        dz * dz >
-                    (
-                        radius +
-                        0.75
-                    ) ** 2
-                ) {
+                const radialDistance = dx * dx + dz * dz;
+                const insideVisibleRadius =
+                    radialDistance <= (radius + 0.75) ** 2;
+                const forwardDot =
+                    dx * directionX + dz * directionZ;
+                const insideForwardPrefetch =
+                    hasMotionDirection &&
+                    radialDistance <= (prefetchRadius + 0.35) ** 2 &&
+                    forwardDot > 0.35;
+
+                // Keep one invisible ring pre-generated in front of movement.
+                // It becomes the visible edge after crossing the next chunk, so
+                // walking continuously does not expose an empty strip.
+                if (!insideVisibleRadius && !insideForwardPrefetch) {
                     continue;
                 }
 
@@ -7647,11 +7658,8 @@ export function updateWorldStreaming(
                     playerDx * playerDx +
                     playerDz * playerDz;
 
-                const forward =
-                    dx *
-                        directionX +
-                    dz *
-                        directionZ;
+                const forward = forwardDot;
+                const prefetchPenalty = insideVisibleRadius ? 0 : 5.5;
 
                 // Preserve a complete circular render radius, but schedule the
                 // chunks that can become visible/physical first.  This avoids
@@ -7675,7 +7683,8 @@ export function updateWorldStreaming(
                         distance * 0.72 +
                         playerDistance * 0.52 -
                         forward * 1.05 -
-                        nearPlayerBonus
+                        nearPlayerBonus +
+                        prefetchPenalty
                 });
             }
         }
@@ -7737,57 +7746,76 @@ export function updateWorldStreaming(
             chunksToUnload.length >
             0
         ) {
-            const affectedChunks =
-                new Map();
+            // Never unload an entire ring synchronously when the player crosses
+            // a chunk boundary.  That was the source of the periodic hitch seen
+            // while walking.  Queue the farthest chunks and retire only a tiny
+            // number per frame, preferably behind the direction of travel.
+            chunksToUnload.sort((a, b) => {
+                const adx = a.x - centerX;
+                const adz = a.z - centerZ;
+                const bdx = b.x - centerX;
+                const bdz = b.z - centerZ;
+                const aBehind = adx * directionX + adz * directionZ;
+                const bBehind = bdx * directionX + bdz * directionZ;
+                const aDistance = adx * adx + adz * adz;
+                const bDistance = bdx * bdx + bdz * bdz;
+                return (aBehind - bBehind) || (bDistance - aDistance);
+            });
 
-            for (
-                const chunk of
-                chunksToUnload
-            ) {
-                for (
-                    const [
-                        offsetX,
-                        offsetZ
-                    ] of [
-                        [1, 0],
-                        [-1, 0],
-                        [0, 1],
-                        [0, -1]
-                    ]
-                ) {
-                    const x =
-                        chunk.x +
-                        offsetX;
+            const known = new Set(
+                (scene.userData.chunkUnloadQueue || []).map(
+                    chunk => getChunkKey(chunk.x, chunk.z)
+                )
+            );
 
-                    const z =
-                        chunk.z +
-                        offsetZ;
-
-                    affectedChunks.set(
-                        getChunkKey(
-                            x,
-                            z
-                        ),
-                        {
-                            x,
-                            z
-                        }
-                    );
+            for (const chunk of chunksToUnload) {
+                const key = getChunkKey(chunk.x, chunk.z);
+                if (!known.has(key)) {
+                    scene.userData.chunkUnloadQueue.push(chunk);
+                    known.add(key);
                 }
+            }
+        }
+    }
 
-                unloadChunk(
-                    scene,
-                    blocks,
-                    chunk.x,
-                    chunk.z,
-                    false
-                );
+    const unloadQueue =
+        scene.userData.chunkUnloadQueue ||
+        [];
+
+    if (unloadQueue.length > 0) {
+        const affectedChunks = new Map();
+        let unloaded = 0;
+
+        while (
+            unloaded < MAX_UNLOADS_PER_FRAME &&
+            unloadQueue.length > 0
+        ) {
+            const chunk = unloadQueue.shift();
+            const dx = chunk.x - centerX;
+            const dz = chunk.z - centerZ;
+
+            // If the player doubled back before this queued unload happened,
+            // keep the chunk instead of creating a visible hole behind them.
+            if (
+                dx * dx + dz * dz <=
+                (radius + UNLOAD_PADDING) ** 2
+            ) {
+                continue;
             }
 
-            rebuildNeighborsAfterBatchUnload(
-                scene,
-                affectedChunks
-            );
+            for (const [offsetX, offsetZ] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                const x = chunk.x + offsetX;
+                const z = chunk.z + offsetZ;
+                affectedChunks.set(getChunkKey(x, z), { x, z });
+            }
+
+            if (unloadChunk(scene, blocks, chunk.x, chunk.z, false)) {
+                unloaded++;
+            }
+        }
+
+        if (unloaded > 0) {
+            rebuildNeighborsAfterBatchUnload(scene, affectedChunks);
         }
     }
 
@@ -7827,19 +7855,19 @@ export function updateWorldStreaming(
     // waiting we spend a little more time preloading.  Render quality and
     // visibility never change here.
     const framePressureScale =
-        recentFrameMs >= 25
-            ? 0.66
-            : recentFrameMs >= 20
-                ? 0.82
+        recentFrameMs >= 28
+            ? 0.72
+            : recentFrameMs >= 22
+                ? 0.88
                 : recentFrameMs <= 14.8
-                    ? 1.18
+                    ? 1.22
                     : 1;
 
     const queuePressureScale =
-        queue.length >= 20
-            ? 1.12
-            : queue.length >= 8
-                ? 1.06
+        queue.length >= 32
+            ? 1.26
+            : queue.length >= 12
+                ? 1.14
                 : 1;
 
     const frameBudget =
@@ -7847,8 +7875,8 @@ export function updateWorldStreaming(
             baseFrameBudget *
                 framePressureScale *
                 queuePressureScale,
-            idleLongEnough ? 4.5 : 2.2,
-            idleLongEnough ? 11.5 : 5.2
+            idleLongEnough ? 6.5 : 3.2,
+            idleLongEnough ? 13.5 : 6.4
         );
 
     const deadline =

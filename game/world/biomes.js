@@ -1540,8 +1540,8 @@ export function getClimateAt(
 
     const continentalnessRaw =
         signedNoise2D(
-            x * 0.00115,
-            z * 0.00115,
+            x * 0.00095,
+            z * 0.00095,
             {
                 octaves:
                     5,
@@ -1581,10 +1581,10 @@ export function getClimateAt(
     const temperature =
         clamp01(
             fbm2D(
-                x * 0.00135 +
+                x * 0.00110 +
                     47.2,
 
-                z * 0.00135 -
+                z * 0.00110 -
                     91.7,
 
                 {
@@ -1603,10 +1603,10 @@ export function getClimateAt(
     const humidity =
         clamp01(
             fbm2D(
-                x * 0.0014 -
+                x * 0.00112 -
                     18.5,
 
-                z * 0.0014 +
+                z * 0.00112 +
                     63.9,
 
                 {
@@ -1625,10 +1625,10 @@ export function getClimateAt(
     const erosion =
         clamp01(
             fbm2D(
-                x * 0.0017 +
+                x * 0.00135 +
                     13,
 
-                z * 0.0017 -
+                z * 0.00135 -
                     17,
 
                 {
@@ -1647,8 +1647,8 @@ export function getClimateAt(
     const peaks =
         clamp01(
             ridgeNoise2D(
-                x * 0.0022,
-                z * 0.0022,
+                x * 0.00155,
+                z * 0.00155,
                 {
                     octaves:
                         5,
@@ -1665,10 +1665,10 @@ export function getClimateAt(
     const weirdness =
         clamp01(
             fbm2D(
-                x * 0.0019 +
+                x * 0.00145 +
                     173,
 
-                z * 0.0019 -
+                z * 0.00145 -
                     219,
 
                 {
@@ -1687,10 +1687,10 @@ export function getClimateAt(
     const river =
         Math.abs(
             signedNoise2D(
-                x * 0.0033 +
+                x * 0.0026 +
                     311,
 
-                z * 0.0033 -
+                z * 0.0026 -
                     147,
 
                 {
@@ -1749,9 +1749,9 @@ export function getBiomeFromClimate(
     if (
         terrainHeight <=
             SEA_LEVEL +
-                2 &&
+                1 &&
         continentalness <
-            -0.12
+            -0.22
     ) {
 
         return BIOMES.beach;
@@ -1769,9 +1769,9 @@ export function getBiomeFromClimate(
                 46 ||
         (
             peaks >
-                0.80 &&
+                0.91 &&
             erosion <
-                0.48
+                0.36
         );
 
     if (veryHigh) {
@@ -1888,21 +1888,21 @@ export function getBiomeFromClimate(
 
     if (
         temperature <
-            0.48 &&
+            0.54 &&
         humidity >
-            0.40 &&
+            0.29 &&
         humidity <
-            0.76 &&
+            0.82 &&
         terrainHeight >
             SEA_LEVEL +
-                5 &&
+                4 &&
         terrainHeight <=
             SEA_LEVEL +
-                40 &&
+                44 &&
         weirdness >
-            0.18 &&
+            0.06 &&
         weirdness <
-            0.72
+            0.88
     ) {
 
         return BIOMES
@@ -1936,21 +1936,20 @@ export function getBiomeFromClimate(
 
         }
 
-        return BIOMES
-            .windswept_hills;
+        return BIOMES.taiga;
 
     }
 
     if (
         temperature >
-            0.62 &&
+            0.68 &&
         humidity <
-            0.40
+            0.30
     ) {
 
         if (
             weirdness >
-            0.64
+            0.70
         ) {
 
             return BIOMES
@@ -1958,15 +1957,19 @@ export function getBiomeFromClimate(
 
         }
 
-        return BIOMES.desert;
+        if (weirdness < 0.50) {
+            return BIOMES.desert;
+        }
+
+        return BIOMES.savanna;
 
     }
 
     if (
         temperature >
-            0.58 &&
+            0.56 &&
         humidity <
-            0.53
+            0.56
     ) {
 
         return BIOMES.savanna;
@@ -2125,8 +2128,8 @@ export function getTerrainProfile(
 
     const broad =
         fbm2D(
-            x * 0.00335,
-            z * 0.00335,
+            x * 0.00265,
+            z * 0.00265,
             {
                 octaves:
                     5,
@@ -2141,8 +2144,8 @@ export function getTerrainProfile(
 
     const detail =
         fbm2D(
-            x * 0.0135,
-            z * 0.0135,
+            x * 0.0105,
+            z * 0.0105,
             {
                 octaves:
                     3,
@@ -2157,10 +2160,10 @@ export function getTerrainProfile(
 
     const rolling =
         fbm2D(
-            x * 0.0068 +
+            x * 0.0050 +
                 71,
 
-            z * 0.0068 -
+            z * 0.0050 -
                 93,
 
             {
@@ -2177,8 +2180,8 @@ export function getTerrainProfile(
 
     const hills =
         ridgeNoise2D(
-            x * 0.0055,
-            z * 0.0055,
+            x * 0.0038,
+            z * 0.0038,
             {
                 octaves:
                     4,
@@ -2234,28 +2237,28 @@ export function getTerrainProfile(
             detail -
             0.5
         ) *
-        5 +
+        3 +
 
         (
             rolling -
             0.5
         ) *
-        10;
+        8;
 
     height +=
         Math.pow(
             climate.peaks,
-            2.75
+            2.10
         ) *
-        96 *
+        66 *
         mountainStrength;
 
     height +=
         Math.pow(
             hills,
-            2.35
+            2.10
         ) *
-        22 *
+        15 *
         inlandStrength *
         roughness;
 

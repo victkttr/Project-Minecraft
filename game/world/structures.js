@@ -16,10 +16,10 @@ const VILLAGE_REGION_SIZE =
     156;
 
 const VILLAGE_RADIUS =
-    80;
+    88;
 
 const VILLAGE_CHANCE =
-    0.46;
+    0.48;
 
 const LANDMARK_REGION_SIZE =
     128;
@@ -35,6 +35,14 @@ const villageRegionCache =
 
 const landmarkRegionCache =
     new Map();
+
+// Detailed villages span many chunks. Rebuilding the whole settlement for
+// every intersecting chunk was one of the biggest streaming spikes. Cache the
+// deterministic block plan once, then clip that plan into each chunk.
+const VILLAGE_BLUEPRINT_CACHE_LIMIT = 40;
+const LANDMARK_BLUEPRINT_CACHE_LIMIT = 64;
+const villageBlueprintCache = new Map();
+const landmarkBlueprintCache = new Map();
 
 const VILLAGE_PALETTES =
     Object.freeze({
@@ -6565,6 +6573,56 @@ function getVillagePlots(
             role: 'workshop',
             chimney: true,
             stoneLower: true
+        },
+
+        {
+            x: -72,
+            z: -18,
+            facing: 3,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: 2,
+            wing: true,
+            wingSide: 1,
+            stoneLower: true
+        },
+
+        {
+            x: 73,
+            z: -14,
+            facing: 1,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: variant === 1 ? 2 : 1,
+            wing: true,
+            wingSide: -1
+        },
+
+        {
+            x: -49,
+            z: 67,
+            facing: 2,
+            width: 9,
+            depth: 9,
+            role: 'library',
+            chimney: true,
+            stoneLower: true
+        },
+
+        {
+            x: 51,
+            z: 69,
+            facing: 2,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: 2,
+            stoneLower: true
         }
 
     ];
@@ -6990,6 +7048,50 @@ function buildVillage(
             [48, 7],
             [57, 13],
             [64, 22]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [-63, -4 + bend],
+            [-70, -10],
+            [-72, -18]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [64, 10],
+            [70, 0],
+            [73, -14]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [-27, 59],
+            [-38, 64],
+            [-49, 67]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [27, 61],
+            [39, 66],
+            [51, 69]
         ],
         0
     );
@@ -9615,6 +9717,76 @@ function buildLandmark(
 
 }
 
+function createStructureBlueprintWriter() {
+    const operations = [];
+    const protectedBlocks = new Set();
+    const profileCache = new Map();
+    const key = (x, y, z) => `${x},${y},${z}`;
+
+    return {
+        operations,
+        writer: {
+            set(x, y, z, blockType) {
+                operations.push({ op: 'set', x, y, z, blockType });
+                protectedBlocks.add(key(x, y, z));
+            },
+            clear(x, y, z) {
+                if (protectedBlocks.has(key(x, y, z))) return;
+                operations.push({ op: 'clear', x, y, z });
+            },
+            profile(x, z) {
+                const profileKey = `${x},${z}`;
+                if (!profileCache.has(profileKey)) {
+                    profileCache.set(profileKey, getTerrainProfile(x, z));
+                }
+                return profileCache.get(profileKey);
+            },
+            inside() {
+                return true;
+            }
+        }
+    };
+}
+
+function trimBlueprintCache(cache, limit) {
+    while (cache.size > limit) {
+        cache.delete(cache.keys().next().value);
+    }
+}
+
+function getVillageBlueprint(village) {
+    const key = `${village.x},${village.y},${village.z},${village.type},${village.variant},${village.rotation || 0}`;
+    if (villageBlueprintCache.has(key)) return villageBlueprintCache.get(key);
+
+    const blueprint = createStructureBlueprintWriter();
+    buildVillage(blueprint.writer, village);
+    villageBlueprintCache.set(key, blueprint.operations);
+    trimBlueprintCache(villageBlueprintCache, VILLAGE_BLUEPRINT_CACHE_LIMIT);
+    return blueprint.operations;
+}
+
+function getLandmarkBlueprint(landmark) {
+    const key = `${landmark.x},${landmark.y},${landmark.z},${landmark.type},${landmark.variant || 0},${landmark.rotation || 0}`;
+    if (landmarkBlueprintCache.has(key)) return landmarkBlueprintCache.get(key);
+
+    const blueprint = createStructureBlueprintWriter();
+    buildLandmark(blueprint.writer, landmark);
+    landmarkBlueprintCache.set(key, blueprint.operations);
+    trimBlueprintCache(landmarkBlueprintCache, LANDMARK_BLUEPRINT_CACHE_LIMIT);
+    return blueprint.operations;
+}
+
+function applyStructureBlueprint(writer, operations) {
+    for (const operation of operations) {
+        if (operation.op === 'set') {
+            writer.set(operation.x, operation.y, operation.z, operation.blockType);
+        }
+        else {
+            writer.clear(operation.x, operation.y, operation.z);
+        }
+    }
+}
+
 export function generateStructuresForChunk({
     chunkX,
     chunkZ,
@@ -9671,9 +9843,9 @@ export function generateStructuresForChunk({
         of villages
     ) {
 
-        buildVillage(
+        applyStructureBlueprint(
             writer,
-            village
+            getVillageBlueprint(village)
         );
 
         if (
@@ -9707,9 +9879,9 @@ export function generateStructuresForChunk({
         of landmarks
     ) {
 
-        buildLandmark(
+        applyStructureBlueprint(
             writer,
-            landmark
+            getLandmarkBlueprint(landmark)
         );
 
         if (

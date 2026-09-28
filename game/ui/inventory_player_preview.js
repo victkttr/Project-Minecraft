@@ -118,6 +118,11 @@ export function createInventoryPlayerPreview() {
     function setActive(value) {
         active = Boolean(value);
         canvas.classList.toggle('active', active);
+        // Keep the preview renderer from bleeding over the creative catalog
+        // after changing tabs. The canvas is explicitly hidden whenever the
+        // inventory-player tab is not active.
+        canvas.hidden = !active;
+        canvas.style.display = active ? '' : 'none';
         if (active) renderNow();
     }
 

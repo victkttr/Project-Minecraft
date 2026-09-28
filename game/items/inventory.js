@@ -1877,6 +1877,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
 
         creativeInventoryView.hidden = !inventoryTab;
+        creativePlayerPreviewHost.hidden = !inventoryTab;
         creativeCatalogEl.hidden = inventoryTab;
         creativeHotbar.hidden = inventoryTab;
         creativeTitle.closest('.mc-creative-toolbar').hidden = inventoryTab;
