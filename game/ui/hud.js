@@ -1594,11 +1594,16 @@ export function setupHUD({
                 ) || 20
             );
 
+        const rawHunger =
+            Number(
+                player.userData.hunger
+            );
+
         const hunger =
             THREE.MathUtils.clamp(
-                Number(
-                    player.userData.hunger
-                ) || maxHunger,
+                Number.isFinite(rawHunger)
+                    ? rawHunger
+                    : maxHunger,
                 0,
                 maxHunger
             );
