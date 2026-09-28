@@ -244,6 +244,52 @@ function getChunkCenter(chunkX, chunkZ) {
     };
 }
 
+function wrapAngle(angle) {
+    let value = angle;
+    while (value > Math.PI) value -= Math.PI * 2;
+    while (value < -Math.PI) value += Math.PI * 2;
+    return value;
+}
+
+function dampAngle(current, target, response, delta) {
+    const alpha = 1 - Math.exp(-Math.max(0, response) * Math.max(0, delta));
+    return current + wrapAngle(target - current) * alpha;
+}
+
+function hasLineOfSight(blockMap, from, to) {
+    if (!(blockMap instanceof Map)) return false;
+
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance <= 0.001) return true;
+
+    const stepLength = 0.42;
+    const steps = Math.min(72, Math.max(2, Math.ceil(distance / stepLength)));
+
+    // Skip the first/last sample so the mob's own occupied cell and the
+    // player's occupied cell do not count as occluders.
+    for (let index = 1; index < steps; index++) {
+        const t = index / steps;
+        const x = from.x + dx * t;
+        const y = from.y + dy * t;
+        const z = from.z + dz * t;
+        const type = getBlockType(blockMap, Math.round(x), Math.round(y), Math.round(z));
+        const id = String(type || '');
+        const visuallyThin = (
+            id.endsWith('_leaves') ||
+            id.includes('glass') ||
+            id.includes('pane') ||
+            id === 'tall_grass' ||
+            id === 'short_grass'
+        );
+        if (isBlockSolid(type) && !visuallyThin) return false;
+    }
+
+    return true;
+}
+
 export function createMobSystem({ scene, player, enabled = true } = {}) {
     const entries = [];
     const naturalChunkNextAttempt = new Map();
@@ -269,6 +315,127 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             `${entry.species}.${soundName}`,
             { volume, pitch }
         );
+    }
+
+    function alertNearbyHostiles(source, radius, memorySeconds) {
+        const radiusSq = Math.max(0, radius) ** 2;
+        for (const other of entries) {
+            if (
+                other === source ||
+                other.dead ||
+                other.spawnFamily !== 'hostile'
+            ) {
+                continue;
+            }
+
+            const dx = other.model.position.x - source.model.position.x;
+            const dz = other.model.position.z - source.model.position.z;
+            if (dx * dx + dz * dz > radiusSq) continue;
+
+            other.aggroUntil = Math.max(
+                other.aggroUntil || 0,
+                elapsed + Math.max(1, memorySeconds * 0.72)
+            );
+            other.lastSeenX = player.position.x;
+            other.lastSeenY = player.position.y;
+            other.lastSeenZ = player.position.z;
+        }
+    }
+
+    function getHostileSeparation(entry, radius = 1.25) {
+        let x = 0;
+        let z = 0;
+        const radiusSq = radius * radius;
+
+        for (const other of entries) {
+            if (
+                other === entry ||
+                other.dead ||
+                other.spawnFamily !== 'hostile'
+            ) {
+                continue;
+            }
+
+            const dx = entry.model.position.x - other.model.position.x;
+            const dz = entry.model.position.z - other.model.position.z;
+            const distSq = dx * dx + dz * dz;
+            if (distSq <= 0.0001 || distSq >= radiusSq) continue;
+
+            const distance = Math.sqrt(distSq);
+            const strength = (1 - distance / radius) / Math.max(0.2, distance);
+            x += dx * strength;
+            z += dz * strength;
+        }
+
+        return { x, z };
+    }
+
+    function findSteeredMove(entry, desiredHeading, stepDistance, targetX, targetZ, blockMap) {
+        const probeDistance = Math.max(stepDistance, 0.42);
+
+        const evaluate = offset => {
+            const heading = desiredHeading + offset;
+            const probeX = entry.model.position.x - Math.sin(heading) * probeDistance;
+            const probeZ = entry.model.position.z - Math.cos(heading) * probeDistance;
+            const probeY = findGround(blockMap, probeX, probeZ, entry.model.position.y + 0.65);
+
+            if (
+                probeY == null ||
+                Math.abs(probeY - entry.model.position.y) > 1.05 ||
+                !canOccupy(blockMap, probeX, probeY, probeZ, entry.definition.collisionBox) ||
+                !isDryMobSpace(blockMap, probeX, probeY, probeZ)
+            ) {
+                return null;
+            }
+
+            const nx = entry.model.position.x - Math.sin(heading) * stepDistance;
+            const nz = entry.model.position.z - Math.cos(heading) * stepDistance;
+            const groundY = findGround(blockMap, nx, nz, entry.model.position.y + 0.65);
+            if (
+                groundY == null ||
+                Math.abs(groundY - entry.model.position.y) > 1.05 ||
+                !canOccupy(blockMap, nx, groundY, nz, entry.definition.collisionBox) ||
+                !isDryMobSpace(blockMap, nx, groundY, nz)
+            ) {
+                return null;
+            }
+
+            const targetDistance = Math.hypot(targetX - probeX, targetZ - probeZ);
+            const turnCost = Math.abs(offset) * 0.34;
+            const heightCost = Math.abs(probeY - entry.model.position.y) * 0.18;
+            return {
+                x: nx,
+                y: groundY,
+                z: nz,
+                heading,
+                score: targetDistance + turnCost + heightCost
+            };
+        };
+
+        // Open terrain is the common case. Avoid probing every side path
+        // unless the route directly ahead is actually obstructed.
+        const direct = evaluate(0);
+        if (direct) return direct;
+
+        const sign = entry.avoidanceSign || 1;
+        const offsets = [
+            sign * 0.42,
+            -sign * 0.42,
+            sign * 0.78,
+            -sign * 0.78,
+            sign * 1.16,
+            -sign * 1.16
+        ];
+
+        let best = null;
+        for (const offset of offsets) {
+            const candidate = evaluate(offset);
+            if (candidate && (!best || candidate.score < best.score)) {
+                best = candidate;
+            }
+        }
+
+        return best;
     }
 
     function trackNaturalEntry(entry, chunkKey) {
@@ -404,8 +571,24 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             deathTimer: 0,
             nextGrazeAt: elapsed + 7 + ((serial * 1.73) % 11),
             nextAttackAt: elapsed + 0.9 + ((serial * 0.61) % 1.2),
+            attackState: 'idle',
+            attackStartedAt: 0,
+            attackImpactAt: 0,
+            attackDamageAt: 0,
+            attackStrikeEndAt: 0,
+            attackEndAt: 0,
+            attackDamageApplied: false,
             nextAmbientSoundAt: elapsed + 5 + ((serial * 2.13) % 8),
             aggroUntil: 0,
+            nextSenseAt: elapsed + ((serial * 0.13) % 0.28),
+            canSeeTarget: false,
+            lastSeenX: x,
+            lastSeenY: y,
+            lastSeenZ: z,
+            desiredHeading: model.rotation.y,
+            moveSpeedCurrent: 0,
+            avoidanceSign: serial % 2 === 0 ? 1 : -1,
+            blockedTime: 0,
             textureVariantIndex: resolvedVariantIndex
         };
 
@@ -948,6 +1131,339 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         }
     }
 
+    function updateHostileEntry(entry, safeDelta, blockMap) {
+        const { model, definition } = entry;
+        const behavior = definition.behavior || {};
+        const canTargetPlayer = player?.userData?.gameMode !== 'creative';
+        const detectionRange = Math.max(2, Number(behavior.detectionRange) || 18);
+        const hearingRange = Math.max(0, Number(behavior.hearingRange) || 0);
+        const leashRange = Math.max(detectionRange, Number(behavior.leashRange) || 34);
+        const memorySeconds = Math.max(1, Number(behavior.targetMemorySeconds) || 5);
+        const attackRange = Math.max(1, Number(behavior.attackRange) || 1.6);
+        const attackInterval = Math.max(0.5, Number(behavior.attackInterval) || 3);
+        const attackWindup = Math.max(0.12, Number(behavior.attackWindup) || 0.34);
+        const attackRecover = Math.max(0.18, Number(behavior.attackRecover) || 0.46);
+        const groupAlertRange = Math.max(0, Number(behavior.groupAlertRange) || 0);
+
+        let distanceToPlayer = model.position.distanceTo(player.position);
+
+        if (
+            distanceToPlayer <= 28 &&
+            elapsed >= (entry.nextAmbientSoundAt || 0)
+        ) {
+            const proximity = THREE.MathUtils.clamp(1 - (distanceToPlayer / 30), 0.15, 1);
+            playMobSound(
+                entry,
+                'ambient',
+                {
+                    volume: 0.46 * proximity,
+                    pitch: 0.94 + ((entry.phase % 1) * 0.12)
+                }
+            );
+            entry.nextAmbientSoundAt = elapsed + 9 + ((entry.phase * 4.17) % 9);
+        }
+
+        if (canTargetPlayer && elapsed >= (entry.nextSenseAt || 0)) {
+            const wasAggro = (entry.aggroUntil || 0) > elapsed;
+            const eyeFrom = {
+                x: model.position.x,
+                y: model.position.y + (definition.eyeHeight || 1.5),
+                z: model.position.z
+            };
+            const eyeTo = {
+                x: player.position.x,
+                y: player.position.y + 1.45,
+                z: player.position.z
+            };
+
+            entry.canSeeTarget = (
+                distanceToPlayer <= detectionRange &&
+                hasLineOfSight(blockMap, eyeFrom, eyeTo)
+            );
+
+            const heardTarget = hearingRange > 0 && distanceToPlayer <= hearingRange;
+            if (entry.canSeeTarget || heardTarget) {
+                entry.aggroUntil = elapsed + memorySeconds;
+                entry.lastSeenX = player.position.x;
+                entry.lastSeenY = player.position.y;
+                entry.lastSeenZ = player.position.z;
+
+                if (
+                    !wasAggro &&
+                    groupAlertRange > 0 &&
+                    elapsed >= (entry.nextGroupAlertAt || 0)
+                ) {
+                    alertNearbyHostiles(entry, groupAlertRange, memorySeconds);
+                    entry.nextGroupAlertAt = elapsed + 2.5;
+                }
+            }
+
+            entry.nextSenseAt = elapsed + 0.18 + ((entry.phase * 0.071) % 0.12);
+        }
+
+        if (!canTargetPlayer || distanceToPlayer > leashRange) {
+            entry.aggroUntil = 0;
+            entry.canSeeTarget = false;
+        }
+
+        const chasingPlayer = (
+            canTargetPlayer &&
+            (entry.aggroUntil || 0) > elapsed &&
+            distanceToPlayer <= leashRange
+        );
+
+        if (!chasingPlayer && elapsed >= (entry.nextLookAt || 0)) {
+            entry.idleLookYaw = Math.sin(entry.phase * 2.17 + elapsed) * 0.34;
+            entry.nextLookAt = elapsed + 1.6 + ((entry.phase * 1.91) % 2.8);
+        }
+
+        if (chasingPlayer && entry.canSeeTarget) {
+            entry.lastSeenX = player.position.x;
+            entry.lastSeenY = player.position.y;
+            entry.lastSeenZ = player.position.z;
+        }
+
+        const targetX = chasingPlayer ? entry.lastSeenX : entry.homeX;
+        const targetZ = chasingPlayer ? entry.lastSeenZ : entry.homeZ;
+        let desiredX = targetX - model.position.x;
+        let desiredZ = targetZ - model.position.z;
+
+        if (chasingPlayer) {
+            const separation = getHostileSeparation(entry, 1.35);
+            desiredX += separation.x * 0.95;
+            desiredZ += separation.z * 0.95;
+        }
+
+        const targetPlanarDistance = Math.hypot(desiredX, desiredZ);
+        if (targetPlanarDistance > 0.001) {
+            entry.desiredHeading = Math.atan2(-desiredX, -desiredZ);
+        }
+
+        if (!chasingPlayer && elapsed >= entry.nextTurnAt) {
+            const homeDx = entry.homeX - model.position.x;
+            const homeDz = entry.homeZ - model.position.z;
+            const homeDistance = Math.hypot(homeDx, homeDz);
+
+            if (homeDistance > 11) {
+                entry.desiredHeading = Math.atan2(-homeDx, -homeDz);
+            }
+            else {
+                entry.desiredHeading = wrapAngle(
+                    (entry.desiredHeading || entry.heading) +
+                    Math.sin(entry.phase + elapsed * 0.61) * 1.15
+                );
+            }
+            entry.nextTurnAt = elapsed + 2.2 + ((entry.phase * 1.17) % 2.5);
+        }
+
+        const headingToPlayer = Math.atan2(
+            -(player.position.x - model.position.x),
+            -(player.position.z - model.position.z)
+        );
+
+        if (
+            chasingPlayer &&
+            entry.attackState === 'idle' &&
+            distanceToPlayer <= attackRange &&
+            elapsed >= (entry.nextAttackAt || 0)
+        ) {
+            entry.attackState = 'windup';
+            entry.attackStartedAt = elapsed;
+            entry.attackImpactAt = elapsed + attackWindup;
+            entry.attackDamageAt = entry.attackImpactAt + 0.08;
+            entry.attackStrikeEndAt = entry.attackImpactAt + 0.14;
+            entry.attackEndAt = entry.attackStrikeEndAt + attackRecover;
+            entry.attackDamageApplied = false;
+            entry.nextAttackAt = elapsed + attackInterval;
+            entry.desiredHeading = headingToPlayer;
+        }
+
+        if (entry.attackState !== 'idle') {
+            entry.desiredHeading = headingToPlayer;
+
+            if (
+                entry.attackState === 'windup' &&
+                elapsed >= entry.attackImpactAt
+            ) {
+                entry.attackState = 'strike';
+            }
+
+            if (
+                entry.attackState === 'strike' &&
+                !entry.attackDamageApplied &&
+                elapsed >= entry.attackDamageAt
+            ) {
+                const impactDistance = model.position.distanceTo(player.position);
+                const facingError = Math.abs(wrapAngle(headingToPlayer - model.rotation.y));
+                const impactHasLine = hasLineOfSight(
+                    blockMap,
+                    {
+                        x: model.position.x,
+                        y: model.position.y + (definition.eyeHeight || 1.5),
+                        z: model.position.z
+                    },
+                    {
+                        x: player.position.x,
+                        y: player.position.y + 1.25,
+                        z: player.position.z
+                    }
+                );
+
+                if (
+                    canTargetPlayer &&
+                    impactDistance <= attackRange + 0.34 &&
+                    facingError <= 1.0 &&
+                    impactHasLine
+                ) {
+                    playMobSound(entry, 'attack', { volume: 0.64 });
+                    applyPlayerDamage(
+                        player,
+                        Math.max(1, Number(behavior.attackDamage) || 3),
+                        'mob',
+                        { mob: entry.species, attackerId: entry.id }
+                    );
+                }
+
+                entry.attackDamageApplied = true;
+            }
+
+            if (
+                entry.attackState === 'strike' &&
+                elapsed >= entry.attackStrikeEndAt
+            ) {
+                entry.attackState = 'recover';
+            }
+
+            if (
+                entry.attackState === 'recover' &&
+                elapsed >= entry.attackEndAt
+            ) {
+                entry.attackState = 'idle';
+                entry.attackDamageApplied = false;
+            }
+        }
+
+        const attacking = entry.attackState !== 'idle';
+        const shouldChaseMove = chasingPlayer && !attacking && distanceToPlayer > attackRange * 0.88;
+        const shouldWander = (
+            !chasingPlayer &&
+            !attacking &&
+            model.position.distanceTo(player.position) < 72 &&
+            Math.sin(elapsed * 0.43 + entry.phase) > -0.18
+        );
+        const shouldWalk = shouldChaseMove || shouldWander;
+        entry.walking = shouldWalk;
+
+        const baseSpeed = definition.moveSpeed || 0.6;
+        const desiredSpeed = shouldChaseMove
+            ? baseSpeed * (distanceToPlayer > 8 ? 1.08 : 0.94)
+            : (shouldWander ? baseSpeed * 0.48 : 0);
+        const speedResponse = desiredSpeed > entry.moveSpeedCurrent ? 4.4 : 6.8;
+        const speedAlpha = 1 - Math.exp(-speedResponse * safeDelta);
+        entry.moveSpeedCurrent += (desiredSpeed - entry.moveSpeedCurrent) * speedAlpha;
+
+        entry.heading = dampAngle(
+            entry.heading,
+            entry.desiredHeading || entry.heading,
+            chasingPlayer ? 6.6 : 2.5,
+            safeDelta
+        );
+
+        let actualSpeed = 0;
+        if (entry.moveSpeedCurrent > 0.02) {
+            const movementTargetX = chasingPlayer
+                ? targetX
+                : model.position.x - Math.sin(entry.heading) * 5;
+            const movementTargetZ = chasingPlayer
+                ? targetZ
+                : model.position.z - Math.cos(entry.heading) * 5;
+            const move = findSteeredMove(
+                entry,
+                entry.heading,
+                entry.moveSpeedCurrent * safeDelta,
+                movementTargetX,
+                movementTargetZ,
+                blockMap
+            );
+
+            if (move) {
+                model.position.set(move.x, move.y, move.z);
+                entry.heading = dampAngle(entry.heading, move.heading, 10, safeDelta);
+                entry.blockedTime = Math.max(0, (entry.blockedTime || 0) - safeDelta * 2);
+                actualSpeed = entry.moveSpeedCurrent;
+            }
+            else {
+                entry.blockedTime = (entry.blockedTime || 0) + safeDelta;
+                entry.moveSpeedCurrent *= Math.exp(-8 * safeDelta);
+
+                if (entry.blockedTime > 0.42) {
+                    entry.avoidanceSign *= -1;
+                    entry.desiredHeading = wrapAngle(
+                        entry.desiredHeading + entry.avoidanceSign * 0.92
+                    );
+                    entry.blockedTime = 0;
+                }
+            }
+        }
+
+        model.rotation.y = dampAngle(
+            model.rotation.y,
+            entry.heading,
+            attacking ? 11.5 : 7.8,
+            safeDelta
+        );
+
+        distanceToPlayer = model.position.distanceTo(player.position);
+        const toPlayer = new THREE.Vector3().subVectors(player.position, model.position);
+        const localTargetYaw = THREE.MathUtils.clamp(
+            Math.atan2(-toPlayer.x, -toPlayer.z) - model.rotation.y,
+            -0.72,
+            0.72
+        );
+        const vertical = (player.position.y + 1.45) - (model.position.y + definition.eyeHeight);
+        const lookPitch = THREE.MathUtils.clamp(
+            -Math.atan2(vertical, Math.max(1.2, Math.hypot(toPlayer.x, toPlayer.z))),
+            -0.45,
+            0.45
+        );
+
+        let attackProgress = 0;
+        if (entry.attackState === 'windup') {
+            attackProgress = THREE.MathUtils.clamp(
+                (elapsed - entry.attackStartedAt) / attackWindup,
+                0,
+                1
+            );
+        }
+        else if (entry.attackState === 'strike') {
+            attackProgress = THREE.MathUtils.clamp(
+                (elapsed - entry.attackImpactAt) / Math.max(0.01, entry.attackStrikeEndAt - entry.attackImpactAt),
+                0,
+                1
+            );
+        }
+        else if (entry.attackState === 'recover') {
+            attackProgress = THREE.MathUtils.clamp(
+                (elapsed - entry.attackStrikeEndAt) / attackRecover,
+                0,
+                1
+            );
+        }
+
+        updateMobModelAnimation(model, {
+            delta: safeDelta,
+            time: elapsed + entry.phase,
+            walking: entry.walking && actualSpeed > 0,
+            speed: actualSpeed,
+            headYaw: chasingPlayer ? localTargetYaw : entry.idleLookYaw,
+            headPitch: chasingPlayer ? lookPitch : 0,
+            grazing: false,
+            aggressive: chasingPlayer,
+            attackState: entry.attackState,
+            attackProgress
+        });
+    }
+
     function update(delta) {
         if (!enabled) return;
         const safeDelta = Math.min(0.05, Math.max(0, Number(delta) || 0));
@@ -979,6 +1495,12 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             else if (Math.abs(model.rotation.z) > 0.0001) {
                 model.rotation.z = 0;
             }
+
+            if (definition.behavior?.type === 'hostile') {
+                updateHostileEntry(entry, safeDelta, blockMap);
+                continue;
+            }
+
             const behavior = definition.behavior || null;
             const isHostile = behavior?.type === 'hostile';
             const canTargetPlayer = player?.userData?.gameMode !== 'creative';

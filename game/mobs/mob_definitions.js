@@ -120,14 +120,19 @@ export const MOB_DEFINITIONS = Object.freeze({
         modelGroundY: 24,
         collisionBox: { width: 0.62, height: 1.85, depth: 0.62 },
         eyeHeight: 1.62,
-        moveSpeed: 0.56,
+        moveSpeed: 0.62,
         behavior: Object.freeze({
             type: 'hostile',
-            detectionRange: 18,
-            leashRange: 34,
-            attackRange: 1.6,
+            detectionRange: 22,
+            hearingRange: 6,
+            leashRange: 38,
+            targetMemorySeconds: 6.5,
+            attackRange: 1.65,
             attackInterval: 3.0,
+            attackWindup: 0.34,
+            attackRecover: 0.46,
             attackDamage: 3,
+            groupAlertRange: 9,
             groupSizeMin: 1,
             groupSizeMax: 3
         }),
@@ -154,7 +159,7 @@ export const MOB_DEFINITIONS = Object.freeze({
                 ]
             }
         },
-        animationSet: { type: 'humanoid', legAmplitude: 0.58, walkRate: 5.2, armSwing: 0.72 }
+        animationSet: { type: 'humanoid', legAmplitude: 0.48, walkRate: 4.6, armSwing: 0.42, zombieArms: true }
     }),
 
     chicken: Object.freeze({

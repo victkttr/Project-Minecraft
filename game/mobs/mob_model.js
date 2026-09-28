@@ -241,7 +241,10 @@ export function updateMobModelAnimation(root, {
     speed = 0,
     headYaw = 0,
     headPitch = 0,
-    grazing = false
+    grazing = false,
+    aggressive = false,
+    attackState = 'idle',
+    attackProgress = 0
 } = {}) {
     const definition = root?.userData?.mobDefinition;
     const bones = root?.userData?.bones;
@@ -264,10 +267,77 @@ export function updateMobModelAnimation(root, {
     setX('rightLeg', -swing);
 
     if (animation.type === 'humanoid') {
-        const armSwing = (animation.armSwing || 0.72) * Math.min(1, Math.max(0.25, speed || 0.25));
+        const motion = Math.min(1, Math.max(0.25, speed || 0.25));
+        const armSwing = (animation.armSwing || 0.72) * motion;
         const armWave = walking ? Math.cos(time * rate) * armSwing : 0;
-        setX('rightArm', -armWave);
-        setX('leftArm', armWave);
+
+        if (animation.zombieArms) {
+            const baseForward = aggressive ? 0.96 : 0.22;
+            const walkAmount = walking ? armWave * 0.42 : 0;
+            const upperBob = walking
+                ? Math.sin(time * rate * 2) * 0.022
+                : 0;
+            let rightArm = baseForward - walkAmount;
+            let leftArm = baseForward + walkAmount;
+            let bodyLean = walking ? 0.035 + Math.sin(time * rate * 2) * 0.018 : 0;
+            let bodyTwist = walking ? Math.sin(time * rate) * 0.055 : 0;
+            let headAttackPitch = 0;
+
+            const t = THREE.MathUtils.clamp(attackProgress, 0, 1);
+            const eased = t * t * (3 - 2 * t);
+
+            if (attackState === 'windup') {
+                // Readable anticipation: shoulders pull back and the torso
+                // recoils slightly before the actual hit frame.
+                rightArm = THREE.MathUtils.lerp(baseForward, -0.42, eased);
+                leftArm = THREE.MathUtils.lerp(baseForward, 0.34, eased);
+                bodyLean = THREE.MathUtils.lerp(bodyLean, -0.08, eased);
+                bodyTwist = THREE.MathUtils.lerp(bodyTwist, -0.18, eased);
+                headAttackPitch = -0.08 * eased;
+            }
+            else if (attackState === 'strike') {
+                // Fast lunge.  Both arms snap forward for a very obvious
+                // attack silhouette instead of dealing invisible contact damage.
+                const strikeEase = 1 - Math.pow(1 - t, 3);
+                rightArm = THREE.MathUtils.lerp(-0.42, 1.62, strikeEase);
+                leftArm = THREE.MathUtils.lerp(0.34, 1.42, strikeEase);
+                bodyLean = THREE.MathUtils.lerp(-0.08, 0.17, strikeEase);
+                bodyTwist = THREE.MathUtils.lerp(-0.18, 0.10, strikeEase);
+                headAttackPitch = THREE.MathUtils.lerp(-0.08, 0.16, strikeEase);
+            }
+            else if (attackState === 'recover') {
+                const recoverEase = 1 - Math.pow(1 - t, 2);
+                rightArm = THREE.MathUtils.lerp(1.62, baseForward, recoverEase);
+                leftArm = THREE.MathUtils.lerp(1.42, baseForward, recoverEase);
+                bodyLean = THREE.MathUtils.lerp(0.17, 0, recoverEase);
+                bodyTwist = THREE.MathUtils.lerp(0.10, 0, recoverEase);
+                headAttackPitch = THREE.MathUtils.lerp(0.16, 0, recoverEase);
+            }
+
+            setX('rightArm', rightArm);
+            setX('leftArm', leftArm);
+
+            if (bones.body) {
+                bones.body.rotation.x += (bodyLean - bones.body.rotation.x) * smooth;
+                bones.body.rotation.y += (bodyTwist - bones.body.rotation.y) * smooth;
+            }
+
+            for (const name of ['body', 'rightArm', 'leftArm']) {
+                const bone = bones[name];
+                const baseY = bone?.userData?.basePosition?.y;
+                if (bone && Number.isFinite(baseY)) {
+                    bone.position.y += ((baseY + upperBob) - bone.position.y) * smooth;
+                }
+            }
+
+            root.rotation.x += (bodyLean * 0.34 - root.rotation.x) * smooth;
+            root.userData.mobHeadAttackPitch = headAttackPitch;
+            root.userData.mobUpperBob = upperBob;
+        }
+        else {
+            setX('rightArm', -armWave);
+            setX('leftArm', armWave);
+        }
     }
 
     if (bones.leftWing) bones.leftWing.rotation.z = walking ? 0.18 + Math.sin(time * rate * 1.3) * 0.16 : 0.08;
@@ -278,13 +348,19 @@ export function updateMobModelAnimation(root, {
         const vanillaGraze = grazing && definition.id === 'sheep';
         const pitch = vanillaGraze
             ? -0.92
-            : THREE.MathUtils.clamp(headPitch, -0.55, 0.55);
+            : THREE.MathUtils.clamp(
+                headPitch + (Number(root.userData.mobHeadAttackPitch) || 0),
+                -0.55,
+                0.55
+            );
         bones.head.rotation.y += ((vanillaGraze ? 0 : yaw) - bones.head.rotation.y) * smooth;
         bones.head.rotation.x += (pitch - bones.head.rotation.x) * smooth;
 
         const baseY = bones.head.userData?.basePosition?.y;
         if (Number.isFinite(baseY)) {
-            const targetY = vanillaGraze ? baseY - 0.24 : baseY;
+            const targetY = vanillaGraze
+                ? baseY - 0.24
+                : baseY + (Number(root.userData.mobUpperBob) || 0);
             bones.head.position.y += (targetY - bones.head.position.y) * smooth;
         }
     }
