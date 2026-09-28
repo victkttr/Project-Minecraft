@@ -90,18 +90,23 @@ const STREAMING_CAPABILITY_BONUS =
         : SYSTEM_THREADS >= 8
             ? 1.12
             : 1;
-const STREAMING_FRAME_BUDGET_MOVING_MS = 2.8 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_FRAME_BUDGET_IDLE_MS = 7.5 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_IDLE_AFTER_MS = 150;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 3.4 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 9.5 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_IDLE_AFTER_MS = 280;
 const FULL_CAVE_STREAM_RADIUS_SQ = 9;
 const CAVE_UPGRADE_RADIUS_SQ = 6.25;
-const STREAMING_LOOKAHEAD_BLOCKS = CHUNK_SIZE * 1.35;
-const MAX_STREAM_STEPS_PER_FRAME = Math.round(28 * STREAMING_CAPABILITY_BONUS);
-const SURFACE_COLUMNS_PER_STEP = 8;
-const CAVE_DETAIL_COLUMNS_PER_STEP = 4;
-const CAVE_SURFACE_COLUMNS_PER_STEP = 8;
-const VISIBILITY_BLOCKS_PER_STEP = 512;
+const MAX_STREAM_STEPS_PER_FRAME = Math.round(36 * STREAMING_CAPABILITY_BONUS);
+const SURFACE_COLUMNS_PER_STEP = 6;
+const CAVE_DETAIL_COLUMNS_PER_STEP = 3;
+const CAVE_SURFACE_COLUMNS_PER_STEP = 6;
+const VISIBILITY_BLOCKS_PER_STEP = 384;
 const UNLOAD_PADDING = 3;
+const STRUCTURE_OPERATIONS_PER_STEP = 120;
+
+let structureWorker = null;
+let structureWorkerFailed = false;
+let structureRequestSerial = 0;
+const structureWorkerRequests = new Map();
 
 const TREE_MIN_HEIGHT = 4;
 const TREE_MAX_HEIGHT = 6;
@@ -3772,87 +3777,14 @@ function shouldShowChunk(
         centerZ -
         playerPosition.z;
 
-    const distanceSq =
-        dx * dx +
-        dz * dz;
-
-    // Never cull the chunks immediately around the player. Besides avoiding
-    // visible pop-in, this keeps nearby collision/interaction visuals stable
-    // while the camera turns quickly.
-    const nearDistance =
-        Math.min(
-            maxDistance,
-            CHUNK_SIZE * 2.65
-        );
-
-    if (
-        distanceSq <=
-        nearDistance * nearDistance
-    ) {
-        return true;
-    }
-
-    const viewX =
-        Number(
-            scene.userData
-                .renderViewDirectionX
-        ) || 0;
-
-    const viewZ =
-        Number(
-            scene.userData
-                .renderViewDirectionZ
-        ) || 0;
-
-    const viewLength =
-        Math.hypot(
-            viewX,
-            viewZ
-        );
-
-    const chunkLength =
-        Math.sqrt(
-            distanceSq
-        ) || 1;
-
-    let distanceScale = 1;
-
-    if (
-        viewLength >
-        0.01
-    ) {
-        const facing =
-            (
-                dx *
-                    (viewX / viewLength) +
-                dz *
-                    (viewZ / viewLength)
-            ) /
-            chunkLength;
-
-        // Camera-aware distance culling: keep the full requested distance in
-        // front of the player, slightly reduce the sides, and aggressively
-        // trim far geometry behind the camera. The generous near ring above
-        // keeps this invisible during normal turns.
-        if (facing < -0.35) {
-            distanceScale = 0.58;
-        }
-        else if (facing < 0.15) {
-            distanceScale = 0.76;
-        }
-        else if (facing < 0.55) {
-            distanceScale = 0.90;
-        }
-    }
-
     const visibleDistance =
-        maxDistance *
-            distanceScale +
+        maxDistance +
         CHUNK_SIZE *
             Math.SQRT1_2;
 
     return (
-        distanceSq <=
+        dx * dx +
+            dz * dz <=
         visibleDistance *
             visibleDistance
     );
@@ -5756,6 +5688,221 @@ function generateCaveDetails(
 
 }
 
+function getStructureWorker() {
+    if (
+        structureWorkerFailed ||
+        typeof Worker === 'undefined'
+    ) {
+        return null;
+    }
+
+    if (structureWorker) {
+        return structureWorker;
+    }
+
+    try {
+        structureWorker = new Worker(
+            new URL(
+                './structure_worker.js',
+                import.meta.url
+            ),
+            {
+                type: 'module',
+                name: 'minecraft-structure-worker'
+            }
+        );
+
+        structureWorker.onmessage = event => {
+            const data = event?.data || {};
+            const request =
+                structureWorkerRequests.get(
+                    Number(data.id)
+                );
+
+            if (!request) {
+                return;
+            }
+
+            structureWorkerRequests.delete(
+                Number(data.id)
+            );
+
+            if (data.error) {
+                request.status = 'error';
+                request.error = data.error;
+                return;
+            }
+
+            request.status = 'ready';
+            request.operations =
+                Array.isArray(data.operations)
+                    ? data.operations
+                    : [];
+        };
+
+        structureWorker.onerror = error => {
+            console.warn(
+                '[WorldStreaming] Structure worker disabled; using main-thread fallback.',
+                error
+            );
+
+            structureWorkerFailed = true;
+
+            for (
+                const request
+                of structureWorkerRequests.values()
+            ) {
+                request.status = 'error';
+                request.error = 'worker_failed';
+            }
+
+            structureWorkerRequests.clear();
+            structureWorker?.terminate?.();
+            structureWorker = null;
+        };
+    }
+    catch (error) {
+        console.warn(
+            '[WorldStreaming] Structure worker unavailable; using fallback.',
+            error
+        );
+        structureWorkerFailed = true;
+        structureWorker = null;
+    }
+
+    return structureWorker;
+}
+
+function startStructureWorkerRequest(
+    chunkX,
+    chunkZ
+) {
+    const worker =
+        getStructureWorker();
+
+    if (!worker) {
+        return null;
+    }
+
+    const id =
+        ++structureRequestSerial;
+
+    const request = {
+        id,
+        status: 'pending',
+        operations: null,
+        error: null,
+        applyIndex: 0
+    };
+
+    structureWorkerRequests.set(
+        id,
+        request
+    );
+
+    try {
+        worker.postMessage({
+            id,
+            seed:
+                getWorldSeed(),
+            chunkX,
+            chunkZ,
+            chunkSize:
+                CHUNK_SIZE
+        });
+    }
+    catch (error) {
+        structureWorkerRequests.delete(
+            id
+        );
+        request.status = 'error';
+        request.error =
+            error?.message ||
+            String(error);
+    }
+
+    return request;
+}
+
+function applyStructureWorkerOperations(
+    job,
+    limit = STRUCTURE_OPERATIONS_PER_STEP
+) {
+    const request =
+        job.structureRequest;
+
+    if (!request) {
+        return true;
+    }
+
+    if (request.status === 'pending') {
+        return false;
+    }
+
+    if (request.status === 'error') {
+        generateStructuresForJob(
+            job
+        );
+        job.structureRequest = null;
+        return true;
+    }
+
+    const operations =
+        request.operations || [];
+
+    const end =
+        Math.min(
+            operations.length,
+            request.applyIndex +
+                Math.max(1, limit)
+        );
+
+    for (
+        let index = request.applyIndex;
+        index < end;
+        index++
+    ) {
+        const operation =
+            operations[index];
+
+        if (!operation) {
+            continue;
+        }
+
+        if (operation[0] === 1) {
+            setGeneratedStructureBlock(
+                job.scene,
+                job.blocks,
+                operation[1],
+                operation[2],
+                operation[3],
+                operation[4]
+            );
+        }
+        else {
+            clearGeneratedStructureBlock(
+                job.scene,
+                job.blocks,
+                operation[1],
+                operation[2],
+                operation[3]
+            );
+        }
+    }
+
+    request.applyIndex = end;
+
+    if (
+        request.applyIndex >=
+        operations.length
+    ) {
+        job.structureRequest = null;
+        return true;
+    }
+
+    return false;
+}
+
 function createChunkGenerationJob(
     scene,
     blocks,
@@ -5786,7 +5933,7 @@ function createChunkGenerationJob(
         .generatingTerrainChunks
         .add(chunkKey);
 
-    return {
+    const job = {
         scene,
         blocks,
         chunkX,
@@ -5835,8 +5982,25 @@ function createChunkGenerationJob(
             null,
 
         visibilityIterator:
+            null,
+
+        structureRequest:
             null
     };
+
+    // Start expensive deterministic structure planning in parallel with surface
+    // and cave generation. By the time this job reaches the structure phase,
+    // the worker result is usually ready and main-thread work is reduced to
+    // small batches of block placements.
+    if (!isSuperflatWorld(scene)) {
+        job.structureRequest =
+            startStructureWorkerRequest(
+                chunkX,
+                chunkZ
+            );
+    }
+
+    return job;
 }
 
 function generateChunkSurfaceColumns(
@@ -6428,9 +6592,27 @@ function processChunkGenerationJob(
         job.phase ===
         'structures'
     ) {
-        generateStructuresForJob(
-            job
-        );
+        const structuresFinished =
+            job.structureRequest
+                ? applyStructureWorkerOperations(
+                    job
+                )
+                : (() => {
+                    generateStructuresForJob(
+                        job
+                    );
+                    return true;
+                })();
+
+        if (!structuresFinished) {
+            job.waitingForStructureWorker =
+                job.structureRequest?.status ===
+                'pending';
+            return false;
+        }
+
+        job.waitingForStructureWorker =
+            false;
 
         job.phase =
             'world-details';
@@ -7356,27 +7538,6 @@ export function updateBlockRenderDistance(
             CHUNK_SIZE
         );
 
-    const viewX =
-        Number(
-            scene.userData
-                .renderViewDirectionX
-        ) || 0;
-
-    const viewZ =
-        Number(
-            scene.userData
-                .renderViewDirectionZ
-        ) || -1;
-
-    const viewSector =
-        Math.round(
-            Math.atan2(
-                viewX,
-                -viewZ
-            ) /
-            (Math.PI / 12)
-        );
-
     if (
         scene.userData
             .lastRenderChunkX ===
@@ -7388,11 +7549,7 @@ export function updateBlockRenderDistance(
 
         scene.userData
             .lastRenderDistance ===
-            distance &&
-
-        scene.userData
-            .lastRenderViewSector ===
-            viewSector
+            distance
     ) {
         return;
     }
@@ -7408,10 +7565,6 @@ export function updateBlockRenderDistance(
     scene.userData
         .lastRenderDistance =
         distance;
-
-    scene.userData
-        .lastRenderViewSector =
-        viewSector;
 
     for (
         const group of
@@ -7646,94 +7799,16 @@ export function updateWorldStreaming(
         ) ||
         0;
 
-    const hasStreamDirection =
-        directionX * directionX +
-            directionZ * directionZ >
-        0.04;
-
-    const cameraDirectionX =
-        Number(
-            scene.userData
-                .renderViewDirectionX
-        ) || 0;
-
-    const cameraDirectionZ =
-        Number(
-            scene.userData
-                .renderViewDirectionZ
-        ) || 0;
-
-    const cameraLength =
-        Math.hypot(
-            cameraDirectionX,
-            cameraDirectionZ
-        );
-
-    const normalizedCameraX =
-        cameraLength > 0.01
-            ? cameraDirectionX / cameraLength
-            : 0;
-
-    const normalizedCameraZ =
-        cameraLength > 0.01
-            ? cameraDirectionZ / cameraLength
-            : 0;
-
-    // Blend where the player is moving with where they are actually looking.
-    // This makes the queue prewarm the terrain most likely to enter the view
-    // instead of spending the whole frame budget on chunks behind the camera.
-    let priorityDirectionX =
-        hasStreamDirection
-            ? directionX * 0.62 +
-                normalizedCameraX * 0.38
-            : normalizedCameraX;
-
-    let priorityDirectionZ =
-        hasStreamDirection
-            ? directionZ * 0.62 +
-                normalizedCameraZ * 0.38
-            : normalizedCameraZ;
-
-    const priorityLength =
-        Math.hypot(
-            priorityDirectionX,
-            priorityDirectionZ
-        );
-
-    if (priorityLength > 0.01) {
-        priorityDirectionX /=
-            priorityLength;
-        priorityDirectionZ /=
-            priorityLength;
-    }
-
-    const hasPriorityDirection =
-        priorityLength >
-        0.01;
-
-    // Gera o mundo um pouco à frente da direção visual/de movimento, em vez de
-    // esperar o jogador atravessar a borda do chunk atual.
+    // Keep the requested render radius centred on the player at all times.
+    // Motion direction only affects scheduling priority below; it never removes
+    // or shifts chunks out of the visible circle. This prevents the giant
+    // terrain gaps that appeared when turning or changing direction quickly.
     const generationCenterX =
-        Math.floor(
-            (
-                playerPosition.x +
-                (hasPriorityDirection
-                    ? priorityDirectionX * STREAMING_LOOKAHEAD_BLOCKS
-                    : 0)
-            ) /
-            CHUNK_SIZE
-        );
+        centerX;
 
     const generationCenterZ =
-        Math.floor(
-            (
-                playerPosition.z +
-                (hasPriorityDirection
-                    ? priorityDirectionZ * STREAMING_LOOKAHEAD_BLOCKS
-                    : 0)
-            ) /
-            CHUNK_SIZE
-        );
+        centerZ;
+
 
     const radius =
         THREE.MathUtils.clamp(
@@ -7750,17 +7825,8 @@ export function updateWorldStreaming(
             9
         );
 
-    const viewSector =
-        Math.round(
-            Math.atan2(
-                priorityDirectionX,
-                -priorityDirectionZ
-            ) /
-            (Math.PI / 8)
-        );
-
     const stateKey =
-        `${centerX},${centerZ},${generationCenterX},${generationCenterZ},${radius},${viewSector}`;
+        `${centerX},${centerZ},${generationCenterX},${generationCenterZ},${radius}`;
 
     if (
         scene.userData
@@ -7823,28 +7889,47 @@ export function updateWorldStreaming(
                     dx * dx +
                     dz * dz;
 
+                const playerDx =
+                    chunkX -
+                    centerX;
+
+                const playerDz =
+                    chunkZ -
+                    centerZ;
+
+                const playerDistance =
+                    playerDx * playerDx +
+                    playerDz * playerDz;
+
                 const forward =
                     dx *
-                        priorityDirectionX +
+                        directionX +
                     dz *
-                        priorityDirectionZ;
+                        directionZ;
 
-                const behindPenalty =
-                    forward < -0.5
-                        ? Math.abs(forward) * 0.75
-                        : 0;
+                // Preserve a complete circular render radius, but schedule the
+                // chunks that can become visible/physical first.  This avoids
+                // camera-direction culling (which caused large holes when the
+                // player turned) while still prewarming terrain ahead of motion.
+                const nearPlayerBonus =
+                    playerDistance <= 2
+                        ? 3.5
+                        : playerDistance <= 5
+                            ? 1.4
+                            : 0;
 
                 desired.push({
                     x:
                         chunkX,
                     z:
                         chunkZ,
-                    distance,
+                    distance:
+                        playerDistance,
                     priority:
-                        distance -
-                        forward *
-                            1.35 +
-                        behindPenalty
+                        distance * 0.72 +
+                        playerDistance * 0.52 -
+                        forward * 1.05 -
+                        nearPlayerBonus
                 });
             }
         }
@@ -7991,20 +8076,33 @@ export function updateWorldStreaming(
             ) || 16.6
         );
 
-    const loadPressure =
-        recentFrameMs >= 28
-            ? 0.35
-            : recentFrameMs >= 23
-                ? 0.55
-                : recentFrameMs >= 19
-                    ? 0.78
+    // Budget generation instead of hiding geometry.  When the renderer is
+    // under pressure we yield earlier; when it has headroom and chunks are
+    // waiting we spend a little more time preloading.  Render quality and
+    // visibility never change here.
+    const framePressureScale =
+        recentFrameMs >= 25
+            ? 0.66
+            : recentFrameMs >= 20
+                ? 0.82
+                : recentFrameMs <= 14.8
+                    ? 1.18
                     : 1;
 
+    const queuePressureScale =
+        queue.length >= 20
+            ? 1.12
+            : queue.length >= 8
+                ? 1.06
+                : 1;
+
     const frameBudget =
-        Math.max(
-            0.8,
+        THREE.MathUtils.clamp(
             baseFrameBudget *
-                loadPressure
+                framePressureScale *
+                queuePressureScale,
+            idleLongEnough ? 4.5 : 2.2,
+            idleLongEnough ? 11.5 : 5.2
         );
 
     const deadline =
@@ -8124,6 +8222,10 @@ export function updateWorldStreaming(
             );
 
         steps++;
+
+        if (job.waitingForStructureWorker) {
+            break;
+        }
 
         if (finished) {
             scene.userData

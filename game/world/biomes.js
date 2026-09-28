@@ -380,6 +380,9 @@ export const BIOMES =
                 treeMinDistance:
                     7,
 
+                village:
+                    true,
+
                 decorations: [
                     {
                         block:
@@ -452,6 +455,9 @@ export const BIOMES =
 
                 treeMinDistance:
                     4,
+
+                village:
+                    true,
 
                 decorations: [
                     {
@@ -575,6 +581,9 @@ export const BIOMES =
 
                 treeMinDistance:
                     4,
+
+                village:
+                    true,
 
                 decorations: [
                     {

@@ -334,6 +334,72 @@ if (
         viewKey.target
     );
 
+    // A held torch should illuminate the world around the player, not only the
+    // first-person model.  Keep it shadowless so Ultra graphics do not pay for
+    // six extra shadow renders every frame (PointLight cube shadow map).
+    const heldLight =
+        new THREE.PointLight(
+            0xffa456,
+            0,
+            11.6,
+            1.24
+        );
+
+    heldLight.name =
+        'held-item-world-light';
+    heldLight.position.set(
+        0,
+        1.42,
+        0
+    );
+    heldLight.castShadow = false;
+    heldLight.visible = false;
+    player.add(heldLight);
+
+    function updateHeldWorldLight() {
+        const heldType =
+            typeof getHeldItem === 'function'
+                ? String(getHeldItem() || '').toLowerCase()
+                : '';
+
+        const isSoul =
+            heldType === 'soul_torch' ||
+            heldType === 'soul_lantern';
+
+        const isRedstone =
+            heldType === 'redstone_torch';
+
+        const isWarm =
+            heldType === 'torch' ||
+            heldType === 'lantern';
+
+        heldLight.visible =
+            isSoul ||
+            isRedstone ||
+            isWarm;
+
+        if (!heldLight.visible) {
+            heldLight.intensity = 0;
+            return;
+        }
+
+        if (isSoul) {
+            heldLight.color.setHex(0x55d8ff);
+            heldLight.intensity = 3.65;
+            heldLight.distance = 10.8;
+        }
+        else if (isRedstone) {
+            heldLight.color.setHex(0xff342b);
+            heldLight.intensity = 2.05;
+            heldLight.distance = 8.2;
+        }
+        else {
+            heldLight.color.setHex(0xffa456);
+            heldLight.intensity = 4.65;
+            heldLight.distance = 11.6;
+        }
+    }
+
     handModel.traverse(
         object => {
 
@@ -1310,6 +1376,8 @@ if (
             cameraMode
         );
 
+        updateHeldWorldLight();
+
         if (
             cameraMode ===
             CAMERA_MODES
@@ -1657,6 +1725,8 @@ if (
                 'blur',
                 onWindowBlur
             );
+
+            heldLight.removeFromParent();
 
             disposePlayerModel(
                 worldModel

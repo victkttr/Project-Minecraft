@@ -4345,3 +4345,205 @@ body.world-map-open #hud {
 body.player-dead #hud {
     filter: saturate(0.55) brightness(0.72);
 }
+
+/* ================================================================
+   Journey compatibility / layering repair
+   The original Journey panel lives outside the pause shell. Keep it above
+   every pause layer and restore the compact, readable path layout.
+   ================================================================ */
+#achievement-panel {
+    z-index: 2200;
+}
+
+body.journey-open #pause-menu {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+#achievement-journey-scroll {
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 14px 16px;
+    scrollbar-width: thin;
+    scrollbar-color: #8f7650 #241c15;
+}
+
+.achievement-journey-legend {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+    margin: 0 0 12px;
+    color: #bdb5a8;
+    font-size: 8px;
+}
+
+.achievement-journey-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.journey-dot {
+    width: 8px;
+    height: 8px;
+    display: inline-block;
+    border: 1px solid #1a1510;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+}
+
+.journey-dot-unlocked { background: #7fbe43; }
+.journey-dot-locked { background: #51483d; }
+
+#achievement-panel-list.achievement-journey-lanes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+    padding: 0;
+    overflow: visible;
+}
+
+.achievement-journey-lane {
+    min-width: 0;
+    padding: 10px;
+    border: 2px solid #2a2118;
+    background: rgba(17, 14, 11, .55);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.035);
+}
+
+.achievement-journey-lane-header {
+    min-height: 38px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(214,175,89,.22);
+}
+
+.achievement-journey-lane-header strong {
+    color: #e5d2a2;
+    font-size: 10px;
+    letter-spacing: .6px;
+}
+
+.achievement-journey-lane-header span {
+    color: #9e968b;
+    font-size: 7px;
+    line-height: 1.45;
+}
+
+.achievement-journey-path {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.achievement-journey-path::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    top: 17px;
+    bottom: 17px;
+    width: 2px;
+    background: #4e402e;
+}
+
+.achievement-journey-node {
+    position: relative;
+    min-height: 54px;
+    display: grid;
+    grid-template-columns: 28px 38px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 7px;
+    box-sizing: border-box;
+    border: 1px solid #30281f;
+    background: rgba(22, 19, 16, .88);
+    opacity: .58;
+}
+
+.achievement-journey-node.unlocked {
+    opacity: 1;
+    border-color: #6f5b37;
+    background: rgba(48, 41, 29, .88);
+}
+
+.achievement-journey-step {
+    position: relative;
+    z-index: 1;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #33291f;
+    background: #51483d;
+    color: #bbb2a7;
+    font-size: 8px;
+}
+
+.achievement-journey-node.unlocked .achievement-journey-step {
+    border-color: #3e5927;
+    background: #6e9f3c;
+    color: #fff;
+}
+
+.achievement-journey-node .achievement-list-icon {
+    width: 34px;
+    height: 34px;
+}
+
+.achievement-journey-node .achievement-list-icon img {
+    width: 30px;
+    height: 30px;
+}
+
+.achievement-journey-node .achievement-list-copy strong {
+    font-size: 9px;
+}
+
+.achievement-journey-node .achievement-list-copy span {
+    font-size: 7px;
+    line-height: 1.35;
+}
+
+.achievement-panel-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 14px;
+    border-top: 2px solid #201913;
+    background: rgba(17,14,11,.56);
+    color: #8e877d;
+    font-size: 7px;
+}
+
+#achievement-panel-back {
+    min-width: 100px;
+    height: 30px;
+    border: 2px solid #74614b;
+    background: #2a221a;
+    color: #eee7d7;
+    font-family: inherit;
+    font-size: 8px;
+    cursor: pointer;
+}
+
+#achievement-panel-back:hover,
+#achievement-panel-back:focus-visible {
+    background: #483725;
+    border-color: #c7a66b;
+}
+
+@media (max-width: 760px), (max-height: 620px) {
+    #achievement-panel-list.achievement-journey-lanes {
+        grid-template-columns: 1fr;
+    }
+
+    .achievement-panel-window {
+        max-height: 92vh;
+    }
+}

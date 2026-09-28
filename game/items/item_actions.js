@@ -12,6 +12,14 @@ import {
     applyPlayerDamage
 } from '../player/player.js';
 
+import {
+    createGeneratedItemModel
+} from './generated_item_model.js';
+
+import {
+    resolveItemIconPath
+} from './item_icons.js';
+
 const tempDirection = new THREE.Vector3();
 const tempVelocity = new THREE.Vector3();
 const tempPrevious = new THREE.Vector3();
@@ -57,20 +65,47 @@ function makeArrowMesh() {
 }
 
 function makePearlMesh() {
-    const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 10, 8),
-        new THREE.MeshStandardMaterial({
-            color: 0x2b8d83,
-            emissive: 0x071e1b,
-            emissiveIntensity: 0.35,
-            roughness: 0.42,
-            metalness: 0.12
-        })
+    const path =
+        resolveItemIconPath(
+            'ender_pearl'
+        ) ||
+        '/assets/item/ender_pearl.png';
+
+    const model =
+        createGeneratedItemModel(
+            path,
+            {
+                firstPerson: false,
+                thickness: 1 / 13
+            }
+        );
+
+    if (!model) {
+        return null;
+    }
+
+    model.name =
+        'projectile-ender-pearl';
+
+    model.scale.setScalar(
+        0.34
     );
 
-    mesh.name = 'projectile-ender-pearl';
-    mesh.castShadow = true;
-    return mesh;
+    model.rotation.set(
+        0.28,
+        0.36,
+        -0.12
+    );
+
+    model.traverse(
+        object => {
+            if (!object.isMesh) return;
+            object.castShadow = true;
+            object.receiveShadow = true;
+        }
+    );
+
+    return model;
 }
 
 function alignProjectile(object, velocity) {
@@ -161,7 +196,9 @@ export function setupItemActionSystem({
             gravity = 0,
             kind,
             lifetime = 12,
-            power = 1
+            power = 1,
+            align = true,
+            spin = false
         } = {}
     ) {
         camera.getWorldDirection(
@@ -191,10 +228,12 @@ export function setupItemActionSystem({
                     speed
                 );
 
-        alignProjectile(
-            object,
-            velocity
-        );
+        if (align) {
+            alignProjectile(
+                object,
+                velocity
+            );
+        }
 
         scene.add(
             object
@@ -208,6 +247,8 @@ export function setupItemActionSystem({
             lifetime,
             age: 0,
             power,
+            align,
+            spin,
             lastPosition:
                 position.clone(),
             hitPlayers:
@@ -311,8 +352,15 @@ export function setupItemActionSystem({
 
         pearlCooldown = 0.65;
 
+        const pearlModel =
+            makePearlMesh();
+
+        if (!pearlModel) {
+            return false;
+        }
+
         spawnFromCamera(
-            makePearlMesh(),
+            pearlModel,
             15.5,
             {
                 gravity:
@@ -320,7 +368,11 @@ export function setupItemActionSystem({
                 kind:
                     'ender_pearl',
                 lifetime:
-                    8
+                    8,
+                align:
+                    false,
+                spin:
+                    true
             }
         );
 
@@ -788,10 +840,19 @@ export function setupItemActionSystem({
                     dt
                 );
 
-            alignProjectile(
-                projectile.object,
-                projectile.velocity
-            );
+            if (projectile.align !== false) {
+                alignProjectile(
+                    projectile.object,
+                    projectile.velocity
+                );
+            }
+
+            if (projectile.spin) {
+                projectile.object.rotation.y +=
+                    dt * 7.5;
+                projectile.object.rotation.x +=
+                    dt * 3.2;
+            }
 
             const impact =
                 segmentHitsBlock(

@@ -83,6 +83,50 @@ const VILLAGE_PALETTES =
 
             }),
 
+        cherry:
+            Object.freeze({
+
+                foundation:
+                    'stone_bricks',
+
+                stone:
+                    'stone_bricks',
+
+                stoneAccent:
+                    'mossy_cobblestone',
+
+                wall:
+                    'cherry_planks',
+
+                log:
+                    'dark_oak_log',
+
+                floor:
+                    'cherry_planks',
+
+                roof:
+                    'dark_oak_planks',
+
+                roofAccent:
+                    'cherry_planks',
+
+                path:
+                    'dirt_path',
+
+                window:
+                    'glass',
+
+                marketA:
+                    'pink_wool',
+
+                marketB:
+                    'white_wool',
+
+                flatRoof:
+                    false
+
+            }),
+
         savanna:
             Object.freeze({
 
@@ -408,6 +452,15 @@ function toVillageWorld(
 function getVillageType(
     biomeId
 ) {
+
+    if (
+        biomeId ===
+        'cherry_grove'
+    ) {
+
+        return 'cherry';
+
+    }
 
     if (
         biomeId ===
@@ -1822,6 +1875,12 @@ function createWriter({
     const protectedBlocks =
         new Set();
 
+    // Structures ask for the same terrain columns repeatedly while preparing
+    // foundations, roads and decorations. Cache them for this chunk build so
+    // detailed villages do not recompute biome/noise profiles dozens of times.
+    const profileCache =
+        new Map();
+
     function inside(
         x,
         z
@@ -1926,11 +1985,31 @@ function createWriter({
             x,
             z
         ) {
+            const profileKey =
+                `${x},${z}`;
 
-            return getTerrainProfile(
-                x,
-                z
+            if (
+                profileCache.has(
+                    profileKey
+                )
+            ) {
+                return profileCache.get(
+                    profileKey
+                );
+            }
+
+            const profile =
+                getTerrainProfile(
+                    x,
+                    z
+                );
+
+            profileCache.set(
+                profileKey,
+                profile
             );
+
+            return profile;
 
         },
 
@@ -4478,6 +4557,100 @@ function buildGabledBuilding(
         }
     }
 
+    // Side bay windows give larger homes a second readable volume instead
+    // of a single box with a roof. Keep the footprint shallow so roads and
+    // neighbouring plots remain clear.
+    if (
+        !flatRoof &&
+        role !== 'barn' &&
+        width >= 9 &&
+        random2D(x, z, 41277) > 0.24
+    ) {
+        const side =
+            random2D(x, z, 41291) < 0.5
+                ? -1
+                : 1;
+
+        const bayX =
+            side * (halfW + 1);
+
+        for (let lz = -2; lz <= 2; lz++) {
+            setLocal(
+                writer,
+                transform,
+                bayX,
+                baseY,
+                lz,
+                palette.foundation
+            );
+
+            setLocal(
+                writer,
+                transform,
+                bayX,
+                baseY + 1,
+                lz,
+                Math.abs(lz) === 2
+                    ? beam
+                    : accent
+            );
+
+            setLocal(
+                writer,
+                transform,
+                bayX,
+                baseY + 2,
+                lz,
+                Math.abs(lz) <= 1
+                    ? windowBlock
+                    : beam
+            );
+
+            setLocal(
+                writer,
+                transform,
+                bayX,
+                baseY + 3,
+                lz,
+                Math.abs(lz) <= 1
+                    ? windowBlock
+                    : beam
+            );
+
+            setLocal(
+                writer,
+                transform,
+                bayX,
+                baseY + 4,
+                lz,
+                palette.roofAccent || palette.roof
+            );
+        }
+
+        const outerX =
+            side * (halfW + 2);
+
+        for (let lz = -2; lz <= 2; lz++) {
+            setLocal(
+                writer,
+                transform,
+                outerX,
+                baseY + 4,
+                lz,
+                palette.roof
+            );
+        }
+
+        setLocal(
+            writer,
+            transform,
+            outerX,
+            baseY + 2,
+            0,
+            'lantern'
+        );
+    }
+
     decorateBuildingInterior(
         writer,
         transform,
@@ -6344,6 +6517,54 @@ function getVillagePlots(
             depth: 9,
             role: variant === 3 ? 'library' : 'house',
             chimney: true
+        },
+
+        {
+            x: -25,
+            z: -56,
+            facing: 0,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: 2,
+            wing: true,
+            wingSide: 1,
+            stoneLower: true
+        },
+
+        {
+            x: 25,
+            z: -57,
+            facing: 0,
+            width: 9,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            wing: variant % 2 === 0,
+            wingSide: -1
+        },
+
+        {
+            x: -64,
+            z: 20,
+            facing: 3,
+            width: 9,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            stoneLower: true
+        },
+
+        {
+            x: 64,
+            z: 22,
+            facing: 1,
+            width: 11,
+            depth: 9,
+            role: 'workshop',
+            chimney: true,
+            stoneLower: true
         }
 
     ];
@@ -6390,6 +6611,13 @@ function getVillageTreeBlocks(
         return {
             log: 'acacia_log',
             leaves: 'acacia_leaves'
+        };
+    }
+
+    if (village.type === 'cherry') {
+        return {
+            log: 'cherry_log',
+            leaves: 'cherry_leaves'
         };
     }
 
@@ -6527,7 +6755,9 @@ function buildVillageGarden(
         ? ['dead_bush', 'flower_pot']
         : village.type === 'snowy'
             ? ['fern', 'dandelion', 'oxeye_daisy']
-            : ['poppy', 'dandelion', 'cornflower', 'pink_tulip', 'oxeye_daisy', 'allium'];
+            : village.type === 'cherry'
+                ? ['pink_tulip', 'pink_petals', 'peony', 'allium', 'flowering_azalea_leaves']
+                : ['poppy', 'dandelion', 'cornflower', 'pink_tulip', 'oxeye_daisy', 'allium'];
 
     for (let lx = -halfW; lx <= halfW; lx++) {
         for (let lz = -halfD; lz <= halfD; lz++) {
@@ -6720,6 +6950,50 @@ function buildVillage(
         0
     );
 
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [-36, -31],
+            [-31, -45],
+            [-25, -56]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [36, -27],
+            [31, -44],
+            [25, -57]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [-48, 0 + bend],
+            [-57, 10],
+            [-64, 20]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [48, 7],
+            [57, 13],
+            [64, 22]
+        ],
+        0
+    );
+
     buildVillagePlaza(
         writer,
         village
@@ -6840,6 +7114,8 @@ function buildVillage(
     buildVillageGarden(writer, village, 15, 29, 7, 5, 2);
     buildVillageGarden(writer, village, -46, 20, 9, 5, 3);
     buildVillageGarden(writer, village, 47, 25, 9, 5, 4);
+    buildVillageGarden(writer, village, -27, -45, 7, 5, 5);
+    buildVillageGarden(writer, village, 29, -46, 7, 5, 6);
 
     for (const [treeX, treeZ, salt] of [
         [-17, 12, 11],

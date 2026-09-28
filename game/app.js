@@ -859,13 +859,6 @@ let adaptiveResolutionTimer =
 let smoothedFrameMs =
     16.6;
 
-const streamingViewDirection =
-    new THREE.Vector3(
-        0,
-        0,
-        -1
-    );
-
 function applyCurrentPixelRatio(nextPixelRatio) {
     const safe =
         THREE.MathUtils.clamp(
@@ -944,6 +937,23 @@ function updateAdaptiveResolution(delta, paused) {
         getAntiAliasingRenderScale(
             settings.antiAliasing
         );
+
+    // Highest-quality mode keeps its native render scale. Performance work is
+    // handled by chunk scheduling and shadow cadence instead of silently
+    // lowering image quality while the player moves.
+    if (graphics === 'cinematic') {
+        if (
+            Math.abs(
+                currentRenderPixelRatio -
+                baseRenderPixelRatio
+            ) >= 0.02
+        ) {
+            applyCurrentPixelRatio(
+                baseRenderPixelRatio
+            );
+        }
+        return;
+    }
 
     const minPixelRatio =
         Math.min(
@@ -1394,14 +1404,6 @@ function animate() {
         environmentTime +=
             delta;
 
-        camera.getWorldDirection(
-            streamingViewDirection
-        );
-
-        scene.userData.renderViewDirectionX =
-            streamingViewDirection.x;
-        scene.userData.renderViewDirectionZ =
-            streamingViewDirection.z;
         scene.userData.smoothedFrameMs =
             smoothedFrameMs;
 
