@@ -37,7 +37,7 @@ function pointerUnlockBelongsToUi() {
         document.body.classList.contains('inventory-open') ||
         document.body.classList.contains('game-chat-open') ||
         document.body.classList.contains('multiplayer-chat-open') ||
-        document.body.classList.contains('world-map-open') ||
+        document.body.classList.contains('player-dead') ||
         document.querySelector('.pm-network-modal.visible')
     );
 
@@ -2165,6 +2165,11 @@ window.addEventListener(
 
             return;
 
+        }
+
+        if (document.body.classList.contains('player-dead')) {
+            event.preventDefault();
+            return;
         }
 
         // Chat/comandos têm prioridade sobre o menu de pausa. Escape fecha

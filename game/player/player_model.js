@@ -2243,6 +2243,55 @@ export function setPlayerModelHeadVisible(
 
 }
 
+export function setPlayerModelDamageTint(
+    model,
+    active = true
+) {
+    if (!model) {
+        return;
+    }
+
+    model.traverse(
+        object => {
+            if (!object?.isMesh || !object.material) {
+                return;
+            }
+
+            const materials =
+                Array.isArray(object.material)
+                    ? object.material
+                    : [object.material];
+
+            for (const material of materials) {
+                if (!material?.color) {
+                    continue;
+                }
+
+                if (!material.userData.pmDamageBaseColor) {
+                    material.userData.pmDamageBaseColor =
+                        material.color.clone();
+                }
+
+                if (active) {
+                    material.color.copy(
+                        material.userData.pmDamageBaseColor
+                    );
+                    material.color.multiply(
+                        new THREE.Color(1.0, 0.30, 0.30)
+                    );
+                }
+                else {
+                    material.color.copy(
+                        material.userData.pmDamageBaseColor
+                    );
+                }
+
+                material.needsUpdate = true;
+            }
+        }
+    );
+}
+
 export function disposePlayerModel(
     model
 ) {

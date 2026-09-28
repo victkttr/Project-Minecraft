@@ -61,10 +61,10 @@ const VILLAGE_PALETTES =
                     'oak_planks',
 
                 roof:
-                    'oak_planks',
+                    'dark_oak_planks',
 
                 roofAccent:
-                    'bricks',
+                    'spruce_planks',
 
                 path:
                     'dirt_path',
@@ -105,10 +105,10 @@ const VILLAGE_PALETTES =
                     'acacia_planks',
 
                 roof:
-                    'acacia_planks',
+                    'dark_oak_planks',
 
                 roofAccent:
-                    'red_terracotta',
+                    'acacia_planks',
 
                 path:
                     'dirt_path',
@@ -2857,8 +2857,9 @@ function buildGabledBuilding(
         );
 
     const roofTrim =
+        palette.roofAccent ||
+        palette.roof ||
         palette.stone ||
-        palette.stoneAccent ||
         'stone_bricks';
 
     const grand =
@@ -4324,7 +4325,12 @@ function buildGabledBuilding(
             baseY +
             wallHeight +
             halfW +
-            5;
+            3;
+
+        const chimneyBlock =
+            palette.stone === 'sandstone'
+                ? 'cut_sandstone'
+                : 'stone_bricks';
 
         for (
             let y =
@@ -4342,27 +4348,19 @@ function buildGabledBuilding(
                 chimneyX,
                 y,
                 chimneyZ,
-                'bricks'
+                chimneyBlock
             );
 
         }
 
-        for (
-            let dx = -1;
-            dx <= 1;
-            dx++
-        ) {
-
-            setLocal(
-                writer,
-                transform,
-                chimneyX + dx,
-                roofTop,
-                chimneyZ,
-                'bricks'
-            );
-
-        }
+        setLocal(
+            writer,
+            transform,
+            chimneyX,
+            roofTop + 1,
+            chimneyZ,
+            'campfire'
+        );
 
     }
 
@@ -6664,10 +6662,10 @@ function buildAbandonedFarmstead(
             'oak_planks',
 
         roof:
-            'oak_planks',
+            'dark_oak_planks',
 
         roofAccent:
-            'bricks',
+            'spruce_planks',
 
         window:
             'glass',
@@ -7451,10 +7449,10 @@ function buildCherryLodge(
             'cherry_planks',
 
         roof:
-            'cherry_planks',
+            'dark_oak_planks',
 
         roofAccent:
-            'bricks',
+            'spruce_planks',
 
         window:
             'glass',
@@ -7745,10 +7743,10 @@ function buildFrontierOutpost(
             'acacia_planks',
 
         roof:
-            'acacia_planks',
+            'dark_oak_planks',
 
         roofAccent:
-            'red_terracotta',
+            'acacia_planks',
 
         window:
             'glass',
@@ -7956,10 +7954,10 @@ function buildWindmill(
             'oak_planks',
 
         roof:
-            'oak_planks',
+            'dark_oak_planks',
 
         roofAccent:
-            'bricks',
+            'spruce_planks',
 
         window:
             'glass'

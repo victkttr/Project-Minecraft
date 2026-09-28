@@ -57,6 +57,9 @@ export const COMBAT_ATTACKS = Object.freeze({
 });
 
 const PROFILES = Object.freeze({
+    hand: Object.freeze({
+        id: 'hand', combo: ['combatSlash1'], sprint: 'combatSlash1', crouch: 'combatSlash1', air: 'combatSlash1', recovery: 0.12
+    }),
     sword: Object.freeze({
         id: 'sword', combo: ['combatSlash1', 'combatSlash2', 'combatSlash3'], sprint: 'combatThrust', crouch: 'combatHeavy', air: 'combatAir', recovery: 0.07
     }),
@@ -78,16 +81,22 @@ function materialFromItem(id) {
     return null;
 }
 
-export function getWeaponProfile(itemId) {
+export function getWeaponProfile(itemId, { allowFallback = false } = {}) {
     const id = String(itemId || '').toLowerCase();
-    if (!id) return null;
-
     let type = null;
     if (id.endsWith('_sword')) type = 'sword';
     else if (id.endsWith('_axe')) type = 'axe';
     else if (id === 'mace') type = 'mace';
     else if (id === 'trident') type = 'trident';
-    if (!type) return null;
+    if (!type) {
+        if (!allowFallback) return null;
+        return {
+            ...PROFILES.hand,
+            itemId: id,
+            baseDamage: 1,
+            material: null
+        };
+    }
 
     const profile = PROFILES[type];
     const material = materialFromItem(id);
@@ -122,7 +131,7 @@ export function chooseCombatAttack(profile, context = {}, comboIndex = 0) {
 }
 
 export function computeAttackDamage(itemId, attackId) {
-    const profile = getWeaponProfile(itemId);
+    const profile = getWeaponProfile(itemId, { allowFallback: true });
     const attack = getCombatAttack(attackId);
     if (!profile || !attack) return 0;
     return Math.max(1, Math.round(profile.baseDamage * attack.damageMultiplier));

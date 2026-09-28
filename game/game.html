@@ -69,6 +69,11 @@
             <div class="minimap-corner minimap-corner-br"></div>
         </div>
 
+        <div id="minimap-world-status" aria-label="Horário e clima do mundo">
+            <span id="minimap-world-time">06:00</span>
+            <span id="minimap-weather-icon" aria-hidden="true">☀</span>
+        </div>
+
         <div id="status">
 
             <div
@@ -154,86 +159,19 @@
 
     </div>
 
-    <section
-        id="world-map-overlay"
-        class="world-map-overlay"
+    <div
+        id="player-death-screen"
+        class="player-death-screen"
         hidden
-        aria-label="Mapa do mundo"
+        aria-hidden="true"
     >
-        <div class="world-map-shell">
-            <header class="world-map-header">
-                <div>
-                    <div class="world-map-kicker">MAPA DO MUNDO</div>
-                    <div class="world-map-subtitle">
-                        <span id="world-map-biome">Mundo</span>
-                        <span>•</span>
-                        <span id="world-map-coordinates">X 0 • Z 0</span>
-                    </div>
-                </div>
-
-                <button
-                    id="world-map-close"
-                    class="world-map-icon-button"
-                    type="button"
-                    aria-label="Fechar mapa"
-                >×</button>
-            </header>
-
-            <div class="world-map-main">
-                <aside class="world-map-sidebar">
-                    <div class="world-map-side-title">Legenda</div>
-
-                    <label class="world-map-filter-row">
-                        <input type="checkbox" data-map-filter="players" checked>
-                        <span class="world-map-legend-dot player"></span>
-                        <span>Jogadores</span>
-                    </label>
-
-                    <label class="world-map-filter-row">
-                        <input type="checkbox" data-map-filter="spawn" checked>
-                        <span class="world-map-legend-dot spawn"></span>
-                        <span>Spawn</span>
-                    </label>
-
-                    <label class="world-map-filter-row">
-                        <input type="checkbox" data-map-filter="village" checked>
-                        <span class="world-map-legend-dot village"></span>
-                        <span>Vilas</span>
-                    </label>
-
-                    <label class="world-map-filter-row">
-                        <input type="checkbox" data-map-filter="landmark" checked>
-                        <span class="world-map-legend-dot landmark"></span>
-                        <span>Landmarks</span>
-                    </label>
-
-                    <div class="world-map-divider"></div>
-
-                    <div id="world-map-detail-title" class="world-map-detail-title">Mapa do Mundo</div>
-                    <p id="world-map-detail-text" class="world-map-detail-text">
-                        Selecione um ponto de interesse para ver os detalhes.
-                    </p>
-                </aside>
-
-                <div id="world-map-viewport" class="world-map-viewport">
-                    <canvas id="world-map-canvas" width="768" height="768"></canvas>
-                    <div id="world-map-loading" class="world-map-loading" hidden>Cartografando região...</div>
-
-                    <div class="world-map-controls" aria-label="Controles do mapa">
-                        <button id="world-map-zoom-in" type="button" title="Aproximar">+</button>
-                        <button id="world-map-zoom-out" type="button" title="Afastar">−</button>
-                        <button id="world-map-recenter" type="button" title="Centralizar no jogador">◎</button>
-                    </div>
-                </div>
-            </div>
-
-            <footer class="world-map-footer">
-                <span><kbd>M</kbd> abrir/fechar</span>
-                <span>Arraste para navegar</span>
-                <span>Scroll para zoom</span>
-            </footer>
+        <div class="player-death-panel">
+            <div class="player-death-title">VOCÊ MORREU!</div>
+            <div id="player-death-cause" class="player-death-cause">Tente novamente.</div>
+            <button id="player-respawn-button" type="button">RENASCER</button>
+            <button id="player-death-menu-button" type="button">MENU PRINCIPAL</button>
         </div>
-    </section>
+    </div>
 
     <div id="pause-menu">
 

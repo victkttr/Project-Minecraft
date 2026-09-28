@@ -6,7 +6,8 @@ import {
 
 import {
     createPlayer,
-    updatePlayer
+    updatePlayer,
+    respawnPlayer
 } from './player/player.js';
 
 import {
@@ -38,7 +39,9 @@ import {
 import {
     updateBlockRenderDistance,
     updateWorldStreaming,
-    getVisibleBlockRenderMeshes
+    getVisibleBlockRenderMeshes,
+    ensureWorldReadyAt,
+    getTerrainInfo
 } from './world/world_generator.js';
 
 import {
@@ -92,9 +95,6 @@ import {
     createFluidSimulator
 } from './fluids/fluid_simulator.js';
 
-import {
-    createMobSystem
-} from './mobs/mob_system.js';
 
 import {
     setupHUD
@@ -321,6 +321,32 @@ if (scene.userData.spawnPoint?.isVector3) {
         scene.userData.spawnPoint.clone();
 }
 
+window.ProjectMinecraftLoader?.setText?.(
+    'PREPARANDO CHUNK',
+    'CARREGANDO A REGIÃO DO JOGADOR'
+);
+
+const initialTerrain =
+    getTerrainInfo(
+        scene,
+        player.position.x,
+        player.position.z
+    );
+
+ensureWorldReadyAt(
+    scene,
+    blocks,
+    player.position,
+    {
+        includeUnderground:
+            Number(player.position.y) <
+            (Number(initialTerrain?.height) || player.position.y) - 2
+    }
+);
+
+player.userData.lastSafePosition =
+    player.position.clone();
+
 if (activeWorld?.id) {
     touchWorld(activeWorld.id);
 }
@@ -414,7 +440,7 @@ function isInputBlocked() {
         Boolean(cheatsSystem?.isOpen?.()) ||
         document.body.classList.contains('game-chat-open') ||
         document.body.classList.contains('inventory-open') ||
-        document.body.classList.contains('world-map-open')
+        document.body.classList.contains('player-dead')
     );
 
 }
@@ -511,6 +537,112 @@ const playerVisuals =
         combatInputOwned: true
 
     });
+
+const deathScreen =
+    document.getElementById(
+        'player-death-screen'
+    );
+
+const deathCauseLabel =
+    document.getElementById(
+        'player-death-cause'
+    );
+
+const respawnButton =
+    document.getElementById(
+        'player-respawn-button'
+    );
+
+const deathMenuButton =
+    document.getElementById(
+        'player-death-menu-button'
+    );
+
+function getDeathMessage(cause) {
+    switch (String(cause || '')) {
+        case 'pvp': return 'Você foi derrotado por outro jogador.';
+        case 'fall': return 'Você caiu de um lugar alto.';
+        case 'void': return 'Você caiu no vazio.';
+        case 'starvation': return 'Você morreu de fome.';
+        case 'lava': return 'Você tentou nadar na lava.';
+        case 'fire': return 'Você pegou fogo.';
+        case 'drowning': return 'Você se afogou.';
+        case 'mob': return 'Você foi derrotado por uma criatura.';
+        default: return 'Você morreu.';
+    }
+}
+
+function showDeathScreen(event) {
+    document.body.classList.add('player-dead');
+    document.exitPointerLock?.();
+
+    if (deathCauseLabel) {
+        deathCauseLabel.textContent =
+            getDeathMessage(event?.detail?.cause);
+    }
+
+    if (deathScreen) {
+        deathScreen.hidden = false;
+        deathScreen.setAttribute('aria-hidden', 'false');
+    }
+}
+
+function hideDeathScreen() {
+    document.body.classList.remove('player-dead');
+    if (deathScreen) {
+        deathScreen.hidden = true;
+        deathScreen.setAttribute('aria-hidden', 'true');
+    }
+}
+
+function onPlayerDamage() {
+    playerVisuals.flashDamage?.(280);
+}
+
+window.addEventListener(
+    'project-minecraft-player-damage',
+    onPlayerDamage
+);
+
+window.addEventListener(
+    'project-minecraft-player-death',
+    showDeathScreen
+);
+
+respawnButton?.addEventListener(
+    'click',
+    () => {
+        const target =
+            player.userData.spawnPoint?.isVector3
+                ? player.userData.spawnPoint
+                : scene.userData.spawnPoint;
+
+        if (target?.isVector3) {
+            window.ProjectMinecraftLoader?.show?.(
+                'RENASCENDO',
+                'PREPARANDO CHUNK DE SPAWN'
+            );
+            ensureWorldReadyAt(
+                scene,
+                blocks,
+                target,
+                { includeUnderground: false }
+            );
+        }
+
+        respawnPlayer(player);
+        hideDeathScreen();
+        window.ProjectMinecraftLoader?.hide?.();
+        renderer.domElement.requestPointerLock?.();
+    }
+);
+
+deathMenuButton?.addEventListener(
+    'click',
+    () => {
+        window.location.href = '/menu/';
+    }
+);
 
 const heldItemSystem =
     createHeldItemSystem({
@@ -609,15 +741,9 @@ multiplayerSystem =
             () => keys.getLookPitch?.() ?? camera.rotation.x
     });
 
-const mobSystem =
-    createMobSystem({
-        scene,
-        player,
-        // Until entity state has server authority, keep local mobs out of
-        // multiplayer rather than allowing clients to diverge.
-        enabled: !multiplayerSystem
-    });
-
+// Hostile/passive entity spawning is temporarily disabled.
+// The mob implementation stays in the repository so it can return later
+// without affecting world saves or the rest of the combat system.
 
 const combatSystem =
     createCombatSystem({
@@ -1216,6 +1342,24 @@ function animate() {
         cameraSystem
             .prepareForPlayerUpdate();
 
+        const terrainAtPlayer =
+            getTerrainInfo(
+                scene,
+                player.position.x,
+                player.position.z
+            );
+
+        ensureWorldReadyAt(
+            scene,
+            blocks,
+            player.position,
+            {
+                includeUnderground:
+                    Number(player.position.y) <
+                    (Number(terrainAtPlayer?.height) || player.position.y) - 2
+            }
+        );
+
         fluidSystem.update(
             delta
         );
@@ -1239,9 +1383,6 @@ function animate() {
         handArmorSystem.update();
         combatSystem.update(delta);
 
-        mobSystem.update(
-            delta
-        );
 
         achievementSystem?.update?.(
             delta
@@ -1461,14 +1602,21 @@ window.addEventListener(
         fluidSystem
             .dispose();
 
-        mobSystem
-            .dispose();
 
         achievementSystem
             ?.dispose?.();
 
         heldItemSystem
             .dispose();
+
+        window.removeEventListener(
+            'project-minecraft-player-damage',
+            onPlayerDamage
+        );
+        window.removeEventListener(
+            'project-minecraft-player-death',
+            showDeathScreen
+        );
 
         playerVisuals
             .dispose();

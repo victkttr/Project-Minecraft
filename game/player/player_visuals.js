@@ -4,6 +4,7 @@ import {
     createPlayerModel,
     getPlayerModelParts,
     setPlayerModelVisible,
+    setPlayerModelDamageTint,
     disposePlayerModel
 } from './player_model.js';
 
@@ -157,6 +158,40 @@ export async function createPlayerVisuals({
                 true
 
         });
+
+    let damageTintTimer = null;
+
+    function flashDamage(
+        duration = 260
+    ) {
+        setPlayerModelDamageTint(
+            worldModel,
+            true
+        );
+        setPlayerModelDamageTint(
+            handModel,
+            true
+        );
+
+        if (damageTintTimer) {
+            clearTimeout(damageTintTimer);
+        }
+
+        damageTintTimer = setTimeout(
+            () => {
+                setPlayerModelDamageTint(
+                    worldModel,
+                    false
+                );
+                setPlayerModelDamageTint(
+                    handModel,
+                    false
+                );
+                damageTintTimer = null;
+            },
+            Math.max(80, Number(duration) || 260)
+        );
+    }
 
     const handParts =
         getPlayerModelParts(
@@ -1490,6 +1525,8 @@ if (
 
         },
 
+        flashDamage,
+
         triggerCombatAttack(attackId) {
 
             return triggerCombatAnimation(attackId);
@@ -1515,6 +1552,11 @@ if (
         update,
 
         dispose() {
+
+            if (damageTintTimer) {
+                clearTimeout(damageTintTimer);
+                damageTintTimer = null;
+            }
 
             window.removeEventListener(
                 'mousedown',

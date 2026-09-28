@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import {
     createPlayerModel,
     disposePlayerModel,
-    setPlayerModelSkin
+    setPlayerModelSkin,
+    setPlayerModelDamageTint
 } from '../player/player_model.js';
 
 import {
@@ -24,7 +25,7 @@ import {
     mitigateArmorDamage,
     normalizeEquipment
 } from '../player/armor_definitions.js';
-import { applyPlayerDamage } from '../player/player.js';
+import { applyPlayerDamage, applyPlayerKnockback } from '../player/player.js';
 import {
     computeAttackDamage,
     getCombatAttack,
@@ -121,26 +122,48 @@ function getServerWebSocketUrl() {
     return `${protocol}//${location.host}/api/multiplayer-ws`;
 }
 
-function createNameSprite(name) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 96;
+function updateNameSprite(sprite, name, health = 20, maxHealth = 20) {
+    const canvas = sprite?.userData?.nameCanvas;
+    const texture = sprite?.userData?.nameTexture;
+    if (!canvas || !texture) return;
+
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const safeMax = Math.max(1, Number(maxHealth) || 20);
+    const safeHealth = THREE.MathUtils.clamp(Number(health) || 0, 0, safeMax);
+
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
     ctx.fillStyle = 'rgba(0,0,0,0.62)';
     ctx.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.strokeRect(8.5, 8.5, canvas.width - 17, canvas.height - 17);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(9, 9, canvas.width - 18, canvas.height - 18);
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(name || 'Player').slice(0, 24), canvas.width / 2, canvas.height / 2 + 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '30px Minecraftia, monospace';
+    ctx.fillText(String(name || 'Player').slice(0, 24), canvas.width / 2, 42);
+
+    ctx.font = '22px Minecraftia, monospace';
+    ctx.fillStyle = safeHealth <= safeMax * 0.3 ? '#ff6b6b' : '#f5f5f5';
+    ctx.fillText(`${Math.ceil(safeHealth)}/${Math.ceil(safeMax)} ❤`, canvas.width / 2, 88);
+
+    texture.needsUpdate = true;
+}
+
+function createNameSprite(name, health = 20, maxHealth = 20) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.magFilter = THREE.NearestFilter;
 
     const material = new THREE.SpriteMaterial({
         map: texture,
@@ -149,9 +172,15 @@ function createNameSprite(name) {
         depthWrite: false
     });
     const sprite = new THREE.Sprite(material);
-    sprite.position.set(0, 2.18, 0);
-    sprite.scale.set(2.65, 0.5, 1);
+    sprite.position.set(0, 2.28, 0);
+    sprite.scale.set(2.75, 0.69, 1);
     sprite.userData.nameTexture = texture;
+    sprite.userData.nameCanvas = canvas;
+    sprite.userData.updateTag = (nextName, nextHealth, nextMaxHealth) => {
+        updateNameSprite(sprite, nextName, nextHealth, nextMaxHealth);
+    };
+
+    updateNameSprite(sprite, name, health, maxHealth);
     return sprite;
 }
 
@@ -183,6 +212,9 @@ function normalizePlayerState(state) {
         bodyYawProvided,
         headYaw,
         headYawProvided,
+        health: Number.isFinite(Number(state.health)) ? Math.max(0, Number(state.health)) : 20,
+        maxHealth: Number.isFinite(Number(state.maxHealth)) ? Math.max(1, Number(state.maxHealth)) : 20,
+        dead: Boolean(state.dead),
         skin: typeof state.skin === 'string' && state.skin ? state.skin : null,
         heldItem: typeof state.heldItem === 'string' && state.heldItem ? state.heldItem : null,
         equipment: normalizeEquipment(state.equipment),
@@ -548,7 +580,7 @@ export function setupMultiplayer({
                 handModel: null
             });
 
-            const tag = createNameSprite(name);
+            const tag = createNameSprite(name, 20, 20);
             group.add(tag);
 
             const entry = {
@@ -562,7 +594,10 @@ export function setupMultiplayer({
                 armorSystem: null,
                 heldItem: null,
                 equipment: normalizeEquipment(null),
-                skin: skin || null
+                skin: skin || null,
+                health: 20,
+                maxHealth: 20,
+                damageTintTimer: null
             };
 
             entry.heldItemSystem = createHeldItemSystem({
@@ -597,6 +632,7 @@ export function setupMultiplayer({
         const entry = remotePlayers.get(id);
         if (!entry) return;
         scene.remove(entry.group);
+        if (entry.damageTintTimer) clearTimeout(entry.damageTintTimer);
         entry.tag?.material?.map?.dispose?.();
         entry.tag?.material?.dispose?.();
         entry.heldItemSystem?.dispose?.();
@@ -613,6 +649,17 @@ export function setupMultiplayer({
         if (actionType === 'place') entry.animation.trigger('place');
         else if (actionType === 'remove' || actionType === 'mine') entry.animation.trigger('mine');
         else if (actionType === 'attack') entry.animation.trigger('attack');
+    }
+
+    function flashRemoteDamage(entry, duration = 260) {
+        if (!entry?.model) return;
+
+        setPlayerModelDamageTint(entry.model, true);
+        if (entry.damageTintTimer) clearTimeout(entry.damageTintTimer);
+        entry.damageTintTimer = setTimeout(() => {
+            setPlayerModelDamageTint(entry.model, false);
+            entry.damageTintTimer = null;
+        }, Math.max(80, Number(duration) || 260));
     }
 
     function updateRemoteState(id, name, rawState) {
@@ -676,8 +723,12 @@ export function setupMultiplayer({
 
             group.userData.targetYaw = bodyYaw;
             group.userData.targetPitch = state.pitch;
+            if (name) entry.name = name;
             entry.heldItem = state.heldItem;
             entry.equipment = state.equipment;
+            entry.health = state.health;
+            entry.maxHealth = state.maxHealth;
+            entry.tag?.userData?.updateTag?.(name || entry.name, entry.health, entry.maxHealth);
             entry.heldItemSystem?.update?.();
             entry.armorSystem?.update?.();
             group.userData.targetHeadYaw = headYaw;
@@ -1153,14 +1204,47 @@ export function setupMultiplayer({
     }
 
     function applyCombatCommit(commit) {
-        if (!commit || commit.targetId !== clientId) return;
+        if (!commit?.targetId) return;
+
         const damage = Math.max(0, Number(commit.damage) || 0);
         if (damage <= 0) return;
-        applyPlayerDamage(player, damage, 'pvp', {
-            bypassArmor: true,
-            attackerId: commit.authorId || null,
-            attackId: commit.attackId || null
-        });
+
+        if (commit.targetId === clientId) {
+            const attacker = getCombatSnapshot(commit.authorId);
+            const attack = getCombatAttack(commit.attackId);
+
+            applyPlayerDamage(player, damage, 'pvp', {
+                bypassArmor: true,
+                attackerId: commit.authorId || null,
+                attackId: commit.attackId || null
+            });
+
+            if (attacker?.position) {
+                const direction = new THREE.Vector3()
+                    .subVectors(player.position, attacker.position)
+                    .setY(0);
+
+                if (direction.lengthSq() > 0.0001) {
+                    applyPlayerKnockback(
+                        player,
+                        direction,
+                        Math.max(0.35, Number(attack?.knockback) || 0.55)
+                    );
+                }
+            }
+            return;
+        }
+
+        const remoteTarget = remotePlayers.get(commit.targetId);
+        if (!remoteTarget) return;
+
+        remoteTarget.health = Math.max(0, (Number(remoteTarget.health) || 20) - damage);
+        remoteTarget.tag?.userData?.updateTag?.(
+            remoteTarget.name,
+            remoteTarget.health,
+            remoteTarget.maxHealth
+        );
+        flashRemoteDamage(remoteTarget);
     }
 
     function validateAndCommitCombat(request, authorId) {
@@ -1172,7 +1256,7 @@ export function setupMultiplayer({
         const attacker = getCombatSnapshot(authorId);
         const target = getCombatSnapshot(targetId);
         const attack = getCombatAttack(attackId);
-        const profile = getWeaponProfile(attacker?.heldItem);
+        const profile = getWeaponProfile(attacker?.heldItem, { allowFallback: true });
         if (!attacker?.position || !target?.position || !attack || !isAttackAllowedForWeapon(profile, attackId)) return false;
 
         const now = performance.now();
@@ -1348,6 +1432,9 @@ export function setupMultiplayer({
                 },
                 heldItem: String(scene.userData.inventorySystem?.getSelectedStack?.()?.type || '') || null,
                 equipment: scene.userData.inventorySystem?.getEquipment?.() || normalizeEquipment(null),
+                health: Number(player.userData.health) || 0,
+                maxHealth: Number(player.userData.maxHealth) || 20,
+                dead: Boolean(player.userData.isDead),
                 motion: {
                     moving: Boolean(motion.moving ?? player.userData.isMoving),
                     sprinting: Boolean(motion.sprinting ?? player.userData.isSprinting),

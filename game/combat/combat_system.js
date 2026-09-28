@@ -22,7 +22,8 @@ function inputBlocked() {
         document.body.classList.contains('pause-open') ||
         document.body.classList.contains('inventory-open') ||
         document.body.classList.contains('game-chat-open') ||
-        document.body.classList.contains('multiplayer-chat-open')
+        document.body.classList.contains('multiplayer-chat-open') ||
+        document.body.classList.contains('player-dead')
     );
 }
 
@@ -115,7 +116,7 @@ export function createCombatSystem({
     }
 
     function beginFromInput() {
-        const profile = getWeaponProfile(getHeld());
+        const profile = getWeaponProfile(getHeld(), { allowFallback: true });
         if (!profile) return false;
 
         const context = getContext();
@@ -126,7 +127,7 @@ export function createCombatSystem({
     }
 
     function queueOrAttack() {
-        const profile = getWeaponProfile(getHeld());
+        const profile = getWeaponProfile(getHeld(), { allowFallback: true });
         if (!profile) return false;
 
         if (!state.attack) return beginFromInput();
@@ -222,7 +223,7 @@ export function createCombatSystem({
     }
 
     function finishAttack() {
-        const profile = getWeaponProfile(getHeld());
+        const profile = getWeaponProfile(getHeld(), { allowFallback: true });
         const queued = state.queued;
         const previousAttack = state.attack;
         state.attack = null;
@@ -246,16 +247,40 @@ export function createCombatSystem({
 
     function onMouseDown(event) {
         if (event.button !== 0 || inputBlocked() || !hasGameplayPointer(renderer)) return;
-        const profile = getWeaponProfile(getHeld());
+
+        const held = getHeld();
+        const weaponProfile = getWeaponProfile(held);
+        const profile = weaponProfile || getWeaponProfile(held, { allowFallback: true });
         if (!profile) return;
 
-        // Animation/combo input is owned by this system. Block mining still
-        // receives the click when no entity is under the attack arc, preserving
-        // the sandbox interaction model. If an entity is immediately in range,
-        // prevent a block behind it from starting a mining action.
+        const previewAttack =
+            state.attack ||
+            getCombatAttack(
+                chooseCombatAttack(
+                    profile,
+                    getContext(),
+                    state.comboIndex
+                )
+            );
+
+        const previewTarget =
+            previewAttack
+                ? selectTarget(previewAttack)
+                : null;
+
+        // Empty hand / blocks / tools only enter the combat animation when an
+        // entity is actually under the attack arc. This keeps normal mining
+        // animation intact while still allowing punches and improvised hits.
+        if (!weaponProfile && !previewTarget) {
+            return;
+        }
+
         queueOrAttack();
-        const attack = state.attack || getCombatAttack(chooseCombatAttack(profile, getContext(), state.comboIndex));
-        if (attack && selectTarget(attack)) {
+        const attack =
+            state.attack ||
+            previewAttack;
+
+        if (attack && (previewTarget || selectTarget(attack))) {
             event.stopImmediatePropagation();
             scene.userData.blockSystem?.cancelMining?.();
         }

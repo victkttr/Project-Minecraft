@@ -6,17 +6,9 @@ import {
 } from '../world/biomes.js';
 
 import {
-    getMapPointsOfInterestInBounds
-} from '../world/structures.js';
-
-import {
     getSavedPlayerSkin,
     onPlayerSkinChanged
 } from '../player/player_skin.js';
-
-import {
-    createWorldMapSystem
-} from './world_map.js';
 
 const MAP_SIZE = 160;
 const MAP_GRID = 40;
@@ -24,9 +16,6 @@ const MAP_CELL = MAP_SIZE / MAP_GRID;
 const MAP_WORLD_STEP = 3;
 const MAP_REBUILD_DISTANCE = 4;
 const MAP_ROWS_PER_FRAME = 4;
-const MINIMAP_MARKER_SCAN_RADIUS = 220;
-const MINIMAP_MAX_POIS = 6;
-const MINIMAP_EDGE_PADDING = 18;
 
 const tempDirection =
     new THREE.Vector3();
@@ -987,215 +976,6 @@ function drawPlayerMarker(
 }
 
 
-function collectMinimapMarkers(
-    scene,
-    player
-) {
-
-    const markers = [];
-    const playerX = Number(player?.position?.x) || 0;
-    const playerZ = Number(player?.position?.z) || 0;
-    const maxDistance = MINIMAP_MARKER_SCAN_RADIUS;
-
-    const spawn =
-        player?.userData?.spawnPoint ||
-        scene?.userData?.spawnPoint;
-
-    if (spawn?.isVector3) {
-        markers.push({
-            id: 'spawn',
-            kind: 'spawn',
-            x: spawn.x,
-            y: spawn.y,
-            z: spawn.z,
-            distance: Math.hypot(spawn.x - playerX, spawn.z - playerZ)
-        });
-    }
-    const pois =
-        getMapPointsOfInterestInBounds(
-            playerX - maxDistance,
-            playerX + maxDistance,
-            playerZ - maxDistance,
-            playerZ + maxDistance
-        )
-            .map(
-                poi => ({
-                    ...poi,
-                    distance: Math.hypot(
-                        poi.x - playerX,
-                        poi.z - playerZ
-                    )
-                })
-            )
-            .sort(
-                (a, b) => a.distance - b.distance
-            );
-
-    const selectedPois = [];
-    let villages = 0;
-    let landmarks = 0;
-
-    for (const poi of pois) {
-        if (selectedPois.length >= MINIMAP_MAX_POIS) {
-            break;
-        }
-
-        if (poi.kind === 'village' && villages >= 3) {
-            continue;
-        }
-
-        if (poi.kind === 'landmark' && landmarks >= 3) {
-            continue;
-        }
-
-        selectedPois.push(poi);
-
-        if (poi.kind === 'village') {
-            villages++;
-        }
-        else if (poi.kind === 'landmark') {
-            landmarks++;
-        }
-    }
-
-    markers.push(...selectedPois);
-
-    return markers;
-
-}
-
-function drawMinimapPoiMarker(
-    context,
-    marker,
-    x,
-    y,
-    { offscreen = false } = {}
-) {
-
-    const styles = {
-        spawn: {
-            fill: '#89d576',
-            shape: 'diamond',
-            size: 6.4
-        },
-        village: {
-            fill: '#d9ab63',
-            shape: 'square',
-            size: 5.8
-        },
-        landmark: {
-            fill: '#ab8be0',
-            shape: 'diamond',
-            size: 5.2
-        },
-        remote: {
-            fill: '#f27669',
-            shape: 'dot',
-            size: 4.6
-        }
-    };
-
-    const style =
-        styles[marker?.kind] || {
-            fill: '#f1e7ba',
-            shape: 'dot',
-            size: 4.8
-        };
-
-    context.save();
-    context.translate(x, y);
-    context.globalAlpha = offscreen ? 0.88 : 1;
-
-    context.beginPath();
-    context.arc(0, 0, style.size + 3.1, 0, Math.PI * 2);
-    context.fillStyle = 'rgba(22, 18, 14, 0.78)';
-    context.fill();
-
-    context.beginPath();
-
-    if (style.shape === 'diamond') {
-        context.moveTo(0, -style.size);
-        context.lineTo(style.size, 0);
-        context.lineTo(0, style.size);
-        context.lineTo(-style.size, 0);
-        context.closePath();
-    }
-    else if (style.shape === 'square') {
-        const side = style.size * 1.45;
-        context.rect(
-            -side * 0.5,
-            -side * 0.5,
-            side,
-            side
-        );
-    }
-    else {
-        context.arc(0, 0, style.size, 0, Math.PI * 2);
-    }
-
-    context.fillStyle = style.fill;
-    context.strokeStyle = 'rgba(255, 244, 212, 0.92)';
-    context.lineWidth = marker.kind === 'remote' ? 1.2 : 1.5;
-    context.fill();
-    context.stroke();
-
-    if (offscreen) {
-        context.beginPath();
-        context.arc(0, 0, style.size + 5.8, 0, Math.PI * 2);
-        context.strokeStyle = 'rgba(255, 238, 184, 0.32)';
-        context.lineWidth = 1;
-        context.stroke();
-    }
-
-    context.restore();
-
-}
-
-function drawMinimapImportantPoints(
-    context,
-    scene,
-    player,
-    heading
-) {
-
-    const center = MAP_SIZE / 2;
-    const drawRadius = center - MINIMAP_EDGE_PADDING;
-    const mapScale = MAP_CELL / MAP_WORLD_STEP;
-    const mapRotation =
-        THREE.MathUtils.degToRad(
-            -heading
-        );
-    const cos = Math.cos(mapRotation);
-    const sin = Math.sin(mapRotation);
-    const markers = collectMinimapMarkers(scene, player);
-
-    for (const marker of markers) {
-        const dx =
-            (marker.x - player.position.x) * mapScale;
-        const dz =
-            (marker.z - player.position.z) * mapScale;
-        let x = dx * cos - dz * sin;
-        let y = dx * sin + dz * cos;
-        const distance = Math.hypot(x, y);
-        const offscreen = distance > drawRadius;
-
-        if (offscreen && distance > 0.0001) {
-            const clamp = drawRadius / distance;
-            x *= clamp;
-            y *= clamp;
-        }
-
-        drawMinimapPoiMarker(
-            context,
-            marker,
-            center + x,
-            center + y,
-            { offscreen }
-        );
-    }
-
-}
-
 function drawCompass(
     context,
     canvas,
@@ -1373,6 +1153,16 @@ export function setupHUD({
     const compass =
         document.getElementById(
             'hud-compass-canvas'
+        );
+
+    const worldTimeLabel =
+        document.getElementById(
+            'minimap-world-time'
+        );
+
+    const weatherIcon =
+        document.getElementById(
+            'minimap-weather-icon'
         );
 
     const healthContainer =
@@ -1655,6 +1445,32 @@ export function setupHUD({
 
     }
 
+    function syncWorldStatusHud() {
+        const lighting = scene?.userData?.lighting;
+        if (!lighting) return;
+
+        const phase = ((Number(lighting.time) || 0) % 1 + 1) % 1;
+        const totalMinutes = Math.floor(((phase * 24 * 60) + 6 * 60) % (24 * 60));
+        const hours = Math.floor(totalMinutes / 60);
+        const minutes = totalMinutes % 60;
+
+        if (worldTimeLabel) {
+            worldTimeLabel.textContent =
+                `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+        }
+
+        const isDay = phase < 0.5;
+        const weather = String(lighting.weather || 'clear').toLowerCase();
+        const raining = weather === 'rain' || weather === 'thunder' || weather === 'snow';
+
+        if (weatherIcon) {
+            weatherIcon.textContent = isDay
+                ? (raining ? '🌦' : '☀')
+                : (raining ? '☾🌧' : '☾');
+            weatherIcon.title = `${isDay ? 'Dia' : 'Noite'}${raining ? ' • Chuva' : ''}`;
+        }
+    }
+
     function syncLocationHud(
         force = false
     ) {
@@ -1738,14 +1554,6 @@ export function setupHUD({
         };
 
     }
-
-    const worldMapSystem =
-        createWorldMapSystem({
-            scene,
-            player,
-            camera,
-            renderer
-        });
 
     minimap.width =
         MAP_SIZE;
@@ -2243,119 +2051,6 @@ export function setupHUD({
 
         }
 
-        drawMinimapImportantPoints(
-            minimapContext,
-            scene,
-            player,
-            heading
-        );
-
-        const remotePlayers =
-            scene.userData.multiplayerRemotePlayers;
-
-        if (
-            remotePlayers instanceof Map
-        ) {
-
-            const mapScale =
-                MAP_CELL /
-                MAP_WORLD_STEP;
-
-            const mapRotation =
-                THREE.MathUtils.degToRad(
-                    -heading
-                );
-
-            const cos =
-                Math.cos(
-                    mapRotation
-                );
-
-            const sin =
-                Math.sin(
-                    mapRotation
-                );
-
-            const maxRadius =
-                center - 18;
-
-            for (
-                const entry
-                of remotePlayers.values()
-            ) {
-
-                const remote =
-                    entry?.group;
-
-                if (
-                    !remote?.userData
-                        ?.initialized
-                ) {
-
-                    continue;
-
-                }
-
-                const dx =
-                    (
-                        remote.position.x -
-                        player.position.x
-                    ) *
-                    mapScale;
-
-                const dz =
-                    (
-                        remote.position.z -
-                        player.position.z
-                    ) *
-                    mapScale;
-
-                const rotatedX =
-                    dx * cos -
-                    dz * sin;
-
-                const rotatedY =
-                    dx * sin +
-                    dz * cos;
-
-                if (
-                    Math.hypot(
-                        rotatedX,
-                        rotatedY
-                    ) >
-                    maxRadius
-                ) {
-
-                    continue;
-
-                }
-
-                const remoteHeading =
-                    normalizeHeading(
-                        -THREE.MathUtils.radToDeg(
-                            remote.rotation.y
-                        )
-                    );
-
-                const relativeHeading =
-                    shortestAngle(
-                        remoteHeading -
-                        heading
-                    );
-
-                drawPlayerMarker(
-                    minimapContext,
-                    relativeHeading,
-                    center + rotatedX,
-                    center + rotatedY,
-                    '#ff796f',
-                    0.82
-                );
-
-            }
-
-        }
-
         drawPlayerMarker(
             minimapContext,
             0
@@ -2368,24 +2063,16 @@ export function setupHUD({
         player.position.z
     );
 
-    function onMinimapClick() {
-        worldMapSystem.toggle();
-    }
-
     if (minimap) {
         minimap.setAttribute(
             'title',
-            'Mapa local • pressione M para abrir o mapa do mundo'
-        );
-
-        minimap.addEventListener(
-            'click',
-            onMinimapClick
+            'Minimapa local'
         );
     }
 
     syncHealthHud();
     syncHungerHud();
+    syncWorldStatusHud();
     syncLocationHud(
         true
     );
@@ -2395,14 +2082,10 @@ export function setupHUD({
         paused = false
     ) {
 
-        worldMapSystem.update(
-            delta,
-            paused
-        );
-
         portraitRenderer.refresh();
         syncHealthHud();
         syncHungerHud();
+        syncWorldStatusHud();
 
         locationCheckTimer +=
             Number(delta) || 0;
@@ -2477,14 +2160,6 @@ export function setupHUD({
         update,
 
         dispose() {
-            if (minimap) {
-                minimap.removeEventListener(
-                    'click',
-                    onMinimapClick
-                );
-            }
-
-            worldMapSystem.dispose();
             portraitRenderer.dispose();
         }
     };

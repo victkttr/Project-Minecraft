@@ -6591,6 +6591,104 @@ function generateChunk(
     return true;
 }
 
+export function ensureWorldReadyAt(
+    scene,
+    blocks,
+    position,
+    {
+        includeUnderground = true
+    } = {}
+) {
+    if (!scene || !Array.isArray(blocks) || !position) {
+        return false;
+    }
+
+    ensureWorldStores(scene);
+
+    const chunk =
+        getChunkCoordinates(
+            Number(position.x) || 0,
+            Number(position.z) || 0
+        );
+
+    const chunkKey =
+        getChunkKey(
+            chunk.x,
+            chunk.z
+        );
+
+    const activeJob =
+        scene.userData
+            .activeChunkGenerationJob;
+
+    if (
+        activeJob &&
+        activeJob.chunkKey === chunkKey
+    ) {
+        while (
+            !processChunkGenerationJob(
+                activeJob
+            )
+        ) {
+        }
+
+        scene.userData
+            .activeChunkGenerationJob =
+            null;
+    }
+
+    if (
+        !scene.userData
+            .loadedTerrainChunks
+            .has(chunkKey)
+    ) {
+        // The player's own chunk is special: it must exist before physics is
+        // allowed to run.  Streaming remains incremental everywhere else.
+        generateChunk(
+            scene,
+            blocks,
+            chunk.x,
+            chunk.z
+        );
+    }
+
+    if (
+        includeUnderground &&
+        scene.userData
+            .deferredUndergroundChunks
+            ?.has(chunkKey)
+    ) {
+        const upgrade =
+            createUndergroundUpgradeJob(
+                scene,
+                blocks,
+                chunk.x,
+                chunk.z
+            );
+
+        if (upgrade) {
+            while (
+                !processChunkGenerationJob(
+                    upgrade
+                )
+            ) {
+            }
+        }
+    }
+
+    return (
+        scene.userData
+            .loadedTerrainChunks
+            .has(chunkKey) &&
+        (
+            !includeUnderground ||
+            !scene.userData
+                .deferredUndergroundChunks
+                ?.has(chunkKey)
+        )
+    );
+}
+
 function unloadChunk(
     scene,
     blocks,

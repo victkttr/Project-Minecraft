@@ -10,8 +10,7 @@ import {
 } from '../core/collision.js';
 
 import {
-    playBlockSound,
-    playSound
+    playBlockSound
 } from '../audio/sound.js';
 
 import {
@@ -108,6 +107,12 @@ const VOID_DAMAGE_INTERVAL =
 const VOID_DAMAGE_AMOUNT =
     4;
 
+const KNOCKBACK_DECAY =
+    7.5;
+
+const WORLD_FLOOR_RECOVERY_Y =
+    WORLD_MIN_Y - 8;
+
 
 const moveDirection =
     new THREE.Vector3();
@@ -129,7 +134,7 @@ const movement = {
 
 };
 
-function respawnPlayer(
+export function respawnPlayer(
     player
 ) {
 
@@ -184,6 +189,10 @@ function respawnPlayer(
     player.userData.isUnderwater = false;
     player.userData.isSwimming = false;
     player.userData.isInLava = false;
+    player.userData.isDead = false;
+    player.userData.knockbackX = 0;
+    player.userData.knockbackZ = 0;
+    player.userData.lastSafePosition = player.position.clone();
 
     window.dispatchEvent(
         new CustomEvent(
@@ -197,6 +206,85 @@ function respawnPlayer(
         )
     );
 
+}
+
+function killPlayer(
+    player,
+    cause = 'generic',
+    details = {}
+) {
+    if (!player || player.userData.isDead) {
+        return true;
+    }
+
+    player.userData.isDead = true;
+    player.userData.health = 0;
+    player.userData.velocityY = 0;
+    player.userData.knockbackX = 0;
+    player.userData.knockbackZ = 0;
+    player.userData.isMoving = false;
+    player.userData.isSprinting = false;
+
+    window.dispatchEvent(
+        new CustomEvent(
+            'project-minecraft-player-death',
+            {
+                detail: {
+                    cause,
+                    ...details
+                }
+            }
+        )
+    );
+
+    return true;
+}
+
+export function applyPlayerKnockback(
+    player,
+    direction,
+    strength = 0.6
+) {
+    if (
+        !player ||
+        player.userData.gameMode === 'creative' ||
+        player.userData.isDead
+    ) {
+        return false;
+    }
+
+    const dx = Number(direction?.x) || 0;
+    const dz = Number(direction?.z) || 0;
+    const length = Math.hypot(dx, dz);
+
+    if (length <= 0.0001) {
+        return false;
+    }
+
+    const safeStrength =
+        Math.max(
+            0,
+            Number(strength) || 0
+        );
+
+    player.userData.knockbackX =
+        (Number(player.userData.knockbackX) || 0) +
+        (dx / length) * safeStrength * 5.2;
+
+    player.userData.knockbackZ =
+        (Number(player.userData.knockbackZ) || 0) +
+        (dz / length) * safeStrength * 5.2;
+
+    player.userData.velocityY =
+        Math.max(
+            Number(player.userData.velocityY) || 0,
+            2.2 + safeStrength * 1.25
+        );
+
+    player.userData.isGrounded = false;
+    player.userData.wasGrounded = false;
+
+    return true;
 }
 
 export function applyPlayerDamage(
@@ -252,12 +340,6 @@ export function applyPlayerDamage(
             currentHealth - damage
         );
 
-    playSound(
-        'player',
-        'damage',
-        { volume: 0.9 }
-    );
-
     window.dispatchEvent(
         new CustomEvent(
             'project-minecraft-player-damage',
@@ -280,8 +362,15 @@ export function applyPlayerDamage(
         player.userData.health <=
         0
     ) {
-        respawnPlayer(player);
-        return true;
+        return killPlayer(
+            player,
+            cause,
+            {
+                ...details,
+                damage,
+                rawDamage
+            }
+        );
     }
 
     return false;
@@ -452,67 +541,15 @@ function applyFallDamage(
         return false;
     }
 
-    const maxHealth =
-        Number(
-            player.userData.maxHealth
-        ) ||
-        MAX_HEALTH;
-
-    const currentHealth =
-        Number.isFinite(
-            Number(
-                player.userData.health
-            )
-        )
-            ? Number(
-                player.userData.health
-            )
-            : maxHealth;
-
-    player.userData.health =
-        Math.max(
-            0,
-            currentHealth -
-                damage
-        );
-
-    playSound(
-        'player',
-        'damage',
-        { volume: 0.9 }
+    return applyPlayerDamage(
+        player,
+        damage,
+        'fall',
+        {
+            bypassArmor: true,
+            fallDistance
+        }
     );
-
-    window.dispatchEvent(
-        new CustomEvent(
-            'project-minecraft-player-damage',
-            {
-                detail: {
-                    cause:
-                        'fall',
-                    damage,
-                    fallDistance,
-                    health:
-                        player.userData.health,
-                    maxHealth
-                }
-            }
-        )
-    );
-
-    if (
-        player.userData.health <=
-        0
-    ) {
-
-        respawnPlayer(
-            player
-        );
-
-        return true;
-
-    }
-
-    return false;
 
 }
 
@@ -544,23 +581,6 @@ function applyVoidDamage(
             Number(delta) || 0
         );
 
-    const maxHealth =
-        Number(
-            player.userData.maxHealth
-        ) ||
-        MAX_HEALTH;
-
-    let health =
-        Number.isFinite(
-            Number(
-                player.userData.health
-            )
-        )
-            ? Number(
-                player.userData.health
-            )
-            : maxHealth;
-
     while (
         timer >=
         VOID_DAMAGE_INTERVAL
@@ -569,53 +589,21 @@ function applyVoidDamage(
         timer -=
             VOID_DAMAGE_INTERVAL;
 
-        health =
-            Math.max(
-                0,
-                health -
-                    VOID_DAMAGE_AMOUNT
-            );
-
-        player.userData.health =
-            health;
-
-        playSound(
-            'player',
-            'damage',
-            { volume: 0.9 }
-        );
-
-        window.dispatchEvent(
-            new CustomEvent(
-                'project-minecraft-player-damage',
+        const died =
+            applyPlayerDamage(
+                player,
+                VOID_DAMAGE_AMOUNT,
+                'void',
                 {
-                    detail: {
-                        cause:
-                            'void',
-                        damage:
-                            VOID_DAMAGE_AMOUNT,
-                        health,
-                        maxHealth,
-                        y:
-                            player.position.y,
-                        voidY:
-                            VOID_DAMAGE_Y
-                    }
+                    bypassArmor: true,
+                    y: player.position.y,
+                    voidY: VOID_DAMAGE_Y
                 }
-            )
-        );
-
-        if (health <= 0) {
-
-            player.userData.voidDamageTimer =
-                0;
-
-            respawnPlayer(
-                player
             );
 
+        if (died) {
+            player.userData.voidDamageTimer = 0;
             return true;
-
         }
 
     }
@@ -1058,6 +1046,11 @@ export function createPlayer(
         .voidDamageTimer =
         0;
 
+    player.userData.isDead = false;
+    player.userData.knockbackX = 0;
+    player.userData.knockbackZ = 0;
+    player.userData.lastSafePosition = player.position.clone();
+
     player.userData
         .isGrounded =
         true;
@@ -1157,11 +1150,41 @@ export function updatePlayer(
 
     if (
         paused ||
-        !blockMap
+        !blockMap ||
+        player.userData.isDead
     ) {
 
         return;
 
+    }
+
+    if (
+        player.position.y <
+        WORLD_FLOOR_RECOVERY_Y
+    ) {
+        const fallback =
+            player.userData.lastSafePosition?.isVector3
+                ? player.userData.lastSafePosition
+                : player.userData.spawnPoint;
+
+        if (fallback?.isVector3) {
+            player.position.copy(fallback);
+            player.position.y += 0.08;
+            player.userData.velocityY = 0;
+            player.userData.knockbackX = 0;
+            player.userData.knockbackZ = 0;
+            player.userData.fallPeakY = player.position.y;
+            player.userData.isGrounded = false;
+            player.userData.wasGrounded = false;
+
+            window.dispatchEvent(
+                new CustomEvent(
+                    'project-minecraft-world-floor-recovery'
+                )
+            );
+        }
+
+        return;
     }
 
     const dt =
@@ -1468,6 +1491,30 @@ export function updatePlayer(
     let movementZ =
         moveDirection.z * speed * dt;
 
+    const knockbackX =
+        Number(player.userData.knockbackX) || 0;
+
+    const knockbackZ =
+        Number(player.userData.knockbackZ) || 0;
+
+    movementX += knockbackX * dt;
+    movementZ += knockbackZ * dt;
+
+    const knockbackDamping =
+        Math.exp(
+            -KNOCKBACK_DECAY * dt
+        );
+
+    player.userData.knockbackX =
+        Math.abs(knockbackX) < 0.035
+            ? 0
+            : knockbackX * knockbackDamping;
+
+    player.userData.knockbackZ =
+        Math.abs(knockbackZ) < 0.035
+            ? 0
+            : knockbackZ * knockbackDamping;
+
     if (
         crouching &&
         grounded &&
@@ -1721,8 +1768,23 @@ export function updatePlayer(
     player.userData.isGrounded = grounded;
     player.userData.wasGrounded = grounded;
     player.userData.isCrouching = crouching;
-    player.userData.isMoving = hasMoveInput;
+    player.userData.isMoving =
+        hasMoveInput ||
+        Math.hypot(
+            Number(player.userData.knockbackX) || 0,
+            Number(player.userData.knockbackZ) || 0
+        ) > 0.05;
     player.userData.isSprinting = sprinting;
+
+    if (
+        grounded &&
+        player.position.y > WORLD_MIN_Y + 1
+    ) {
+        if (!player.userData.lastSafePosition?.isVector3) {
+            player.userData.lastSafePosition = new THREE.Vector3();
+        }
+        player.userData.lastSafePosition.copy(player.position);
+    }
 
     const horizontalDistance = Math.hypot(
         player.position.x - movementStartX,
