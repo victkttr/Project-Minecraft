@@ -90,23 +90,17 @@ const STREAMING_CAPABILITY_BONUS =
         : SYSTEM_THREADS >= 8
             ? 1.12
             : 1;
-const STREAMING_FRAME_BUDGET_MOVING_MS = 3.4 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_FRAME_BUDGET_IDLE_MS = 9.5 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_IDLE_AFTER_MS = 280;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 2.8 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 7.5 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_IDLE_AFTER_MS = 150;
 const FULL_CAVE_STREAM_RADIUS_SQ = 9;
 const CAVE_UPGRADE_RADIUS_SQ = 6.25;
-const MAX_STREAM_STEPS_PER_FRAME = Math.round(36 * STREAMING_CAPABILITY_BONUS);
-const SURFACE_COLUMNS_PER_STEP = 6;
-const CAVE_DETAIL_COLUMNS_PER_STEP = 3;
-const CAVE_SURFACE_COLUMNS_PER_STEP = 6;
-const VISIBILITY_BLOCKS_PER_STEP = 384;
+const MAX_STREAM_STEPS_PER_FRAME = Math.round(28 * STREAMING_CAPABILITY_BONUS);
+const SURFACE_COLUMNS_PER_STEP = 8;
+const CAVE_DETAIL_COLUMNS_PER_STEP = 4;
+const CAVE_SURFACE_COLUMNS_PER_STEP = 8;
+const VISIBILITY_BLOCKS_PER_STEP = 512;
 const UNLOAD_PADDING = 3;
-const STRUCTURE_OPERATIONS_PER_STEP = 120;
-
-let structureWorker = null;
-let structureWorkerFailed = false;
-let structureRequestSerial = 0;
-const structureWorkerRequests = new Map();
 
 const TREE_MIN_HEIGHT = 4;
 const TREE_MAX_HEIGHT = 6;
@@ -5688,221 +5682,6 @@ function generateCaveDetails(
 
 }
 
-function getStructureWorker() {
-    if (
-        structureWorkerFailed ||
-        typeof Worker === 'undefined'
-    ) {
-        return null;
-    }
-
-    if (structureWorker) {
-        return structureWorker;
-    }
-
-    try {
-        structureWorker = new Worker(
-            new URL(
-                './structure_worker.js',
-                import.meta.url
-            ),
-            {
-                type: 'module',
-                name: 'minecraft-structure-worker'
-            }
-        );
-
-        structureWorker.onmessage = event => {
-            const data = event?.data || {};
-            const request =
-                structureWorkerRequests.get(
-                    Number(data.id)
-                );
-
-            if (!request) {
-                return;
-            }
-
-            structureWorkerRequests.delete(
-                Number(data.id)
-            );
-
-            if (data.error) {
-                request.status = 'error';
-                request.error = data.error;
-                return;
-            }
-
-            request.status = 'ready';
-            request.operations =
-                Array.isArray(data.operations)
-                    ? data.operations
-                    : [];
-        };
-
-        structureWorker.onerror = error => {
-            console.warn(
-                '[WorldStreaming] Structure worker disabled; using main-thread fallback.',
-                error
-            );
-
-            structureWorkerFailed = true;
-
-            for (
-                const request
-                of structureWorkerRequests.values()
-            ) {
-                request.status = 'error';
-                request.error = 'worker_failed';
-            }
-
-            structureWorkerRequests.clear();
-            structureWorker?.terminate?.();
-            structureWorker = null;
-        };
-    }
-    catch (error) {
-        console.warn(
-            '[WorldStreaming] Structure worker unavailable; using fallback.',
-            error
-        );
-        structureWorkerFailed = true;
-        structureWorker = null;
-    }
-
-    return structureWorker;
-}
-
-function startStructureWorkerRequest(
-    chunkX,
-    chunkZ
-) {
-    const worker =
-        getStructureWorker();
-
-    if (!worker) {
-        return null;
-    }
-
-    const id =
-        ++structureRequestSerial;
-
-    const request = {
-        id,
-        status: 'pending',
-        operations: null,
-        error: null,
-        applyIndex: 0
-    };
-
-    structureWorkerRequests.set(
-        id,
-        request
-    );
-
-    try {
-        worker.postMessage({
-            id,
-            seed:
-                getWorldSeed(),
-            chunkX,
-            chunkZ,
-            chunkSize:
-                CHUNK_SIZE
-        });
-    }
-    catch (error) {
-        structureWorkerRequests.delete(
-            id
-        );
-        request.status = 'error';
-        request.error =
-            error?.message ||
-            String(error);
-    }
-
-    return request;
-}
-
-function applyStructureWorkerOperations(
-    job,
-    limit = STRUCTURE_OPERATIONS_PER_STEP
-) {
-    const request =
-        job.structureRequest;
-
-    if (!request) {
-        return true;
-    }
-
-    if (request.status === 'pending') {
-        return false;
-    }
-
-    if (request.status === 'error') {
-        generateStructuresForJob(
-            job
-        );
-        job.structureRequest = null;
-        return true;
-    }
-
-    const operations =
-        request.operations || [];
-
-    const end =
-        Math.min(
-            operations.length,
-            request.applyIndex +
-                Math.max(1, limit)
-        );
-
-    for (
-        let index = request.applyIndex;
-        index < end;
-        index++
-    ) {
-        const operation =
-            operations[index];
-
-        if (!operation) {
-            continue;
-        }
-
-        if (operation[0] === 1) {
-            setGeneratedStructureBlock(
-                job.scene,
-                job.blocks,
-                operation[1],
-                operation[2],
-                operation[3],
-                operation[4]
-            );
-        }
-        else {
-            clearGeneratedStructureBlock(
-                job.scene,
-                job.blocks,
-                operation[1],
-                operation[2],
-                operation[3]
-            );
-        }
-    }
-
-    request.applyIndex = end;
-
-    if (
-        request.applyIndex >=
-        operations.length
-    ) {
-        job.structureRequest = null;
-        return true;
-    }
-
-    return false;
-}
-
 function createChunkGenerationJob(
     scene,
     blocks,
@@ -5983,22 +5762,7 @@ function createChunkGenerationJob(
 
         visibilityIterator:
             null,
-
-        structureRequest:
-            null
     };
-
-    // Start expensive deterministic structure planning in parallel with surface
-    // and cave generation. By the time this job reaches the structure phase,
-    // the worker result is usually ready and main-thread work is reduced to
-    // small batches of block placements.
-    if (!isSuperflatWorld(scene)) {
-        job.structureRequest =
-            startStructureWorkerRequest(
-                chunkX,
-                chunkZ
-            );
-    }
 
     return job;
 }
@@ -6592,27 +6356,9 @@ function processChunkGenerationJob(
         job.phase ===
         'structures'
     ) {
-        const structuresFinished =
-            job.structureRequest
-                ? applyStructureWorkerOperations(
-                    job
-                )
-                : (() => {
-                    generateStructuresForJob(
-                        job
-                    );
-                    return true;
-                })();
-
-        if (!structuresFinished) {
-            job.waitingForStructureWorker =
-                job.structureRequest?.status ===
-                'pending';
-            return false;
-        }
-
-        job.waitingForStructureWorker =
-            false;
+        generateStructuresForJob(
+            job
+        );
 
         job.phase =
             'world-details';
@@ -8223,7 +7969,7 @@ export function updateWorldStreaming(
 
         steps++;
 
-        if (job.waitingForStructureWorker) {
+        if (false) {
             break;
         }
 
