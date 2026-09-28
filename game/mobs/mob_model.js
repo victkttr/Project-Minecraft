@@ -187,7 +187,7 @@ function createHitbox(definition) {
     return hitbox;
 }
 
-export function createMobModel(id) {
+export function createMobModel(id, options = {}) {
     const definition = getMobDefinition(id);
     if (!definition) return null;
 
@@ -198,7 +198,18 @@ export function createMobModel(id) {
     root.userData.eyeHeight = definition.eyeHeight;
     root.userData.collisionBox = { ...definition.collisionBox };
 
-    buildGeometryLayer(root, definition, definition.geometry, definition, '');
+    const selectedTexture = options.texture || definition.texture;
+    const baseTextureInfo = {
+        texture: selectedTexture,
+        textureWidth: definition.textureWidth,
+        textureHeight: definition.textureHeight
+    };
+
+    buildGeometryLayer(root, definition, definition.geometry, baseTextureInfo, '');
+
+    if (definition.skinOverlay && definition.overlayGeometry?.skin) {
+        buildGeometryLayer(root, definition, definition.overlayGeometry.skin, baseTextureInfo, 'skin');
+    }
 
     for (const overlay of definition.overlays || []) {
         const overlayGeometry = definition.overlayGeometry?.[overlay.id];
@@ -251,6 +262,13 @@ export function updateMobModelAnimation(root, {
     setX('backLeftLeg', -swing);
     setX('leftLeg', swing);
     setX('rightLeg', -swing);
+
+    if (animation.type === 'humanoid') {
+        const armSwing = (animation.armSwing || 0.72) * Math.min(1, Math.max(0.25, speed || 0.25));
+        const armWave = walking ? Math.cos(time * rate) * armSwing : 0;
+        setX('rightArm', -armWave);
+        setX('leftArm', armWave);
+    }
 
     if (bones.leftWing) bones.leftWing.rotation.z = walking ? 0.18 + Math.sin(time * rate * 1.3) * 0.16 : 0.08;
     if (bones.rightWing) bones.rightWing.rotation.z = walking ? -0.18 - Math.sin(time * rate * 1.3) * 0.16 : -0.08;

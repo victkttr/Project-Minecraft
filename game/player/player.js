@@ -10,7 +10,8 @@ import {
 } from '../core/collision.js';
 
 import {
-    playBlockSound
+    playBlockSound,
+    playSound
 } from '../audio/sound.js';
 
 import {
@@ -251,6 +252,12 @@ export function applyPlayerDamage(
             currentHealth - damage
         );
 
+    playSound(
+        'player',
+        'damage',
+        { volume: 0.9 }
+    );
+
     window.dispatchEvent(
         new CustomEvent(
             'project-minecraft-player-damage',
@@ -469,6 +476,12 @@ function applyFallDamage(
                 damage
         );
 
+    playSound(
+        'player',
+        'damage',
+        { volume: 0.9 }
+    );
+
     window.dispatchEvent(
         new CustomEvent(
             'project-minecraft-player-damage',
@@ -565,6 +578,12 @@ function applyVoidDamage(
 
         player.userData.health =
             health;
+
+        playSound(
+            'player',
+            'damage',
+            { volume: 0.9 }
+        );
 
         window.dispatchEvent(
             new CustomEvent(

@@ -17,6 +17,10 @@ export const SOUND_REGISTRY = {
     }),
 
     player: {
+        // Slot reservado para o som personalizado de dano do jogador.
+        // Adicione o caminho do arquivo aqui quando o asset for fornecido.
+        damage: [],
+
         attack: {
             weak: [
                 '/sounds/entity/player/attack/weak1.ogg',
@@ -56,6 +60,18 @@ export const SOUND_REGISTRY = {
                 '/sounds/entity/player/attack/knockback3.ogg',
                 '/sounds/entity/player/attack/knockback4.ogg'
             ]
+        }
+    },
+
+    mobs: {
+        zombie: {
+            // Slots preparados para os efeitos próprios do zumbi.
+            // Arrays vazios são intencionais: playSound() simplesmente não toca
+            // nada até que os arquivos sejam adicionados ao registro.
+            ambient: [],
+            attack: [],
+            hurt: [],
+            death: []
         }
     },
 

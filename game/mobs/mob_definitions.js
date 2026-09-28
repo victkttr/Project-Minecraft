@@ -104,6 +104,59 @@ export const MOB_DEFINITIONS = Object.freeze({
         animationSet: { type: 'quadruped', legAmplitude: 0.62, walkRate: 7.0 }
     }),
 
+
+
+    zombie: Object.freeze({
+        id: 'zombie',
+        maxHealth: 20,
+        texture: '/textures/entity/zombie/zombie_variant_1.png',
+        textureVariants: [
+            '/textures/entity/zombie/zombie_variant_1.png',
+            '/textures/entity/zombie/zombie_variant_2.png',
+            '/textures/entity/zombie/zombie_variant_3.png'
+        ],
+        textureWidth: 64,
+        textureHeight: 64,
+        modelGroundY: 24,
+        collisionBox: { width: 0.62, height: 1.85, depth: 0.62 },
+        eyeHeight: 1.62,
+        moveSpeed: 0.56,
+        behavior: Object.freeze({
+            type: 'hostile',
+            detectionRange: 18,
+            leashRange: 34,
+            attackRange: 1.6,
+            attackInterval: 3.0,
+            attackDamage: 3,
+            groupSizeMin: 1,
+            groupSizeMax: 3
+        }),
+        geometry: {
+            bones: [
+                bone('head', [0, 12, 0], [cube([-4, -20, -4], [8, 8, 8], [0, 0])]),
+                bone('body', [0, 12, 0], [cube([-4, -12, -2], [8, 12, 4], [16, 16])]),
+                bone('rightArm', [-5, 12, 0], [cube([-3, -12, -2], [4, 12, 4], [40, 16])]),
+                bone('leftArm', [5, 12, 0], [cube([-1, -12, -2], [4, 12, 4], [32, 48])]),
+                bone('rightLeg', [-2, 12, 0], [cube([-2, 0, -2], [4, 12, 4], [0, 16])]),
+                bone('leftLeg', [2, 12, 0], [cube([-2, 0, -2], [4, 12, 4], [16, 48])])
+            ]
+        },
+        skinOverlay: true,
+        overlayGeometry: {
+            skin: {
+                bones: [
+                    bone('head', [0, 12, 0], [cube([-4, -20, -4], [8, 8, 8], [32, 0], { inflate: 0.25 })]),
+                    bone('body', [0, 12, 0], [cube([-4, -12, -2], [8, 12, 4], [16, 32], { inflate: 0.2 })]),
+                    bone('rightArm', [-5, 12, 0], [cube([-3, -12, -2], [4, 12, 4], [40, 32], { inflate: 0.2 })]),
+                    bone('leftArm', [5, 12, 0], [cube([-1, -12, -2], [4, 12, 4], [48, 48], { inflate: 0.2 })]),
+                    bone('rightLeg', [-2, 12, 0], [cube([-2, 0, -2], [4, 12, 4], [0, 32], { inflate: 0.15 })]),
+                    bone('leftLeg', [2, 12, 0], [cube([-2, 0, -2], [4, 12, 4], [0, 48], { inflate: 0.15 })])
+                ]
+            }
+        },
+        animationSet: { type: 'humanoid', legAmplitude: 0.58, walkRate: 5.2, armSwing: 0.72 }
+    }),
+
     chicken: Object.freeze({
         id: 'chicken',
         maxHealth: 4,

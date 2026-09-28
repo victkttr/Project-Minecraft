@@ -12,6 +12,8 @@ import {
 } from '../world/world_generator.js';
 
 import { random2D } from '../world/world_seed.js';
+import { playSound } from '../audio/sound.js';
+import { applyPlayerDamage } from '../player/player.js';
 import { MOB_DEFINITIONS } from './mob_definitions.js';
 import {
     createMobModel,
@@ -29,6 +31,17 @@ const NATURAL_CHUNK_SPAWN_CHANCE = 0.76;
 const NATURAL_MAX_PER_ORIGIN_CHUNK = 5;
 const NATURAL_RETRY_EMPTY_SECONDS = 14;
 const NATURAL_RETRY_POPULATED_SECONDS = 34;
+
+const HOSTILE_CREATURE_CAP = 10;
+const HOSTILE_CHUNKS_PER_PASS = 3;
+const HOSTILE_SPAWN_PASS_SECONDS = 2.1;
+const HOSTILE_MIN_PLAYER_DISTANCE = 22;
+const HOSTILE_MAX_PLAYER_DISTANCE = 78;
+const HOSTILE_RELEASE_DISTANCE = 124;
+const HOSTILE_CHUNK_SPAWN_CHANCE = 0.18;
+const HOSTILE_MAX_PER_ORIGIN_CHUNK = 3;
+const HOSTILE_RETRY_EMPTY_SECONDS = 11;
+const HOSTILE_RETRY_POPULATED_SECONDS = 28;
 
 const PASSIVE_GROUND_BLOCKS = new Set([
     'grass_block'
@@ -103,6 +116,10 @@ const NATURAL_BIOME_DENSITY = Object.freeze({
     swamp: 0.58,
     mangrove_swamp: 0.52
 });
+
+const HOSTILE_POOL = Object.freeze([
+    Object.freeze({ species: 'zombie', weight: 1 })
+]);
 
 
 function getBlockType(blockMap, x, y, z) {
@@ -180,6 +197,18 @@ function canNaturallyStand(blockMap, x, y, z, definition) {
     );
 }
 
+function canHostileNaturallyStand(blockMap, x, y, z, definition) {
+    const ground = getGroundBlockType(blockMap, x, y, z);
+    return (
+        isBlockSolid(ground) &&
+        !isBlockLiquid(ground) &&
+        ground !== 'leaves' &&
+        !String(ground || '').endsWith('_leaves') &&
+        isDryMobSpace(blockMap, x, y, z) &&
+        canOccupy(blockMap, x, y, z, definition.collisionBox)
+    );
+}
+
 function finiteOr(value, fallback) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
@@ -220,10 +249,27 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
     const naturalChunkNextAttempt = new Map();
     const naturalChunkAttemptSerial = new Map();
     const naturalPopulationByChunk = new Map();
+    const hostileChunkNextAttempt = new Map();
+    const hostileChunkAttemptSerial = new Map();
+    const hostilePopulationByChunk = new Map();
     let elapsed = 0;
     let spawnSerial = 0;
     let naturalSpawnTimer = 0;
+    let hostileSpawnTimer = 0;
     let naturalScanCursor = 0;
+    let hostileScanCursor = 0;
+
+    function playMobSound(entry, soundName, {
+        volume = 1,
+        pitch = 1
+    } = {}) {
+        if (!entry?.species || !soundName) return null;
+        return playSound(
+            'mobs',
+            `${entry.species}.${soundName}`,
+            { volume, pitch }
+        );
+    }
 
     function trackNaturalEntry(entry, chunkKey) {
         if (!entry || !chunkKey) return;
@@ -256,12 +302,44 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         }
     }
 
+    function trackHostileEntry(entry, chunkKey) {
+        if (!entry || !chunkKey) return;
+        entry.hostileChunkKey = chunkKey;
+        hostilePopulationByChunk.set(
+            chunkKey,
+            (hostilePopulationByChunk.get(chunkKey) || 0) + 1
+        );
+    }
+
+    function releaseHostileEntry(entry) {
+        const chunkKey = entry?.hostileChunkKey;
+        if (!chunkKey) return;
+
+        const next = Math.max(0, (hostilePopulationByChunk.get(chunkKey) || 0) - 1);
+        if (next > 0) {
+            hostilePopulationByChunk.set(chunkKey, next);
+        }
+        else {
+            hostilePopulationByChunk.delete(chunkKey);
+            hostileChunkNextAttempt.set(
+                chunkKey,
+                Math.min(
+                    hostileChunkNextAttempt.get(chunkKey) ?? Infinity,
+                    elapsed + 7
+                )
+            );
+        }
+    }
+
     function addMob(species, position, {
         heading = 0,
         snapToGround = true,
         entityId = null,
         spawnReason = 'command',
-        naturalChunkKey = null
+        naturalChunkKey = null,
+        hostileChunkKey = null,
+        spawnFamily = null,
+        textureVariantIndex = null
     } = {}) {
         if (!enabled) return null;
 
@@ -269,7 +347,15 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         const blockMap = scene?.userData?.blockMap;
         if (!definition || !(blockMap instanceof Map) || blockMap.size === 0) return null;
 
-        const model = createMobModel(definition.id);
+        const variants = Array.isArray(definition.textureVariants) && definition.textureVariants.length
+            ? definition.textureVariants
+            : [definition.texture];
+        const resolvedVariantIndex = Number.isInteger(textureVariantIndex)
+            ? THREE.MathUtils.euclideanModulo(textureVariantIndex, variants.length)
+            : Math.floor(random2D(Math.round(position?.x || 0) + spawnSerial, Math.round(position?.z || 0) - spawnSerial, 94301) * variants.length);
+        const texture = variants[resolvedVariantIndex] || definition.texture;
+
+        const model = createMobModel(definition.id, { texture });
         if (!model) return null;
 
         const x = finiteOr(position?.x, player?.position?.x || 0);
@@ -303,7 +389,9 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             walking: false,
             phase: serial * 1.371,
             spawnReason,
+            spawnFamily: spawnFamily || (definition.behavior?.type === 'hostile' ? 'hostile' : 'passive'),
             naturalChunkKey: null,
+            hostileChunkKey: null,
             homeX: x,
             homeZ: z,
             idleLookYaw: 0,
@@ -314,12 +402,19 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             hurtTimer: 0,
             dead: false,
             deathTimer: 0,
-            nextGrazeAt: elapsed + 7 + ((serial * 1.73) % 11)
+            nextGrazeAt: elapsed + 7 + ((serial * 1.73) % 11),
+            nextAttackAt: elapsed + 0.9 + ((serial * 0.61) % 1.2),
+            nextAmbientSoundAt: elapsed + 5 + ((serial * 2.13) % 8),
+            aggroUntil: 0,
+            textureVariantIndex: resolvedVariantIndex
         };
 
         entries.push(entry);
         if (spawnReason === 'natural' && naturalChunkKey) {
             trackNaturalEntry(entry, naturalChunkKey);
+        }
+        if (spawnReason === 'natural' && hostileChunkKey) {
+            trackHostileEntry(entry, hostileChunkKey);
         }
         scene.userData.mobEntities = entries;
         return entry;
@@ -329,6 +424,7 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         const entry = entries[index];
         if (!entry) return;
         releaseNaturalEntry(entry);
+        releaseHostileEntry(entry);
         disposeMobModel(entry.model);
         entries.splice(index, 1);
     }
@@ -367,6 +463,13 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         entry.model.userData.maxHealth = entry.maxHealth;
         entry.model.userData.lastDamageSource = source;
 
+        if (entry.health <= 0) {
+            playMobSound(entry, 'death', { volume: 0.72 });
+        }
+        else {
+            playMobSound(entry, 'hurt', { volume: 0.58 });
+        }
+
         const force = Math.max(0, Number(knockback) || 0);
         if (direction && force > 0) {
             const dx = Number(direction.x) || 0;
@@ -400,7 +503,15 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
     function countNaturalMobs() {
         let count = 0;
         for (const entry of entries) {
-            if (entry.spawnReason === 'natural') count++;
+            if (entry.spawnReason === 'natural' && entry.spawnFamily === 'passive') count++;
+        }
+        return count;
+    }
+
+    function countHostileMobs() {
+        let count = 0;
+        for (const entry of entries) {
+            if (entry.spawnReason === 'natural' && entry.spawnFamily === 'hostile') count++;
         }
         return count;
     }
@@ -617,6 +728,203 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         }
     }
 
+    function spawnHostilePack(chunkKey, chunkX, chunkZ, attemptSerial = 0) {
+        const blockMap = scene?.userData?.blockMap;
+        if (!(blockMap instanceof Map)) return 0;
+
+        const center = getChunkCenter(chunkX, chunkZ);
+        const centerDistance = Math.hypot(
+            center.x - player.position.x,
+            center.z - player.position.z
+        );
+
+        if (
+            centerDistance < HOSTILE_MIN_PLAYER_DISTANCE ||
+            centerDistance > HOSTILE_MAX_PLAYER_DISTANCE
+        ) {
+            return -1;
+        }
+
+        const centerProfile = getTerrainInfo(scene, center.x, center.z);
+        if (
+            !centerProfile ||
+            centerProfile.isOcean ||
+            centerProfile.isRiver ||
+            centerProfile.hasSurfaceWater
+        ) {
+            return 0;
+        }
+
+        if ((hostilePopulationByChunk.get(chunkKey) || 0) >= HOSTILE_MAX_PER_ORIGIN_CHUNK) {
+            return 0;
+        }
+
+        const seedX = chunkX * 197 + attemptSerial * 29;
+        const seedZ = chunkZ * 211 - attemptSerial * 31;
+        const spawnRoll = random2D(seedX, seedZ, 94401);
+        const biomeDensity = NATURAL_BIOME_DENSITY[centerProfile.biome?.id] || 0.8;
+        if (spawnRoll > Math.min(0.42, HOSTILE_CHUNK_SPAWN_CHANCE * biomeDensity)) {
+            return 0;
+        }
+
+        const species = chooseWeightedSpecies(
+            HOSTILE_POOL,
+            random2D(seedX, seedZ, 94417)
+        );
+        const definition = MOB_DEFINITIONS[species];
+        if (!definition) return 0;
+
+        const remainingCap = HOSTILE_CREATURE_CAP - countHostileMobs();
+        if (remainingCap <= 0) return -1;
+
+        const behavior = definition.behavior || {};
+        const minGroup = Math.max(1, Number(behavior.groupSizeMin) || 1);
+        const maxGroup = Math.max(minGroup, Number(behavior.groupSizeMax) || minGroup);
+        const requestedPack = minGroup + Math.floor(random2D(seedX, seedZ, 94431) * (maxGroup - minGroup + 1));
+        const packSize = Math.min(requestedPack, remainingCap);
+        const anchorX = chunkX * CHUNK_SIZE + 3 + Math.floor(random2D(seedX, seedZ, 94447) * (CHUNK_SIZE - 6));
+        const anchorZ = chunkZ * CHUNK_SIZE + 3 + Math.floor(random2D(seedX, seedZ, 94461) * (CHUNK_SIZE - 6));
+        let spawned = 0;
+
+        for (let index = 0; index < packSize; index++) {
+            const angle = random2D(seedX * 13 + index, seedZ * 17 - index, 94479) * Math.PI * 2;
+            const radius = index === 0
+                ? 0
+                : 1.8 + random2D(seedX * 19 - index, seedZ * 23 + index, 94491) * 4.6;
+            const x = anchorX + Math.cos(angle) * radius;
+            const z = anchorZ + Math.sin(angle) * radius;
+
+            if (
+                x < chunkX * CHUNK_SIZE + 1 ||
+                x > (chunkX + 1) * CHUNK_SIZE - 1 ||
+                z < chunkZ * CHUNK_SIZE + 1 ||
+                z > (chunkZ + 1) * CHUNK_SIZE - 1
+            ) {
+                continue;
+            }
+
+            const distanceToPlayer = Math.hypot(
+                x - player.position.x,
+                z - player.position.z
+            );
+            if (distanceToPlayer < HOSTILE_MIN_PLAYER_DISTANCE) continue;
+
+            const profile = getTerrainInfo(scene, x, z);
+            if (
+                !profile ||
+                profile.isOcean ||
+                profile.isRiver ||
+                profile.hasSurfaceWater
+            ) {
+                continue;
+            }
+
+            const groundY = findGround(blockMap, x, z, profile.height + 1.5);
+            if (
+                groundY == null ||
+                !canHostileNaturallyStand(blockMap, x, groundY, z, definition)
+            ) {
+                continue;
+            }
+
+            let nearbyHostiles = 0;
+            for (const other of entries) {
+                if (other.spawnFamily !== 'hostile') continue;
+                const dx = other.model.position.x - x;
+                const dz = other.model.position.z - z;
+                if (dx * dx + dz * dz < 10 * 10) nearbyHostiles++;
+                if (nearbyHostiles >= 4) break;
+            }
+            if (nearbyHostiles >= 4) continue;
+
+            const heading = random2D(seedX * 29 + index, seedZ * 31 - index, 94503) * Math.PI * 2;
+            const entry = addMob(species, { x, y: groundY, z }, {
+                heading,
+                snapToGround: false,
+                entityId: `hostile-${chunkX}-${chunkZ}-${attemptSerial}-${species}-${index}`,
+                spawnReason: 'natural',
+                hostileChunkKey: chunkKey,
+                spawnFamily: 'hostile'
+            });
+            if (entry) spawned++;
+        }
+
+        return spawned;
+    }
+
+    function updateHostileSpawning(delta) {
+        hostileSpawnTimer -= delta;
+        if (hostileSpawnTimer > 0) return;
+        hostileSpawnTimer = HOSTILE_SPAWN_PASS_SECONDS;
+
+        const loaded = scene?.userData?.loadedTerrainChunks;
+        if (!(loaded instanceof Set) || loaded.size === 0) return;
+
+        const populationTarget = Math.min(
+            HOSTILE_CREATURE_CAP,
+            Math.max(4, Math.floor(loaded.size * 0.12))
+        );
+        if (countHostileMobs() >= populationTarget) return;
+
+        const chunkKeys = Array.from(loaded);
+        if (chunkKeys.length === 0) return;
+        hostileScanCursor %= chunkKeys.length;
+
+        if (hostileChunkNextAttempt.size > Math.max(96, loaded.size * 4)) {
+            for (const key of hostileChunkNextAttempt.keys()) {
+                if (!loaded.has(key)) {
+                    hostileChunkNextAttempt.delete(key);
+                    hostileChunkAttemptSerial.delete(key);
+                }
+                if (hostileChunkNextAttempt.size <= loaded.size * 3) break;
+            }
+        }
+
+        let visited = 0;
+        let processed = 0;
+        while (
+            visited < chunkKeys.length &&
+            processed < HOSTILE_CHUNKS_PER_PASS &&
+            countHostileMobs() < populationTarget
+        ) {
+            const chunkKey = chunkKeys[hostileScanCursor];
+            hostileScanCursor = (hostileScanCursor + 1) % chunkKeys.length;
+            visited++;
+
+            const nextAttempt = hostileChunkNextAttempt.get(chunkKey) || 0;
+            if (elapsed < nextAttempt) continue;
+
+            const chunk = parseChunkKey(chunkKey);
+            if (!chunk) {
+                hostileChunkNextAttempt.set(chunkKey, elapsed + 45);
+                continue;
+            }
+
+            const attemptSerial = (hostileChunkAttemptSerial.get(chunkKey) || 0) + 1;
+            hostileChunkAttemptSerial.set(chunkKey, attemptSerial);
+            const result = spawnHostilePack(chunkKey, chunk.x, chunk.z, attemptSerial);
+            const jitter = random2D(chunk.x + attemptSerial, chunk.z - attemptSerial, 94521);
+
+            if (result < 0) {
+                hostileChunkNextAttempt.set(chunkKey, elapsed + 2.2 + jitter * 3);
+            }
+            else if (result > 0) {
+                hostileChunkNextAttempt.set(
+                    chunkKey,
+                    elapsed + HOSTILE_RETRY_POPULATED_SECONDS + jitter * 18
+                );
+            }
+            else {
+                hostileChunkNextAttempt.set(
+                    chunkKey,
+                    elapsed + HOSTILE_RETRY_EMPTY_SECONDS + jitter * 12
+                );
+            }
+
+            processed++;
+        }
+    }
+
     function releaseFarNaturalMobs() {
         const loaded = scene?.userData?.loadedTerrainChunks;
         if (!(loaded instanceof Set)) return;
@@ -624,9 +932,13 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         for (let index = entries.length - 1; index >= 0; index--) {
             const entry = entries[index];
             if (entry.spawnReason !== 'natural') continue;
+            if (!entry.naturalChunkKey && !entry.hostileChunkKey) continue;
 
             const distance = entry.model.position.distanceTo(player.position);
-            if (distance < NATURAL_RELEASE_DISTANCE) continue;
+            const releaseDistance = entry.spawnFamily === 'hostile'
+                ? HOSTILE_RELEASE_DISTANCE
+                : NATURAL_RELEASE_DISTANCE;
+            if (distance < releaseDistance) continue;
 
             const mobChunkX = Math.floor(entry.model.position.x / CHUNK_SIZE);
             const mobChunkZ = Math.floor(entry.model.position.z / CHUNK_SIZE);
@@ -642,6 +954,7 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         elapsed += safeDelta;
 
         updateNaturalSpawning(safeDelta);
+        updateHostileSpawning(safeDelta);
         releaseFarNaturalMobs();
 
         const blockMap = scene?.userData?.blockMap;
@@ -666,27 +979,60 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
             else if (Math.abs(model.rotation.z) > 0.0001) {
                 model.rotation.z = 0;
             }
-            if (elapsed >= entry.nextTurnAt) {
-                const homeDx = entry.homeX - model.position.x;
-                const homeDz = entry.homeZ - model.position.z;
-                const homeDistance = Math.hypot(homeDx, homeDz);
+            const behavior = definition.behavior || null;
+            const isHostile = behavior?.type === 'hostile';
+            const canTargetPlayer = player?.userData?.gameMode !== 'creative';
+            let distanceToPlayer = model.position.distanceTo(player.position);
 
-                if (homeDistance > 13) {
-                    const homeHeading = Math.atan2(-homeDx, -homeDz);
-                    entry.heading = THREE.MathUtils.lerp(entry.heading, homeHeading, 0.72);
+            if (
+                isHostile &&
+                distanceToPlayer <= 28 &&
+                elapsed >= (entry.nextAmbientSoundAt || 0)
+            ) {
+                const proximity = THREE.MathUtils.clamp(1 - (distanceToPlayer / 30), 0.15, 1);
+                playMobSound(
+                    entry,
+                    'ambient',
+                    {
+                        volume: 0.46 * proximity,
+                        pitch: 0.94 + ((entry.phase % 1) * 0.12)
+                    }
+                );
+                entry.nextAmbientSoundAt = elapsed + 9 + ((entry.phase * 4.17) % 9);
+            }
+
+            if (isHostile && canTargetPlayer && distanceToPlayer <= (behavior.detectionRange || 18)) {
+                entry.aggroUntil = Math.max(entry.aggroUntil || 0, elapsed + 4.5);
+            }
+
+            if (elapsed >= entry.nextTurnAt) {
+                if (isHostile && canTargetPlayer && entry.aggroUntil > elapsed && distanceToPlayer <= (behavior.leashRange || 34)) {
+                    const targetDx = player.position.x - model.position.x;
+                    const targetDz = player.position.z - model.position.z;
+                    const chaseHeading = Math.atan2(-targetDx, -targetDz);
+                    entry.heading = THREE.MathUtils.lerp(entry.heading, chaseHeading, 0.72);
+                    entry.nextTurnAt = elapsed + 0.22;
                 }
                 else {
-                    entry.heading += Math.sin(entry.phase + elapsed * 0.53) * 1.15;
+                    const homeDx = entry.homeX - model.position.x;
+                    const homeDz = entry.homeZ - model.position.z;
+                    const homeDistance = Math.hypot(homeDx, homeDz);
+
+                    if (homeDistance > 13) {
+                        const homeHeading = Math.atan2(-homeDx, -homeDz);
+                        entry.heading = THREE.MathUtils.lerp(entry.heading, homeHeading, 0.72);
+                    }
+                    else {
+                        entry.heading += Math.sin(entry.phase + elapsed * 0.53) * 1.15;
+                    }
+                    entry.nextTurnAt = elapsed + 2.8 + (entry.phase % 2.2);
                 }
-                entry.nextTurnAt = elapsed + 2.8 + (entry.phase % 2.2);
             }
 
             if (elapsed >= entry.nextLookAt) {
                 entry.idleLookYaw = (Math.sin(entry.phase * 2.17 + elapsed) * 0.34);
                 entry.nextLookAt = elapsed + 1.6 + ((entry.phase * 1.91) % 2.8);
             }
-
-            const distanceToPlayer = model.position.distanceTo(player.position);
 
             if (
                 entry.species === 'sheep' &&
@@ -697,16 +1043,17 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                 entry.nextGrazeAt = elapsed + 12 + ((entry.phase * 2.31) % 13);
             }
 
-            const grazing = entry.species === 'sheep' && elapsed < entry.grazingUntil;
-            const shouldWalk =
-                !grazing &&
-                distanceToPlayer < 72 &&
-                Math.sin(elapsed * 0.51 + entry.phase) > -0.48;
+            const grazing = !isHostile && entry.species === 'sheep' && elapsed < entry.grazingUntil;
+            const chasingPlayer = isHostile && canTargetPlayer && entry.aggroUntil > elapsed && distanceToPlayer <= (behavior.leashRange || 34);
+            const attackRange = Math.max(1, Number(behavior?.attackRange) || 1.6);
+            const shouldWalk = chasingPlayer
+                ? distanceToPlayer > attackRange * 0.92
+                : (!grazing && distanceToPlayer < 72 && Math.sin(elapsed * 0.51 + entry.phase) > -0.48);
             entry.walking = shouldWalk;
 
             let actualSpeed = 0;
             if (shouldWalk) {
-                const speed = definition.moveSpeed || 0.7;
+                const speed = (definition.moveSpeed || 0.7) * (chasingPlayer ? 1.02 : 1);
                 const dx = -Math.sin(entry.heading) * speed * safeDelta;
                 const dz = -Math.cos(entry.heading) * speed * safeDelta;
                 const nx = model.position.x + dx;
@@ -727,6 +1074,27 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                     entry.heading += Math.PI * (0.5 + ((entry.phase % 1) * 0.35));
                 }
             }
+            else if (chasingPlayer) {
+                model.rotation.y = entry.heading;
+            }
+
+            distanceToPlayer = model.position.distanceTo(player.position);
+
+            if (
+                isHostile &&
+                canTargetPlayer &&
+                distanceToPlayer <= attackRange + 0.08 &&
+                elapsed >= (entry.nextAttackAt || 0)
+            ) {
+                playMobSound(entry, 'attack', { volume: 0.64 });
+                applyPlayerDamage(
+                    player,
+                    Math.max(1, Number(behavior.attackDamage) || 3),
+                    'mob',
+                    { mob: entry.species, attackerId: entry.id }
+                );
+                entry.nextAttackAt = elapsed + Math.max(0.4, Number(behavior.attackInterval) || 3);
+            }
 
             const toPlayer = new THREE.Vector3().subVectors(player.position, model.position);
             const localTargetYaw = THREE.MathUtils.clamp(
@@ -746,8 +1114,8 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
                 time: elapsed + entry.phase,
                 walking: entry.walking && actualSpeed > 0,
                 speed: actualSpeed,
-                headYaw: distanceToPlayer < 10 ? localTargetYaw : entry.idleLookYaw,
-                headPitch: distanceToPlayer < 10 ? lookPitch : 0,
+                headYaw: (chasingPlayer || distanceToPlayer < 10) ? localTargetYaw : entry.idleLookYaw,
+                headPitch: (chasingPlayer || distanceToPlayer < 10) ? lookPitch : 0,
                 grazing
             });
         }
@@ -759,6 +1127,9 @@ export function createMobSystem({ scene, player, enabled = true } = {}) {
         naturalChunkNextAttempt.clear();
         naturalChunkAttemptSerial.clear();
         naturalPopulationByChunk.clear();
+        hostileChunkNextAttempt.clear();
+        hostileChunkAttemptSerial.clear();
+        hostilePopulationByChunk.clear();
         if (scene?.userData?.mobEntities === entries) delete scene.userData.mobEntities;
         if (scene?.userData?.mobSystem === api) delete scene.userData.mobSystem;
     }
