@@ -4588,8 +4588,36 @@ const BIOME_DECORATION_DENSITY = Object.freeze({
     sparse_jungle: 1.66,
     swamp: 1.62,
     mangrove_swamp: 1.56,
-    desert: 1.72
+    desert: 1.04
 });
+
+function isDesertCactusAnchor(
+    x,
+    z
+) {
+
+    // Cacti behave more like sparse desert trees than ground cover. One
+    // deterministic anchor per broad cell prevents the old wall-of-cactus
+    // look while keeping occasional small clusters in the landscape.
+    const spacing = 8;
+    const margin = 2;
+    const usable = spacing - margin * 2;
+    const cellX = Math.floor(x / spacing);
+    const cellZ = Math.floor(z / spacing);
+    const anchorX = cellX * spacing + margin + Math.floor(
+        random2D(cellX, cellZ, 7147) * usable
+    );
+    const anchorZ = cellZ * spacing + margin + Math.floor(
+        random2D(cellX, cellZ, 7151) * usable
+    );
+
+    return (
+        x === anchorX &&
+        z === anchorZ &&
+        random2D(cellX, cellZ, 7159) < 0.82
+    );
+
+}
 
 function chooseBiomeDecoration(
     biome,
@@ -4608,6 +4636,15 @@ function chooseBiomeDecoration(
 
         return null;
 
+    }
+
+    const biomeId = String(biome?.id || '');
+
+    if (
+        biomeId === 'desert' &&
+        isDesertCactusAnchor(x, z)
+    ) {
+        return 'cactus';
     }
 
     const roll =
@@ -4650,6 +4687,13 @@ function chooseBiomeDecoration(
         const decoration
         of decorations
     ) {
+
+        if (
+            biomeId === 'desert' &&
+            decoration.block === 'cactus'
+        ) {
+            continue;
+        }
 
         cursor +=
             (

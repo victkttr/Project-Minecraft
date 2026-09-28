@@ -1464,10 +1464,13 @@ export function setupHUD({
         const raining = weather === 'rain' || weather === 'thunder' || weather === 'snow';
 
         if (weatherIcon) {
-            weatherIcon.textContent = isDay
-                ? (raining ? '🌦' : '☀')
-                : (raining ? '☾🌧' : '☾');
-            weatherIcon.title = `${isDay ? 'Dia' : 'Noite'}${raining ? ' • Chuva' : ''}`;
+            // Keep the HUD language intentionally simple: one state icon only.
+            weatherIcon.textContent = raining
+                ? '🌧'
+                : (isDay ? '☀' : '☾');
+            weatherIcon.title = raining
+                ? 'Chuva'
+                : (isDay ? 'Dia' : 'Noite');
         }
     }
 

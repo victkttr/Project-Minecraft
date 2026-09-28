@@ -16,7 +16,7 @@ const VILLAGE_REGION_SIZE =
     156;
 
 const VILLAGE_RADIUS =
-    68;
+    80;
 
 const VILLAGE_CHANCE =
     0.46;
@@ -4382,6 +4382,102 @@ function buildGabledBuilding(
         'lantern'
     );
 
+    // Hand-built facade pass: deepen the silhouette with flower boxes,
+    // exposed timber and a small front gable instead of relying on a single
+    // rectangular shell. This is deliberately block-light so large villages
+    // still generate comfortably.
+    if (
+        !flatRoof &&
+        role !== 'barn' &&
+        width >= 9
+    ) {
+
+        const planterXs = [
+            -halfW + 2,
+            halfW - 2
+        ];
+
+        for (const planterX of planterXs) {
+            setLocal(
+                writer,
+                transform,
+                planterX,
+                baseY + 1,
+                halfD + 1,
+                palette.floor
+            );
+
+            setLocal(
+                writer,
+                transform,
+                planterX,
+                baseY + 2,
+                halfD + 1,
+                'flowering_azalea_leaves'
+            );
+        }
+
+        for (const supportX of [-halfW, halfW]) {
+            setLocal(
+                writer,
+                transform,
+                supportX,
+                baseY + 2,
+                halfD + 1,
+                beam
+            );
+
+            setLocal(
+                writer,
+                transform,
+                supportX,
+                baseY + 3,
+                halfD + 1,
+                beam
+            );
+        }
+
+        // Smaller houses receive a projecting entrance gable inspired by
+        // timber-frame cottages. Grand/two-storey buildings already have the
+        // larger projecting facade above.
+        if (!grand && porch) {
+            const frontZ = halfD + 2;
+
+            for (let level = 1; level <= 3; level++) {
+                setLocal(writer, transform, -2, baseY + level, frontZ, beam);
+                setLocal(writer, transform, 2, baseY + level, frontZ, beam);
+            }
+
+            for (let layer = 0; layer <= 3; layer++) {
+                const radius = 3 - layer;
+                const y = baseY + 4 + layer;
+                const xs = radius === 0 ? [0] : [-radius, radius];
+
+                for (const lx of xs) {
+                    for (let zOffset = -1; zOffset <= 1; zOffset++) {
+                        setLocal(
+                            writer,
+                            transform,
+                            lx,
+                            y,
+                            frontZ + zOffset,
+                            zOffset === 1 ? roofTrim : palette.roof
+                        );
+                    }
+                }
+            }
+
+            setLocal(
+                writer,
+                transform,
+                0,
+                baseY + 5,
+                frontZ,
+                windowBlock
+            );
+        }
+    }
+
     decorateBuildingInterior(
         writer,
         transform,
@@ -4769,6 +4865,21 @@ function buildSquareTower(
         }
 
     }
+
+    const spireBaseY =
+        baseY +
+        height +
+        half +
+        3;
+
+    const spireBlock =
+        palette.stone === 'sandstone'
+            ? palette.stoneAccent
+            : palette.log;
+
+    setLocal(writer, transform, 0, spireBaseY, 0, spireBlock);
+    setLocal(writer, transform, 0, spireBaseY + 1, 0, spireBlock);
+    setLocal(writer, transform, 0, spireBaseY + 2, 0, 'lantern');
 
 }
 
@@ -5843,6 +5954,40 @@ function buildVillageBuilding(
         }
     );
 
+    // Selected homes gain a perpendicular secondary volume. The resulting
+    // L-shape breaks the copy-pasted cottage silhouette and produces the kind
+    // of layered manor/riverside profiles seen in handcrafted villages.
+    if (
+        plot.wing &&
+        !village.palette.flatRoof
+    ) {
+        const local = createTransform(point.x, point.z, rotation);
+        const side = plot.wingSide === -1 ? -1 : 1;
+        const wingCenter = local(
+            side * (Math.floor(plot.width / 2) + 3),
+            -1
+        );
+
+        buildGabledBuilding(
+            writer,
+            {
+                x: wingCenter.x,
+                z: wingCenter.z,
+                rotation: (rotation + 1) & 3,
+                palette: village.palette,
+                width: 7,
+                depth: 7,
+                wallHeight: 4,
+                storeys: 1,
+                role: plot.role === 'library' ? 'library' : 'house',
+                porch: false,
+                chimney: false,
+                stoneLower: Boolean(plot.stoneLower),
+                flatRoof: false
+            }
+        );
+    }
+
 }
 
 function buildTownHall(
@@ -5874,10 +6019,10 @@ function buildTownHall(
                 village.palette,
 
             width:
-                11,
+                13,
 
             depth:
-                13,
+                15,
 
             wallHeight:
                 7,
@@ -5929,16 +6074,40 @@ function buildTownHall(
                 village.palette,
 
             width:
-                5,
+                7,
 
             height:
                 village.type ===
                     'desert'
-                    ? 8
-                    : 10
+                    ? 11
+                    : 14
 
         }
     );
+
+    if (village.type !== 'desert') {
+        for (const [wingX, facing] of [[-11, 3], [11, 1]]) {
+            const wing = toVillageWorld(village, wingX, -18);
+            buildGabledBuilding(
+                writer,
+                {
+                    x: wing.x,
+                    z: wing.z,
+                    rotation: (village.rotation + facing) & 3,
+                    palette: village.palette,
+                    width: 7,
+                    depth: 9,
+                    wallHeight: 4,
+                    storeys: 1,
+                    role: wingX < 0 ? 'library' : 'workshop',
+                    porch: true,
+                    chimney: wingX > 0,
+                    stoneLower: true,
+                    flatRoof: false
+                }
+            );
+        }
+    }
 
 }
 
@@ -6019,6 +6188,8 @@ function getVillagePlots(
             depth: 9,
             role: 'house',
             chimney: true,
+            wing: true,
+            wingSide: 1,
 
             storeys:
                 variant === 1
@@ -6093,7 +6264,9 @@ function getVillagePlots(
             depth: 9,
             role: 'house',
             chimney: true,
-            storeys: 2
+            storeys: 2,
+            wing: true,
+            wingSide: -1
         },
 
         {
@@ -6104,6 +6277,73 @@ function getVillagePlots(
             depth: 9,
             role: 'library',
             storeys: 2
+        },
+
+        {
+            x: -53,
+            z: -8,
+            facing: 3,
+            width: 9,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            stoneLower: true
+        },
+
+        {
+            x: 54,
+            z: 10,
+            facing: 1,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: variant === 2 ? 2 : 1,
+            wing: true,
+            wingSide: -1
+        },
+
+        {
+            x: -44,
+            z: -36,
+            facing: 0,
+            width: 11,
+            depth: 9,
+            role: 'workshop',
+            chimney: true,
+            stoneLower: true
+        },
+
+        {
+            x: 44,
+            z: -38,
+            facing: 0,
+            width: 9,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            stoneLower: true
+        },
+
+        {
+            x: -27,
+            z: 59,
+            facing: 2,
+            width: 11,
+            depth: 9,
+            role: 'house',
+            chimney: true,
+            storeys: variant === 0 ? 2 : 1
+        },
+
+        {
+            x: 27,
+            z: 61,
+            facing: 2,
+            width: 9,
+            depth: 9,
+            role: variant === 3 ? 'library' : 'house',
+            chimney: true
         }
 
     ];
@@ -6135,6 +6375,228 @@ function getVillagePlots(
 
 }
 
+function getVillageTreeBlocks(
+    village
+) {
+
+    if (village.type === 'taiga' || village.type === 'snowy') {
+        return {
+            log: 'spruce_log',
+            leaves: 'spruce_leaves'
+        };
+    }
+
+    if (village.type === 'savanna') {
+        return {
+            log: 'acacia_log',
+            leaves: 'acacia_leaves'
+        };
+    }
+
+    return {
+        log: 'oak_log',
+        leaves: 'oak_leaves'
+    };
+
+}
+
+function buildVillageOrnamentalTree(
+    writer,
+    village,
+    localX,
+    localZ,
+    salt = 0
+) {
+
+    if (village.type === 'desert') {
+        return;
+    }
+
+    const point =
+        toVillageWorld(
+            village,
+            localX,
+            localZ
+        );
+
+    const profile =
+        writer.profile(
+            point.x,
+            point.z
+        );
+
+    if (
+        profile.isOcean ||
+        profile.isRiver ||
+        profile.hasSurfaceWater
+    ) {
+        return;
+    }
+
+    const { log, leaves } =
+        getVillageTreeBlocks(
+            village
+        );
+
+    const trunkHeight =
+        4 +
+        Math.floor(
+            random2D(
+                point.x,
+                point.z,
+                56001 + salt
+            ) * 2
+        );
+
+    for (let y = 1; y <= trunkHeight; y++) {
+        writer.set(
+            point.x,
+            profile.height + y,
+            point.z,
+            log
+        );
+    }
+
+    for (let dy = -1; dy <= 1; dy++) {
+        const radius =
+            dy === 1
+                ? 1
+                : 2;
+
+        for (let dx = -radius; dx <= radius; dx++) {
+            for (let dz = -radius; dz <= radius; dz++) {
+                if (
+                    Math.abs(dx) === radius &&
+                    Math.abs(dz) === radius &&
+                    random2D(point.x + dx, point.z + dz, 56019 + salt) < 0.44
+                ) {
+                    continue;
+                }
+
+                if (dx === 0 && dz === 0 && dy <= 0) {
+                    continue;
+                }
+
+                writer.set(
+                    point.x + dx,
+                    profile.height + trunkHeight + dy,
+                    point.z + dz,
+                    leaves
+                );
+            }
+        }
+    }
+
+    writer.set(
+        point.x,
+        profile.height + trunkHeight + 2,
+        point.z,
+        leaves
+    );
+
+}
+
+function buildVillageGarden(
+    writer,
+    village,
+    localX,
+    localZ,
+    width = 7,
+    depth = 5,
+    salt = 0
+) {
+
+    const center =
+        toVillageWorld(
+            village,
+            localX,
+            localZ
+        );
+
+    const transform =
+        createTransform(
+            center.x,
+            center.z,
+            village.rotation
+        );
+
+    const halfW = Math.floor(width / 2);
+    const halfD = Math.floor(depth / 2);
+    const beam = getStrippedBeam(village.palette);
+    const flowers = village.type === 'desert'
+        ? ['dead_bush', 'flower_pot']
+        : village.type === 'snowy'
+            ? ['fern', 'dandelion', 'oxeye_daisy']
+            : ['poppy', 'dandelion', 'cornflower', 'pink_tulip', 'oxeye_daisy', 'allium'];
+
+    for (let lx = -halfW; lx <= halfW; lx++) {
+        for (let lz = -halfD; lz <= halfD; lz++) {
+            const world = transform(lx, lz);
+            const profile = writer.profile(world.x, world.z);
+
+            if (
+                profile.isOcean ||
+                profile.isRiver ||
+                profile.hasSurfaceWater
+            ) {
+                continue;
+            }
+
+            const border =
+                Math.abs(lx) === halfW ||
+                Math.abs(lz) === halfD;
+
+            if (border) {
+                if ((Math.abs(lx + lz) & 1) === 0) {
+                    writer.set(
+                        world.x,
+                        profile.height,
+                        world.z,
+                        village.palette.stoneAccent || village.palette.stone
+                    );
+                }
+                continue;
+            }
+
+            writer.set(
+                world.x,
+                profile.height,
+                world.z,
+                village.type === 'desert'
+                    ? 'sand'
+                    : 'grass_block'
+            );
+
+            writer.clear(world.x, profile.height + 1, world.z);
+
+            const roll = random2D(world.x, world.z, 56101 + salt);
+            if (roll < 0.58) {
+                const flower = flowers[
+                    Math.floor(
+                        random2D(world.x, world.z, 56131 + salt) * flowers.length
+                    ) % flowers.length
+                ];
+                writer.set(
+                    world.x,
+                    profile.height + 1,
+                    world.z,
+                    flower
+                );
+            }
+        }
+    }
+
+    for (const [lx, lz] of [[-halfW, -halfD], [halfW, halfD]]) {
+        const world = transform(lx, lz);
+        const profile = writer.profile(world.x, world.z);
+        if (profile.hasSurfaceWater) continue;
+
+        writer.set(world.x, profile.height + 1, world.z, beam);
+        writer.set(world.x, profile.height + 2, world.z, 'lantern');
+    }
+
+}
+
 function buildVillage(
     writer,
     village
@@ -6148,7 +6610,8 @@ function buildVillage(
         writer,
         village,
         [
-            [1, 47],
+            [1, 64],
+            [1, 49],
             [2, 33],
             [-1, 20],
             [0, 8],
@@ -6161,7 +6624,8 @@ function buildVillage(
         writer,
         village,
         [
-            [-46, 1 + bend],
+            [-63, -4 + bend],
+            [-48, 0 + bend],
             [-31, 0],
             [-18, 3],
             [-7, 1],
@@ -6178,7 +6642,8 @@ function buildVillage(
             [10, -1],
             [23, 3],
             [35, 7],
-            [46, 5]
+            [48, 7],
+            [64, 10]
         ],
         1
     );
@@ -6190,7 +6655,8 @@ function buildVillage(
             [-4, -4],
             [-11, -14],
             [-22, -24],
-            [-36, -31]
+            [-36, -31],
+            [-50, -40]
         ],
         1
     );
@@ -6202,7 +6668,8 @@ function buildVillage(
             [4, -4],
             [12, -12],
             [23, -19],
-            [36, -27]
+            [36, -27],
+            [50, -41]
         ],
         1
     );
@@ -6227,6 +6694,28 @@ function buildVillage(
             [12, 19],
             [25, 28],
             [38, 35]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [-13, 45],
+            [-20, 53],
+            [-27, 59]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [38, 35],
+            [39, 48],
+            [27, 61]
         ],
         0
     );
@@ -6329,6 +6818,46 @@ function buildVillage(
         9
     );
 
+    buildFarm(
+        writer,
+        village,
+        -55,
+        43,
+        15,
+        11
+    );
+
+    buildFarm(
+        writer,
+        village,
+        55,
+        46,
+        15,
+        11
+    );
+
+    buildVillageGarden(writer, village, -14, 26, 7, 5, 1);
+    buildVillageGarden(writer, village, 15, 29, 7, 5, 2);
+    buildVillageGarden(writer, village, -46, 20, 9, 5, 3);
+    buildVillageGarden(writer, village, 47, 25, 9, 5, 4);
+
+    for (const [treeX, treeZ, salt] of [
+        [-17, 12, 11],
+        [17, 14, 12],
+        [-42, 29, 13],
+        [42, 32, 14],
+        [-12, 57, 15],
+        [12, 58, 16]
+    ]) {
+        buildVillageOrnamentalTree(
+            writer,
+            village,
+            treeX,
+            treeZ,
+            salt
+        );
+    }
+
     buildRoadPolyline(
         writer,
         village,
@@ -6379,6 +6908,28 @@ function buildVillage(
         0
     );
 
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [-13, 45],
+            [-34, 44],
+            [-55, 43]
+        ],
+        0
+    );
+
+    buildRoadPolyline(
+        writer,
+        village,
+        [
+            [38, 35],
+            [48, 40],
+            [55, 46]
+        ],
+        0
+    );
+
     buildHayPile(
         writer,
         village,
@@ -6419,7 +6970,16 @@ function buildVillage(
         [34, 12],
 
         [-14, 35],
-        [15, 38]
+        [15, 38],
+
+        [-47, -4],
+        [49, 8],
+        [-39, -33],
+        [40, -32],
+        [-24, 54],
+        [24, 56],
+        [-52, 42],
+        [52, 44]
 
     ];
 

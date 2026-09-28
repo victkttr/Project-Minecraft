@@ -417,31 +417,32 @@ canvas {
 
 #minimap-world-status {
     position: absolute;
-    top: 188px;
-    right: 18px;
-    min-width: 122px;
-    height: 28px;
-    padding: 0 9px;
+    top: 198px;
+    right: 21px;
+    min-width: 0;
+    height: 22px;
+    padding: 0;
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
+    justify-content: flex-end;
+    gap: 7px;
     color: #f7f2db;
-    background: rgba(17, 20, 18, 0.78);
-    border: 1px solid rgba(231, 224, 195, 0.62);
-    outline: 1px solid rgba(0, 0, 0, 0.72);
-    border-radius: 4px;
+    background: none;
+    border: 0;
+    outline: 0;
+    border-radius: 0;
     font-size: 12px;
     line-height: 1;
-    text-shadow: 2px 2px 0 #111;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+    text-shadow: 2px 2px 0 #111, 0 1px 3px rgba(0, 0, 0, 0.82);
+    box-shadow: none;
     z-index: 24;
+    pointer-events: none;
 }
 
 #minimap-world-time {
-    min-width: 52px;
-    text-align: center;
+    min-width: 48px;
+    text-align: right;
 }
 
 #minimap-weather-icon {
@@ -527,10 +528,10 @@ canvas {
     }
 
     #minimap-world-status {
-        top: 152px;
-        right: 12px;
-        min-width: 108px;
-        height: 25px;
+        top: 150px;
+        right: 15px;
+        min-width: 0;
+        height: 22px;
         font-size: 10px;
     }
 
@@ -2297,7 +2298,26 @@ body.inventory-open #weapon-view {
 #mc-mining-progress span { display: block; width: 0; height: 100%; background: #fff; }
 
 body.creative-mode #status {
+    display: block;
+}
+
+/* Creative keeps the player identity/portrait visible, but hides survival
+   resources because health and hunger do not drive creative gameplay. */
+body.creative-mode #health .player-vital-line {
     display: none;
+}
+
+body.creative-mode .player-vitals-hud {
+    width: 276px;
+    min-height: 78px;
+}
+
+body.creative-mode .player-vitals-panel {
+    padding-top: 28px;
+}
+
+body.creative-mode .player-vitals-name {
+    margin-bottom: 0;
 }
 
 .mc-block-item-icon {
