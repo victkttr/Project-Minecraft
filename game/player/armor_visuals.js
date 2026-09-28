@@ -130,7 +130,7 @@ function pieceTexturePath(definition, leggings = false, overlay = false) {
 function buildPiece(model, itemId, firstPerson) {
     const definition = getArmorDefinition(itemId);
     const parts = getPlayerModelParts(model);
-    if (!definition || !parts) return null;
+    if (!definition || !parts || definition.glider) return null;
 
     const root = new THREE.Group();
     root.name = `armor-${definition.slot}-${definition.id}`;

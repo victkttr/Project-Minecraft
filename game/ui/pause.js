@@ -168,6 +168,35 @@ pauseMenu.innerHTML = `
                 </button>
 
                 <button
+                    id="advancements-button"
+                    class="pause-action"
+                    type="button"
+                >
+
+                    <span class="pause-action-icon">
+                        ✦
+                    </span>
+
+                    <span class="pause-action-copy">
+
+                        <strong>
+                            JOURNEY
+                        </strong>
+
+                        <small>
+                            <span id="pause-journey-progress">0/0 conquistas</span>
+                            · <span id="pause-journey-level">Nível 0</span>
+                        </small>
+
+                    </span>
+
+                    <span class="pause-action-arrow">
+                        ›
+                    </span>
+
+                </button>
+
+                <button
                     id="options-button"
                     class="pause-action"
                     type="button"
@@ -423,6 +452,16 @@ const renderDistanceValue =
         'render-distance-value'
     );
 
+const brightnessSlider =
+    document.getElementById(
+        'brightness-slider'
+    );
+
+const brightnessValue =
+    document.getElementById(
+        'brightness-value'
+    );
+
 const cloudsButton =
     document.getElementById(
         'clouds-button'
@@ -507,6 +546,9 @@ const DEFAULT_SETTINGS = {
 
     renderDistance:
         12,
+
+    brightness:
+        50,
 
     clouds:
         true,
@@ -599,6 +641,15 @@ function loadSettings() {
                 4,
                 50
             );
+
+        const savedBrightness = Number(loaded.brightness);
+        loaded.brightness = THREE.MathUtils.clamp(
+            Number.isFinite(savedBrightness)
+                ? Math.round(savedBrightness)
+                : DEFAULT_SETTINGS.brightness,
+            0,
+            100
+        );
 
         const shadowModes =
             ['Auto', 'Low', 'High', 'Ultra'];
@@ -1545,6 +1596,14 @@ function updateVideoUI() {
     renderDistanceValue.textContent =
         settings.renderDistance;
 
+    if (brightnessSlider) {
+        brightnessSlider.value = settings.brightness;
+    }
+
+    if (brightnessValue) {
+        brightnessValue.textContent = `${settings.brightness}%`;
+    }
+
     cloudsButton.textContent =
         `Clouds: ${settings.clouds ? 'ON' : 'OFF'}`;
 
@@ -1717,6 +1776,30 @@ renderDistanceSlider.addEventListener(
         renderDistanceValue
             .textContent =
             settings.renderDistance;
+
+        saveSettings();
+
+    }
+
+);
+
+brightnessSlider?.addEventListener(
+
+    'input',
+
+    () => {
+
+        settings.brightness =
+            THREE.MathUtils.clamp(
+                Number(brightnessSlider.value) || 0,
+                0,
+                100
+            );
+
+        if (brightnessValue) {
+            brightnessValue.textContent =
+                `${Math.round(settings.brightness)}%`;
+        }
 
         saveSettings();
 

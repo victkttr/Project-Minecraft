@@ -41,6 +41,15 @@ const TNT_EXPLOSION_POWER = 4;
 const TNT_ENTITY_HALF_SIZE = 0.47;
 const TNT_GRAVITY = 16;
 
+const PATHABLE_BLOCKS = new Set([
+    'grass_block',
+    'dirt',
+    'coarse_dirt',
+    'podzol',
+    'mycelium',
+    'rooted_dirt'
+]);
+
 const EXPLOSION_PROOF_BLOCKS = new Set([
     'bedrock',
     'obsidian',
@@ -83,6 +92,7 @@ export function setupBlockSystem(
 ) {
     const inventory = options.inventory || null;
     const cameraSystem = options.cameraSystem || null;
+    const itemActions = options.itemActions || null;
     const onBlockAction = typeof options.onBlockAction === 'function'
         ? options.onBlockAction
         : null;
@@ -883,6 +893,136 @@ export function setupBlockSystem(
         return true;
     }
 
+    function tryCreatePath(hit, allowOneShotItems) {
+        if (!allowOneShotItems || !hit?.block) return false;
+
+        const held =
+            String(
+                inventory
+                    ?.getSelectedStack?.()
+                    ?.type ||
+                ''
+            ).toLowerCase();
+
+        if (!held.endsWith('_shovel')) {
+            return false;
+        }
+
+        const currentType =
+            String(
+                hit.block.userData
+                    ?.blockType ||
+                ''
+            );
+
+        if (!PATHABLE_BLOCKS.has(currentType)) {
+            return false;
+        }
+
+        const normal =
+            getHitWorldNormal(hit);
+
+        if (!normal || normal.y < 0.5) {
+            return false;
+        }
+
+        const x =
+            Math.round(
+                hit.block.position.x
+            );
+
+        const y =
+            Math.round(
+                hit.block.position.y
+            );
+
+        const z =
+            Math.round(
+                hit.block.position.z
+            );
+
+        const above =
+            scene.userData.blockMap
+                ?.get(
+                    getBlockKey(
+                        x,
+                        y + 1,
+                        z
+                    )
+                );
+
+        if (
+            above &&
+            isBlockSolid(
+                above.userData
+                    ?.blockType
+            )
+        ) {
+            return false;
+        }
+
+        const changed =
+            applyNetworkBlockState(
+                x,
+                y,
+                z,
+                'dirt_path',
+                {
+                    sound:
+                        true
+                }
+            );
+
+        if (!changed) {
+            return false;
+        }
+
+        // Keep multiplayer compatible without introducing a special block
+        // protocol: replacement is represented as remove + place.
+        onBlockAction?.({
+            type:
+                'remove',
+            x,
+            y,
+            z,
+            blockType:
+                currentType,
+            tool:
+                held
+        });
+
+        onBlockAction?.({
+            type:
+                'place',
+            x,
+            y,
+            z,
+            blockType:
+                'dirt_path',
+            previousType:
+                currentType,
+            tool:
+                held
+        });
+
+        window.dispatchEvent(
+            new CustomEvent(
+                'project-minecraft-path-made',
+                {
+                    detail: {
+                        x,
+                        y,
+                        z,
+                        previousType:
+                            currentType
+                    }
+                }
+            )
+        );
+
+        return true;
+    }
+
     function placeBlock({ allowOneShotItems = true } = {}) {
         if (interactionBlocked() || !hasGameplayPointer()) return false;
         const hit = getTargetBlock();
@@ -895,6 +1035,8 @@ export function setupBlockSystem(
             );
         }
         if (!hit.face && !hit.worldNormal) return false;
+
+        if (tryCreatePath(hit, allowOneShotItems)) return true;
 
         if (tryActivateBlock(hit)) return true;
 
@@ -1170,6 +1312,9 @@ export function setupBlockSystem(
         breakRepeatCooldown = 0;
         placeRepeatCooldown = 0;
         stopMining();
+        itemActions
+            ?.cancelUse
+            ?.();
     }
 
     function onMouseDown(event) {
@@ -1188,6 +1333,19 @@ export function setupBlockSystem(
         }
 
         if (event.button === 2) {
+            if (
+                itemActions
+                    ?.onUseStart
+                    ?.({
+                        hit:
+                            getTargetBlock()
+                    })
+            ) {
+                rightMouseDown = false;
+                placeRepeatCooldown = PLACE_REPEAT_DELAY;
+                return;
+            }
+
             rightMouseDown = true;
             placeRepeatCooldown = 0;
             const placedOrUsed = placeBlock();
@@ -1204,6 +1362,9 @@ export function setupBlockSystem(
         }
         else if (event.button === 2) {
             rightMouseDown = false;
+            itemActions
+                ?.onUseRelease
+                ?.();
         }
     }
 

@@ -224,6 +224,7 @@ function normalizePlayerState(state) {
             crouching: Boolean(motion.crouching),
             grounded: motion.grounded !== false,
             swimming: Boolean(motion.swimming),
+            gliding: Boolean(motion.gliding),
             underwater: Boolean(motion.underwater),
             velocityY: Number(motion.velocityY) || 0,
             velocityX: Number(motion.velocityX) || 0,
@@ -370,6 +371,7 @@ export function setupMultiplayer({
     let currentPing = 0;
     let roomPlayers = [];
     let roomToastTimer = null;
+    let reconnectTimer = null;
     let firstStateSent = false;
     let disposed = false;
 
@@ -377,6 +379,32 @@ export function setupMultiplayer({
 
     function send(payload) {
         if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+
+        const buffered =
+            Math.max(
+                0,
+                Number(socket.bufferedAmount) || 0
+            );
+
+        // Movement snapshots are disposable. Under backpressure it is better
+        // to drop a stale state than to build seconds of latency.
+        if (
+            payload?.type === 'player_state' &&
+            buffered > 256 * 1024
+        ) {
+            return false;
+        }
+
+        if (
+            buffered > 2 * 1024 * 1024 &&
+            (
+                payload?.type === 'latency_ping' ||
+                payload?.type === 'environment_state'
+            )
+        ) {
+            return false;
+        }
+
         try {
             socket.send(JSON.stringify(payload));
             return true;
@@ -677,6 +705,7 @@ export function setupMultiplayer({
 
             const now = performance.now();
             const group = entry.group;
+            group.visible = true;
             const previousTarget = group.userData.targetPosition;
             const previousAt = group.userData.lastPacketAt;
 
@@ -955,6 +984,10 @@ export function setupMultiplayer({
         if (data.type === 'room_joined') {
             connected = true;
             reconnectAttempts = 0;
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
             roomCode = data.code;
             hostId = data.hostId;
             pvpEnabled = data.pvp !== false;
@@ -1102,6 +1135,22 @@ export function setupMultiplayer({
 
     function connect() {
         if (disposed) return;
+
+        if (
+            socket &&
+            (
+                socket.readyState === WebSocket.OPEN ||
+                socket.readyState === WebSocket.CONNECTING
+            )
+        ) {
+            return;
+        }
+
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+
         const url = getServerWebSocketUrl();
         try {
             socket = new WebSocket(url);
@@ -1144,14 +1193,53 @@ export function setupMultiplayer({
     }
 
     function scheduleReconnect() {
-        if (intentionalClose || disposed) return;
-        reconnectAttempts += 1;
-        if (reconnectAttempts > RECONNECT_LIMIT) {
-            showNetworkModal('CONEXÃO COM A PARTIDA PERDIDA', 'Não foi possível reconectar ao servidor multiplayer.');
+        if (
+            intentionalClose ||
+            disposed ||
+            reconnectTimer
+        ) {
             return;
         }
-        addChatLine(`Reconectando... tentativa ${reconnectAttempts}/${RECONNECT_LIMIT}`, 'system');
-        setTimeout(connect, 1100 * reconnectAttempts);
+
+        reconnectAttempts += 1;
+
+        if (
+            reconnectAttempts >
+            RECONNECT_LIMIT
+        ) {
+            showNetworkModal(
+                'CONEXÃO COM A PARTIDA PERDIDA',
+                'Não foi possível reconectar ao servidor multiplayer.'
+            );
+            return;
+        }
+
+        addChatLine(
+            `Reconectando... tentativa ${reconnectAttempts}/${RECONNECT_LIMIT}`,
+            'system'
+        );
+
+        const delay =
+            Math.min(
+                10000,
+                700 *
+                    1.55 **
+                        Math.max(
+                            0,
+                            reconnectAttempts -
+                                1
+                        )
+            ) +
+            Math.random() * 350;
+
+        reconnectTimer =
+            setTimeout(
+                () => {
+                    reconnectTimer = null;
+                    connect();
+                },
+                delay
+            );
     }
 
     function submitChat(text) {
@@ -1213,11 +1301,17 @@ export function setupMultiplayer({
             const attacker = getCombatSnapshot(commit.authorId);
             const attack = getCombatAttack(commit.attackId);
 
-            applyPlayerDamage(player, damage, 'pvp', {
-                bypassArmor: true,
-                attackerId: commit.authorId || null,
-                attackId: commit.attackId || null
-            });
+            applyPlayerDamage(
+                player,
+                damage,
+                commit.projectile ? 'projectile' : 'pvp',
+                {
+                    bypassArmor: true,
+                    attackerId: commit.authorId || null,
+                    attackId: commit.attackId || null,
+                    projectile: commit.projectile || null
+                }
+            );
 
             if (attacker?.position) {
                 const direction = new THREE.Vector3()
@@ -1228,7 +1322,12 @@ export function setupMultiplayer({
                     applyPlayerKnockback(
                         player,
                         direction,
-                        Math.max(0.35, Number(attack?.knockback) || 0.55)
+                        Math.max(
+                            0.25,
+                            Number(commit.knockback) ||
+                            Number(attack?.knockback) ||
+                            0.55
+                        )
                     );
                 }
             }
@@ -1249,32 +1348,259 @@ export function setupMultiplayer({
 
     function validateAndCommitCombat(request, authorId) {
         if (!isHost() || !pvpEnabled) return false;
-        const targetId = String(request?.targetId || '');
-        const attackId = String(request?.attackId || '');
-        if (!targetId || targetId === authorId || !isCombatAnimation(attackId)) return false;
 
-        const attacker = getCombatSnapshot(authorId);
-        const target = getCombatSnapshot(targetId);
-        const attack = getCombatAttack(attackId);
-        const profile = getWeaponProfile(attacker?.heldItem, { allowFallback: true });
-        if (!attacker?.position || !target?.position || !attack || !isAttackAllowedForWeapon(profile, attackId)) return false;
+        const targetId =
+            String(
+                request?.targetId ||
+                ''
+            );
 
-        const now = performance.now();
-        const sequence = Number(request?.sequence) || 0;
-        const previous = combatAuthority.get(authorId);
-        if (previous) {
-            if (sequence && sequence === previous.sequence) return false;
-            if (now - previous.at < 180) return false;
+        if (
+            !targetId ||
+            targetId === authorId
+        ) {
+            return false;
         }
 
-        const distance = attacker.position.distanceTo(target.position);
-        if (!Number.isFinite(distance) || distance > attack.reach + 1.35) return false;
+        const attacker =
+            getCombatSnapshot(
+                authorId
+            );
 
-        const rawDamage = computeAttackDamage(attacker.heldItem, attackId);
-        const stats = getArmorStats(target.equipment);
-        const damage = Math.max(1, Math.ceil(mitigateArmorDamage(rawDamage, stats)));
+        const target =
+            getCombatSnapshot(
+                targetId
+            );
+
+        if (
+            !attacker?.position ||
+            !target?.position
+        ) {
+            return false;
+        }
+
+        const now =
+            performance.now();
+
+        const sequence =
+            Number(
+                request?.sequence
+            ) || 0;
+
+        const previous =
+            combatAuthority.get(
+                authorId
+            );
+
+        const projectile =
+            String(
+                request?.projectile ||
+                ''
+            ).toLowerCase();
+
+        if (
+            projectile ===
+            'arrow'
+        ) {
+            if (
+                String(attacker.heldItem) !==
+                'bow'
+            ) {
+                return false;
+            }
+
+            if (
+                previous &&
+                now - previous.at <
+                    140
+            ) {
+                return false;
+            }
+
+            const distance =
+                attacker.position
+                    .distanceTo(
+                        target.position
+                    );
+
+            if (
+                !Number.isFinite(
+                    distance
+                ) ||
+                distance > 80
+            ) {
+                return false;
+            }
+
+            const power =
+                THREE.MathUtils.clamp(
+                    Number(
+                        request?.power
+                    ) || 0,
+                    0.08,
+                    1
+                );
+
+            const rawDamage =
+                Math.max(
+                    1,
+                    Math.round(
+                        2 +
+                        power * 7
+                    )
+                );
+
+            const stats =
+                getArmorStats(
+                    target.equipment
+                );
+
+            const damage =
+                Math.max(
+                    1,
+                    Math.ceil(
+                        mitigateArmorDamage(
+                            rawDamage,
+                            stats
+                        )
+                    )
+                );
+
+            const commit = {
+                type:
+                    'combat_commit',
+                targetId,
+                authorId,
+                attackId:
+                    'bow_arrow',
+                projectile:
+                    'arrow',
+                sequence,
+                damage,
+                rawDamage,
+                knockback:
+                    0.42 +
+                    power * 0.38
+            };
+
+            combatAuthority.set(
+                authorId,
+                {
+                    at:
+                        now,
+                    sequence
+                }
+            );
+
+            applyCombatCommit(
+                commit
+            );
+
+            send(
+                commit
+            );
+
+            return true;
+        }
+
+        const attackId =
+            String(
+                request?.attackId ||
+                ''
+            );
+
+        if (
+            !isCombatAnimation(
+                attackId
+            )
+        ) {
+            return false;
+        }
+
+        const attack =
+            getCombatAttack(
+                attackId
+            );
+
+        const profile =
+            getWeaponProfile(
+                attacker?.heldItem,
+                {
+                    allowFallback:
+                        true
+                }
+            );
+
+        if (
+            !attack ||
+            !isAttackAllowedForWeapon(
+                profile,
+                attackId
+            )
+        ) {
+            return false;
+        }
+
+        if (previous) {
+            if (
+                sequence &&
+                sequence ===
+                    previous.sequence
+            ) {
+                return false;
+            }
+
+            if (
+                now -
+                    previous.at <
+                180
+            ) {
+                return false;
+            }
+        }
+
+        const distance =
+            attacker.position
+                .distanceTo(
+                    target.position
+                );
+
+        if (
+            !Number.isFinite(
+                distance
+            ) ||
+            distance >
+                attack.reach +
+                    1.35
+        ) {
+            return false;
+        }
+
+        const rawDamage =
+            computeAttackDamage(
+                attacker.heldItem,
+                attackId
+            );
+
+        const stats =
+            getArmorStats(
+                target.equipment
+            );
+
+        const damage =
+            Math.max(
+                1,
+                Math.ceil(
+                    mitigateArmorDamage(
+                        rawDamage,
+                        stats
+                    )
+                )
+            );
+
         const commit = {
-            type: 'combat_commit',
+            type:
+                'combat_commit',
             targetId,
             authorId,
             attackId,
@@ -1283,9 +1609,23 @@ export function setupMultiplayer({
             rawDamage
         };
 
-        combatAuthority.set(authorId, { at: now, sequence });
-        applyCombatCommit(commit);
-        send(commit);
+        combatAuthority.set(
+            authorId,
+            {
+                at:
+                    now,
+                sequence
+            }
+        );
+
+        applyCombatCommit(
+            commit
+        );
+
+        send(
+            commit
+        );
+
         return true;
     }
 
@@ -1299,6 +1639,52 @@ export function setupMultiplayer({
                 attackId: String(request.attackId),
                 sequence: Number(request.sequence) || 0
             }
+        });
+    }
+
+    function requestProjectileHit(request) {
+        if (
+            !pvpEnabled ||
+            !request?.targetId ||
+            String(request?.projectile || '') !== 'arrow'
+        ) {
+            return false;
+        }
+
+        const payload = {
+            targetId:
+                String(
+                    request.targetId
+                ),
+            projectile:
+                'arrow',
+            power:
+                THREE.MathUtils.clamp(
+                    Number(
+                        request.power
+                    ) || 0,
+                    0.08,
+                    1
+                ),
+            sequence:
+                Math.floor(
+                    performance.now() *
+                    10
+                )
+        };
+
+        if (isHost()) {
+            return validateAndCommitCombat(
+                payload,
+                clientId
+            );
+        }
+
+        return send({
+            type:
+                'combat_request',
+            request:
+                payload
         });
     }
 
@@ -1333,6 +1719,12 @@ export function setupMultiplayer({
             if (!group.userData.initialized) continue;
 
             const packetAge = Math.max(0, now - group.userData.lastPacketAt);
+
+            if (packetAge > 4500) {
+                group.visible = false;
+                continue;
+            }
+
             const predictionTime = Math.min(packetAge / 1000, 0.18);
             const predicted = group.userData.predictedPosition
                 .copy(group.userData.targetPosition)
@@ -1387,7 +1779,7 @@ export function setupMultiplayer({
                 sprinting: Boolean(motion.sprinting),
                 crouching: Boolean(motion.crouching),
                 grounded: motion.grounded !== false,
-                swimming: Boolean(motion.swimming),
+                swimming: Boolean(motion.swimming || motion.gliding),
                 underwater: Boolean(motion.underwater),
                 velocityY: Number(motion.velocityY) || group.userData.velocity.y || 0,
                 moveSpeed: Math.max(Number(motion.moveSpeed) || 0, horizontalSpeed),
@@ -1441,6 +1833,7 @@ export function setupMultiplayer({
                     crouching: Boolean(motion.crouching ?? player.userData.isCrouching),
                     grounded: motion.grounded ?? player.userData.isGrounded ?? true,
                     swimming: Boolean(motion.swimming ?? player.userData.isSwimming),
+                    gliding: Boolean(motion.gliding ?? player.userData.isGliding),
                     underwater: Boolean(motion.underwater ?? player.userData.isUnderwater),
                     velocityY: Number(motion.velocityY ?? player.userData.velocityY) || 0,
                     velocityX: Number(motion.velocityX) || 0,
@@ -1495,6 +1888,11 @@ export function setupMultiplayer({
         disposed = true;
         intentionalClose = true;
         clearTimeout(roomToastTimer);
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        pendingPings.clear();
         if (socket?.readyState === WebSocket.OPEN) socket.close(1000, 'leaving');
         for (const id of Array.from(remotePlayers.keys())) removeRemotePlayer(id);
         if (scene.userData.multiplayerRemotePlayers === remotePlayers) {
@@ -1579,6 +1977,7 @@ export function setupMultiplayer({
         sendBlockAction,
         sendMiningIntent,
         requestCombatHit,
+        requestProjectileHit,
         isChatOpen: () => document.body.classList.contains('multiplayer-chat-open'),
         isHost,
         getRoomCode: () => roomCode,

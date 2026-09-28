@@ -180,22 +180,117 @@ const ACHIEVEMENTS = Object.freeze([
         when: ({ stats }) => stats.distanceTravelled >= 1000
     },
     {
-        id: 'neighbors',
-        title: 'Novos Vizinhos',
-        description: 'Encontre duas espécies de animais.',
-        icon: '/assets/item/pig_spawn_egg.png',
-        xp: 8,
-        when: ({ stats }) => stats.mobsSeen.length >= 2
+        id: 'well_fed',
+        title: 'Barriga Cheia',
+        description: 'Coma seu primeiro alimento.',
+        icon: '/assets/item/bread.png',
+        xp: 5,
+        when: ({ stats }) => stats.foodsEaten >= 1
     },
     {
-        id: 'animal_friend',
-        title: 'Mundo Vivo',
-        description: 'Encontre porcos, vacas, ovelhas e galinhas.',
-        icon: '/assets/item/sheep_spawn_egg.png',
+        id: 'feast',
+        title: 'Banquete',
+        description: 'Coma 20 alimentos durante sua jornada.',
+        icon: '/assets/item/cooked_beef.png',
         xp: 15,
-        when: ({ stats }) => ['pig', 'cow', 'sheep', 'chicken'].every(species => stats.mobsSeen.includes(species))
-    }
-
+        when: ({ stats }) => stats.foodsEaten >= 20
+    },
+    {
+        id: 'road_builder',
+        title: 'Abrindo Caminho',
+        description: 'Crie seu primeiro bloco de caminho com uma pá.',
+        icon: '/textures/block/dirt_path_top.png',
+        xp: 6,
+        when: ({ stats }) => stats.pathsMade >= 1
+    },
+    {
+        id: 'road_network',
+        title: 'Estradas do Mundo',
+        description: 'Crie 64 blocos de caminho.',
+        icon: '/assets/item/diamond_shovel.png',
+        xp: 18,
+        when: ({ stats }) => stats.pathsMade >= 64
+    },
+    {
+        id: 'archer',
+        title: 'Arqueiro',
+        description: 'Dispare sua primeira flecha.',
+        icon: '/assets/item/bow.png',
+        xp: 8,
+        when: ({ stats }) => stats.arrowsFired >= 1
+    },
+    {
+        id: 'marksman',
+        title: 'Na Mosca',
+        description: 'Acerte outro jogador com uma flecha.',
+        icon: '/assets/item/arrow.png',
+        xp: 15,
+        when: ({ stats }) => stats.arrowHits >= 1
+    },
+    {
+        id: 'pearl_traveler',
+        title: 'Atalho Dimensional',
+        description: 'Teleporte-se usando uma pérola do End.',
+        icon: '/assets/item/ender_pearl.png',
+        xp: 12,
+        when: ({ stats }) => stats.pearlsUsed >= 1
+    },
+    {
+        id: 'skyborne',
+        title: 'Asas Abertas',
+        description: 'Plane com uma Elytra.',
+        icon: '/assets/item/elytra.png',
+        xp: 15,
+        when: ({ player }) => Boolean(player?.userData?.isGliding)
+    },
+    {
+        id: 'rocket_flight',
+        title: 'Além das Nuvens',
+        description: 'Use um foguete enquanto estiver voando de Elytra.',
+        icon: '/assets/item/firework_rocket.png',
+        xp: 20,
+        when: ({ stats }) => stats.elytraBoosts >= 1
+    },
+    {
+        id: 'journeyman',
+        title: 'Pés na Estrada',
+        description: 'Viaje 2.500 blocos pelo mundo.',
+        icon: '/assets/item/filled_map.png',
+        xp: 30,
+        when: ({ stats }) => stats.distanceTravelled >= 2500
+    },
+    {
+        id: 'worldwalker',
+        title: 'Viajante do Mundo',
+        description: 'Viaje 5.000 blocos pelo mundo.',
+        icon: '/assets/item/filled_map.png',
+        xp: 45,
+        when: ({ stats }) => stats.distanceTravelled >= 5000
+    },
+    {
+        id: 'great_architect',
+        title: 'Grande Arquiteto',
+        description: 'Coloque 512 blocos no mundo.',
+        icon: '/textures/block/stone_bricks.png',
+        xp: 35,
+        when: ({ stats }) => stats.blocksPlaced >= 512
+    },
+    {
+        id: 'industrialist',
+        title: 'Linha de Produção',
+        description: 'Funda 64 itens em fornalhas.',
+        icon: '/textures/block/furnace_front_on.png',
+        xp: 25,
+        when: ({ stats }) => stats.itemsSmelted >= 64
+    },
+    {
+        id: 'master_crafter',
+        title: 'Mestre Artesão',
+        description: 'Fabrique 128 itens.',
+        icon: '/textures/block/crafting_table_front.png',
+        xp: 30,
+        when: ({ stats }) => stats.itemsCrafted >= 128
+    },
 ]);
 
 const JOURNEY_TRACKS = Object.freeze([
@@ -221,32 +316,51 @@ const JOURNEY_TRACKS = Object.freeze([
             'iron_age',
             'golden_glow',
             'diamonds',
-            'emerald_hunter'
+            'emerald_hunter',
+            'industrialist'
         ]
     },
     {
         id: 'settlement',
         title: 'VIDA NO MUNDO',
-        subtitle: 'Construção, ofícios e colheitas.',
+        subtitle: 'Construção, ofícios, comida e estradas.',
         achievements: [
             'builder',
             'master_builder',
+            'great_architect',
             'crafter',
+            'master_crafter',
             'smelter',
+            'well_fed',
+            'feast',
+            'road_builder',
+            'road_network',
             'gardener',
             'harvest'
         ]
     },
     {
         id: 'wilds',
-        title: 'EXPLORAÇÃO & NATUREZA',
-        subtitle: 'Descubra o mundo e seus habitantes.',
+        title: 'EXPLORAÇÃO',
+        subtitle: 'Água, estradas longas e grandes distâncias.',
         achievements: [
             'explorer',
             'wanderer',
-            'diver',
-            'neighbors',
-            'animal_friend'
+            'journeyman',
+            'worldwalker',
+            'diver'
+        ]
+    },
+    {
+        id: 'adventure',
+        title: 'AVENTURA & VOO',
+        subtitle: 'Domine arco, pérolas e o céu.',
+        achievements: [
+            'archer',
+            'marksman',
+            'pearl_traveler',
+            'skyborne',
+            'rocket_flight'
         ]
     }
 ]);
@@ -262,6 +376,12 @@ function createDefaultState() {
             itemsCrafted: 0,
             itemsSmelted: 0,
             itemsPickedUp: 0,
+            foodsEaten: 0,
+            pathsMade: 0,
+            arrowsFired: 0,
+            arrowHits: 0,
+            pearlsUsed: 0,
+            elytraBoosts: 0,
             distanceTravelled: 0,
             mobsSeen: []
         }
@@ -285,6 +405,12 @@ function normalizeState(value) {
             itemsCrafted: Math.max(0, Number(stats.itemsCrafted) || 0),
             itemsSmelted: Math.max(0, Number(stats.itemsSmelted) || 0),
             itemsPickedUp: Math.max(0, Number(stats.itemsPickedUp) || 0),
+            foodsEaten: Math.max(0, Number(stats.foodsEaten) || 0),
+            pathsMade: Math.max(0, Number(stats.pathsMade) || 0),
+            arrowsFired: Math.max(0, Number(stats.arrowsFired) || 0),
+            arrowHits: Math.max(0, Number(stats.arrowHits) || 0),
+            pearlsUsed: Math.max(0, Number(stats.pearlsUsed) || 0),
+            elytraBoosts: Math.max(0, Number(stats.elytraBoosts) || 0),
             distanceTravelled: Math.max(0, Number(stats.distanceTravelled) || 0),
             mobsSeen: Array.from(new Set(Array.isArray(stats.mobsSeen) ? stats.mobsSeen.map(String) : []))
         }
@@ -615,7 +741,7 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
     }
 
     function evaluate(eventType, detail = {}) {
-        const context = { eventType, detail, stats: state.stats, state };
+        const context = { eventType, detail, stats: state.stats, state, player, scene };
         for (const achievement of ACHIEVEMENTS) {
             if (state.unlocked[achievement.id]) continue;
             try {
@@ -645,6 +771,24 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
         }
         else if (type === 'pickup') {
             state.stats.itemsPickedUp += Math.max(1, Number(detail.count) || 1);
+        }
+        else if (type === 'eat') {
+            state.stats.foodsEaten += Math.max(1, Number(detail.count) || 1);
+        }
+        else if (type === 'make_path') {
+            state.stats.pathsMade += Math.max(1, Number(detail.count) || 1);
+        }
+        else if (type === 'bow_shot') {
+            state.stats.arrowsFired += Math.max(1, Number(detail.count) || 1);
+        }
+        else if (type === 'arrow_hit') {
+            state.stats.arrowHits += Math.max(1, Number(detail.count) || 1);
+        }
+        else if (type === 'pearl_teleport') {
+            state.stats.pearlsUsed += Math.max(1, Number(detail.count) || 1);
+        }
+        else if (type === 'elytra_boost') {
+            state.stats.elytraBoosts += Math.max(1, Number(detail.count) || 1);
         }
         else if (type === 'mob_encounter') {
             const species = String(detail.species || '').toLowerCase();
@@ -732,6 +876,11 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
         }
     }
 
+    const handlePlayerEat = event => {
+        record('eat', event?.detail || {});
+    };
+    window.addEventListener('project-minecraft-player-eat', handlePlayerEat);
+
     panelClose?.addEventListener('click', closePanel);
     panelBack?.addEventListener('click', closePanel);
     panel.addEventListener('mousedown', event => {
@@ -772,6 +921,7 @@ export function setupAchievementSystem({ scene, player, worldId } = {}) {
         getAchievements: () => ACHIEVEMENTS,
         dispose() {
             clearTimeout(enterTimer);
+            window.removeEventListener('project-minecraft-player-eat', handlePlayerEat);
             persist();
             xpHud.remove();
             toastHost.remove();

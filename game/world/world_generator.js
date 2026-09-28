@@ -90,8 +90,8 @@ const STREAMING_CAPABILITY_BONUS =
         : SYSTEM_THREADS >= 8
             ? 1.12
             : 1;
-const STREAMING_FRAME_BUDGET_MOVING_MS = 3.8 * STREAMING_CAPABILITY_BONUS;
-const STREAMING_FRAME_BUDGET_IDLE_MS = 13.5 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_FRAME_BUDGET_MOVING_MS = 2.8 * STREAMING_CAPABILITY_BONUS;
+const STREAMING_FRAME_BUDGET_IDLE_MS = 7.5 * STREAMING_CAPABILITY_BONUS;
 const STREAMING_IDLE_AFTER_MS = 150;
 const FULL_CAVE_STREAM_RADIUS_SQ = 9;
 const CAVE_UPGRADE_RADIUS_SQ = 6.25;
@@ -3772,14 +3772,87 @@ function shouldShowChunk(
         centerZ -
         playerPosition.z;
 
+    const distanceSq =
+        dx * dx +
+        dz * dz;
+
+    // Never cull the chunks immediately around the player. Besides avoiding
+    // visible pop-in, this keeps nearby collision/interaction visuals stable
+    // while the camera turns quickly.
+    const nearDistance =
+        Math.min(
+            maxDistance,
+            CHUNK_SIZE * 2.65
+        );
+
+    if (
+        distanceSq <=
+        nearDistance * nearDistance
+    ) {
+        return true;
+    }
+
+    const viewX =
+        Number(
+            scene.userData
+                .renderViewDirectionX
+        ) || 0;
+
+    const viewZ =
+        Number(
+            scene.userData
+                .renderViewDirectionZ
+        ) || 0;
+
+    const viewLength =
+        Math.hypot(
+            viewX,
+            viewZ
+        );
+
+    const chunkLength =
+        Math.sqrt(
+            distanceSq
+        ) || 1;
+
+    let distanceScale = 1;
+
+    if (
+        viewLength >
+        0.01
+    ) {
+        const facing =
+            (
+                dx *
+                    (viewX / viewLength) +
+                dz *
+                    (viewZ / viewLength)
+            ) /
+            chunkLength;
+
+        // Camera-aware distance culling: keep the full requested distance in
+        // front of the player, slightly reduce the sides, and aggressively
+        // trim far geometry behind the camera. The generous near ring above
+        // keeps this invisible during normal turns.
+        if (facing < -0.35) {
+            distanceScale = 0.58;
+        }
+        else if (facing < 0.15) {
+            distanceScale = 0.76;
+        }
+        else if (facing < 0.55) {
+            distanceScale = 0.90;
+        }
+    }
+
     const visibleDistance =
-        maxDistance +
+        maxDistance *
+            distanceScale +
         CHUNK_SIZE *
             Math.SQRT1_2;
 
     return (
-        dx * dx +
-            dz * dz <=
+        distanceSq <=
         visibleDistance *
             visibleDistance
     );
@@ -7283,6 +7356,27 @@ export function updateBlockRenderDistance(
             CHUNK_SIZE
         );
 
+    const viewX =
+        Number(
+            scene.userData
+                .renderViewDirectionX
+        ) || 0;
+
+    const viewZ =
+        Number(
+            scene.userData
+                .renderViewDirectionZ
+        ) || -1;
+
+    const viewSector =
+        Math.round(
+            Math.atan2(
+                viewX,
+                -viewZ
+            ) /
+            (Math.PI / 12)
+        );
+
     if (
         scene.userData
             .lastRenderChunkX ===
@@ -7294,7 +7388,11 @@ export function updateBlockRenderDistance(
 
         scene.userData
             .lastRenderDistance ===
-            distance
+            distance &&
+
+        scene.userData
+            .lastRenderViewSector ===
+            viewSector
     ) {
         return;
     }
@@ -7310,6 +7408,10 @@ export function updateBlockRenderDistance(
     scene.userData
         .lastRenderDistance =
         distance;
+
+    scene.userData
+        .lastRenderViewSector =
+        viewSector;
 
     for (
         const group of
@@ -7549,15 +7651,74 @@ export function updateWorldStreaming(
             directionZ * directionZ >
         0.04;
 
-    // Gera o mundo um pouco à frente do jogador, em vez de esperar ele
-    // atravessar a borda do chunk atual. Isso distribui o custo ao longo
-    // da caminhada e evita o vazio/engasgo no último chunk renderizado.
+    const cameraDirectionX =
+        Number(
+            scene.userData
+                .renderViewDirectionX
+        ) || 0;
+
+    const cameraDirectionZ =
+        Number(
+            scene.userData
+                .renderViewDirectionZ
+        ) || 0;
+
+    const cameraLength =
+        Math.hypot(
+            cameraDirectionX,
+            cameraDirectionZ
+        );
+
+    const normalizedCameraX =
+        cameraLength > 0.01
+            ? cameraDirectionX / cameraLength
+            : 0;
+
+    const normalizedCameraZ =
+        cameraLength > 0.01
+            ? cameraDirectionZ / cameraLength
+            : 0;
+
+    // Blend where the player is moving with where they are actually looking.
+    // This makes the queue prewarm the terrain most likely to enter the view
+    // instead of spending the whole frame budget on chunks behind the camera.
+    let priorityDirectionX =
+        hasStreamDirection
+            ? directionX * 0.62 +
+                normalizedCameraX * 0.38
+            : normalizedCameraX;
+
+    let priorityDirectionZ =
+        hasStreamDirection
+            ? directionZ * 0.62 +
+                normalizedCameraZ * 0.38
+            : normalizedCameraZ;
+
+    const priorityLength =
+        Math.hypot(
+            priorityDirectionX,
+            priorityDirectionZ
+        );
+
+    if (priorityLength > 0.01) {
+        priorityDirectionX /=
+            priorityLength;
+        priorityDirectionZ /=
+            priorityLength;
+    }
+
+    const hasPriorityDirection =
+        priorityLength >
+        0.01;
+
+    // Gera o mundo um pouco à frente da direção visual/de movimento, em vez de
+    // esperar o jogador atravessar a borda do chunk atual.
     const generationCenterX =
         Math.floor(
             (
                 playerPosition.x +
-                (hasStreamDirection
-                    ? directionX * STREAMING_LOOKAHEAD_BLOCKS
+                (hasPriorityDirection
+                    ? priorityDirectionX * STREAMING_LOOKAHEAD_BLOCKS
                     : 0)
             ) /
             CHUNK_SIZE
@@ -7567,8 +7728,8 @@ export function updateWorldStreaming(
         Math.floor(
             (
                 playerPosition.z +
-                (hasStreamDirection
-                    ? directionZ * STREAMING_LOOKAHEAD_BLOCKS
+                (hasPriorityDirection
+                    ? priorityDirectionZ * STREAMING_LOOKAHEAD_BLOCKS
                     : 0)
             ) /
             CHUNK_SIZE
@@ -7589,8 +7750,17 @@ export function updateWorldStreaming(
             9
         );
 
+    const viewSector =
+        Math.round(
+            Math.atan2(
+                priorityDirectionX,
+                -priorityDirectionZ
+            ) /
+            (Math.PI / 8)
+        );
+
     const stateKey =
-        `${centerX},${centerZ},${generationCenterX},${generationCenterZ},${radius}`;
+        `${centerX},${centerZ},${generationCenterX},${generationCenterZ},${radius},${viewSector}`;
 
     if (
         scene.userData
@@ -7655,9 +7825,14 @@ export function updateWorldStreaming(
 
                 const forward =
                     dx *
-                        directionX +
+                        priorityDirectionX +
                     dz *
-                        directionZ;
+                        priorityDirectionZ;
+
+                const behindPenalty =
+                    forward < -0.5
+                        ? Math.abs(forward) * 0.75
+                        : 0;
 
                 desired.push({
                     x:
@@ -7668,7 +7843,8 @@ export function updateWorldStreaming(
                     priority:
                         distance -
                         forward *
-                            0.90
+                            1.35 +
+                        behindPenalty
                 });
             }
         }
@@ -7801,10 +7977,35 @@ export function updateWorldStreaming(
             lastMovementAt >=
         STREAMING_IDLE_AFTER_MS;
 
-    const frameBudget =
+    const baseFrameBudget =
         idleLongEnough
             ? STREAMING_FRAME_BUDGET_IDLE_MS
             : STREAMING_FRAME_BUDGET_MOVING_MS;
+
+    const recentFrameMs =
+        Math.max(
+            1,
+            Number(
+                scene.userData
+                    .smoothedFrameMs
+            ) || 16.6
+        );
+
+    const loadPressure =
+        recentFrameMs >= 28
+            ? 0.35
+            : recentFrameMs >= 23
+                ? 0.55
+                : recentFrameMs >= 19
+                    ? 0.78
+                    : 1;
+
+    const frameBudget =
+        Math.max(
+            0.8,
+            baseFrameBudget *
+                loadPressure
+        );
 
     const deadline =
         now +

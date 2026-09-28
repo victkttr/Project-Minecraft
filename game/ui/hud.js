@@ -979,7 +979,8 @@ function drawPlayerMarker(
 function drawCompass(
     context,
     canvas,
-    heading
+    heading,
+    playerMarkers = []
 ) {
 
     const width =
@@ -1112,6 +1113,35 @@ function drawCompass(
 
         }
 
+    }
+
+    // Multiplayer bearings live on the same heading scale as the compass.
+    // Only markers that are inside the visible compass strip are drawn; this
+    // keeps the HUD readable when a busy room has several remote players.
+    const visibleMarkers = Array.isArray(playerMarkers)
+        ? playerMarkers
+            .filter(marker => Number.isFinite(Number(marker?.bearing)))
+            .sort((a, b) => (Number(a.distance) || Infinity) - (Number(b.distance) || Infinity))
+            .slice(0, 6)
+        : [];
+
+    for (const marker of visibleMarkers) {
+        const difference = shortestAngle(Number(marker.bearing) - heading);
+        const rawX = center + difference * pixelsPerDegree;
+        if (rawX < 7 || rawX > width - 7) continue;
+
+        const distance = Math.max(0, Number(marker.distance) || 0);
+        const alpha = THREE.MathUtils.clamp(1 - distance / 240, 0.45, 0.95);
+
+        context.save();
+        context.globalAlpha = alpha;
+        context.translate(Math.round(rawX), height - 14);
+        context.rotate(Math.PI / 4);
+        context.fillStyle = '#6fe7ff';
+        context.shadowColor = 'rgba(0, 0, 0, 0.72)';
+        context.shadowBlur = 2;
+        context.fillRect(-3, -3, 6, 6);
+        context.restore();
     }
 
     context.globalAlpha =
@@ -2115,10 +2145,36 @@ export function setupHUD({
                     )
             );
 
+        const multiplayerMarkers = [];
+        const remotePlayers = scene?.userData?.multiplayerRemotePlayers;
+
+        if (remotePlayers instanceof Map) {
+            for (const remote of remotePlayers.values()) {
+                const remotePosition = remote?.group?.position;
+                if (!remotePosition || remote?.group?.visible === false) continue;
+
+                const dx = remotePosition.x - player.position.x;
+                const dz = remotePosition.z - player.position.z;
+                const distance = Math.hypot(dx, dz);
+                if (!Number.isFinite(distance) || distance < 0.5) continue;
+
+                multiplayerMarkers.push({
+                    bearing: normalizeHeading(
+                        THREE.MathUtils.radToDeg(
+                            Math.atan2(dx, -dz)
+                        )
+                    ),
+                    distance,
+                    name: remote?.name || ''
+                });
+            }
+        }
+
         drawCompass(
             compassContext,
             compass,
-            heading
+            heading,
+            multiplayerMarkers
         );
 
         if (

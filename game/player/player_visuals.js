@@ -102,6 +102,8 @@ export async function createPlayerVisuals({
 
     renderer,
 
+    lighting = null,
+
     keys,
 
     cameraSystem,
@@ -293,19 +295,20 @@ if (
         viewModelCamera
     );
 
-    // Stable Minecraft-like item lighting.  The world can be night/day
-    // without making the hand unreadable or changing the actual textures.
+    // First-person lighting mirrors the world instead of using a permanently
+    // bright studio light. A modest floor keeps held items readable in deep
+    // caves while still allowing day/night, rain and shadows to be visible.
     const viewAmbient =
         new THREE.HemisphereLight(
             0xffffff,
-            0x6d7480,
-            1.55
+            0x52606f,
+            0.75
         );
 
     const viewKey =
         new THREE.DirectionalLight(
             0xffffff,
-            1.15
+            0.8
         );
 
     viewKey.position.set(
@@ -314,9 +317,21 @@ if (
         4
     );
 
+    viewKey.castShadow = true;
+    viewKey.shadow.mapSize.set(256, 256);
+    viewKey.shadow.camera.left = -2.5;
+    viewKey.shadow.camera.right = 2.5;
+    viewKey.shadow.camera.top = 2.5;
+    viewKey.shadow.camera.bottom = -2.5;
+    viewKey.shadow.camera.near = 0.05;
+    viewKey.shadow.camera.far = 12;
+    viewKey.shadow.bias = -0.0004;
+    viewKey.shadow.normalBias = 0.015;
+
     viewModelScene.add(
         viewAmbient,
-        viewKey
+        viewKey,
+        viewKey.target
     );
 
     handModel.traverse(
@@ -338,10 +353,10 @@ if (
                 false;
 
             object.castShadow =
-                false;
+                true;
 
             object.receiveShadow =
-                false;
+                true;
 
             object.renderOrder =
                 1000;
@@ -1415,12 +1430,82 @@ if (
             const previousAutoClear =
                 renderer.autoClear;
 
+            const previousShadowAutoUpdate =
+                renderer.shadowMap.autoUpdate;
+
+            const worldAmbient =
+                Number(
+                    lighting?.hemisphere?.intensity
+                );
+
+            const worldSun =
+                Number(
+                    lighting?.sun?.intensity
+                );
+
+            const worldMoon =
+                Number(
+                    lighting?.moonLight?.intensity
+                );
+
+            viewAmbient.intensity =
+                THREE.MathUtils.clamp(
+                    Number.isFinite(worldAmbient)
+                        ? worldAmbient * 0.78
+                        : 0.75,
+                    0.22,
+                    1.35
+                );
+
+            const sunActive =
+                Boolean(
+                    lighting?.sun?.visible
+                ) &&
+                worldSun > 0.02;
+
+            viewKey.intensity =
+                THREE.MathUtils.clamp(
+                    sunActive
+                        ? worldSun * 0.42
+                        : (
+                            Number.isFinite(worldMoon)
+                                ? worldMoon * 1.8
+                                : 0.28
+                        ),
+                    0.12,
+                    1.4
+                );
+
+            if (sunActive && lighting?.sun?.color) {
+                viewKey.color.copy(
+                    lighting.sun.color
+                );
+            }
+            else if (lighting?.moonLight?.color) {
+                viewKey.color.copy(
+                    lighting.moonLight.color
+                );
+            }
+            else {
+                viewKey.color.setHex(0xffffff);
+            }
+
+            viewKey.castShadow =
+                Boolean(
+                    lighting?.sun?.castShadow ??
+                    renderer.shadowMap.enabled
+                );
+
             renderer.autoClear = false;
+            renderer.shadowMap.autoUpdate =
+                viewKey.castShadow;
             renderer.clearDepth();
             renderer.render(
                 viewModelScene,
                 viewModelCamera
             );
+            renderer.shadowMap.autoUpdate =
+                previousShadowAutoUpdate;
             renderer.autoClear =
                 previousAutoClear;
 

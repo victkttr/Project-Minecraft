@@ -564,8 +564,14 @@ function createItemImage(type) {
 
 function normalizeStack(stack) {
     if (!stack || !stack.type || !Number.isFinite(Number(stack.count))) return null;
-    const count = Math.max(0, Math.floor(Number(stack.count)));
-    return count > 0 ? { type: String(stack.type), count } : null;
+
+    const type = String(stack.type);
+    const count = Math.min(
+        getItemMaxStack(type),
+        Math.max(0, Math.floor(Number(stack.count)))
+    );
+
+    return count > 0 ? { type, count } : null;
 }
 
 function addIntoSlots(slots, type, count) {
@@ -1159,8 +1165,33 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     }
 
     function canPlaceTypeInSlot(slots, index, type) {
-        if (slots !== equipment) return true;
-        return canEquipArmorInSlot(type, index);
+        if (!type) return false;
+
+        if (slots === equipment) {
+            return canEquipArmorInSlot(type, index);
+        }
+
+        const container = getOpenContainerData();
+        if (
+            currentPanel === 'furnace' &&
+            container &&
+            slots === container.slots
+        ) {
+            if (index === 0) {
+                return Boolean(SMELTING_RECIPES[type]);
+            }
+
+            if (index === 1) {
+                return fuelSeconds(type) > 0;
+            }
+
+            // The furnace result is output-only.
+            if (index === 2) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     function canAcceptCursor(slots, index) {
@@ -1746,7 +1777,14 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             event.preventDefault();
             event.stopPropagation();
 
-            const max = getItemMaxStack(entry.type);
+            if (event.button !== 0 && event.button !== 2) {
+                return;
+            }
+
+            const max = Math.max(
+                1,
+                Number(getItemMaxStack(entry.type)) || 64
+            );
 
             if (event.shiftKey && event.button === 0) {
                 addIntoSlots(inventory, entry.type, max);
@@ -2014,9 +2052,59 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         return true;
     }
 
+    function countItem(type) {
+        const id = String(type || '');
+        if (!id) return 0;
+
+        let total = 0;
+        for (const stack of inventory) {
+            if (stack?.type === id) {
+                total += Math.max(0, Number(stack.count) || 0);
+            }
+        }
+
+        return total;
+    }
+
+    function hasItem(type, count = 1) {
+        if (mode === 'creative') return true;
+        return countItem(type) >= Math.max(1, Number(count) || 1);
+    }
+
+    function consumeItem(type, count = 1) {
+        if (mode === 'creative') return true;
+
+        const id = String(type || '');
+        let remaining = Math.max(1, Math.floor(Number(count) || 1));
+        if (!id || countItem(id) < remaining) return false;
+
+        for (let index = 0; index < inventory.length && remaining > 0; index += 1) {
+            const stack = inventory[index];
+            if (!stack || stack.type !== id) continue;
+
+            const amount = Math.min(remaining, stack.count);
+            stack.count -= amount;
+            remaining -= amount;
+
+            if (stack.count <= 0) {
+                inventory[index] = null;
+            }
+        }
+
+        markDirty();
+        renderAll();
+        return true;
+    }
+
     function addItem(type, count = 1) {
-        const remaining = addIntoSlots(inventory, type, count);
-        if (remaining !== count) markDirty();
+        const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+        if (!type || safeCount <= 0) return safeCount;
+
+        const remaining = addIntoSlots(inventory, type, safeCount);
+        if (remaining !== safeCount) {
+            markDirty();
+            renderAll();
+        }
         return remaining;
     }
 
@@ -2409,9 +2497,12 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
                     const hotbarStack = inventory[hotbarIndex];
 
                     if (
-                        sourceSlots === equipment &&
                         hotbarStack &&
-                        !canPlaceTypeInSlot(equipment, sourceIndex, hotbarStack.type)
+                        !canPlaceTypeInSlot(
+                            sourceSlots,
+                            sourceIndex,
+                            hotbarStack.type
+                        )
                     ) {
                         return;
                     }
@@ -2467,6 +2558,9 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         getEquipmentSlots: () => equipment.map(cloneStack),
         getArmorStats: () => getArmorStats(equipmentArrayToObject(equipment)),
         consumeSelected,
+        consumeItem,
+        countItem,
+        hasItem,
         addItem,
         spawnDrop,
         openBlock,

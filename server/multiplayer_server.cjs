@@ -357,7 +357,9 @@ function handleMessage(client, message) {
             attackId: sanitizeText(data.attackId, 40),
             sequence: Number(data.sequence) || 0,
             damage: Math.max(0, Math.min(40, Number(data.damage) || 0)),
-            rawDamage: Math.max(0, Math.min(40, Number(data.rawDamage) || 0))
+            rawDamage: Math.max(0, Math.min(40, Number(data.rawDamage) || 0)),
+            projectile: sanitizeText(data.projectile, 24) || null,
+            knockback: Math.max(0, Math.min(4, Number(data.knockback) || 0))
         }, client.clientId);
         return;
     }
@@ -558,6 +560,7 @@ server.on('upgrade', (req, socket) => {
 
     clients.add(client);
     socket.setNoDelay(true);
+    socket.setKeepAlive(true, 15000);
     socket.on('data', chunk => consumeFrames(client, chunk));
     socket.on('close', () => {
         removeFromRoom(client, 'disconnect');

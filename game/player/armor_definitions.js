@@ -24,7 +24,7 @@ function normalizeItemId(itemId) {
 
 function detectSlot(id) {
     if (id === 'turtle_helmet' || id.endsWith('_helmet')) return 'head';
-    if (id.endsWith('_chestplate')) return 'chest';
+    if (id === 'elytra' || id.endsWith('_chestplate')) return 'chest';
     if (id.endsWith('_leggings')) return 'legs';
     if (id.endsWith('_boots')) return 'feet';
     return null;
@@ -41,6 +41,21 @@ function detectMaterial(id) {
 
 export function getArmorDefinition(itemId) {
     const id = normalizeItemId(itemId);
+
+    if (id === 'elytra') {
+        return Object.freeze({
+            id,
+            slot: 'chest',
+            materialId: 'elytra',
+            texture: null,
+            armor: 0,
+            toughness: 0,
+            metalness: 0,
+            leather: false,
+            glider: true
+        });
+    }
+
     const slot = detectSlot(id);
     const materialId = detectMaterial(id);
     if (!slot || !materialId) return null;

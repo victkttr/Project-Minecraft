@@ -67,31 +67,46 @@ const REGEN_INTERVAL =
 
 const FOOD_VALUES = new Map([
     ['apple', [4, 2.4]],
-    ['bread', [5, 6]],
-    ['carrot', [3, 3.6]],
-    ['golden_carrot', [6, 14.4]],
-    ['potato', [1, 0.6]],
     ['baked_potato', [5, 6]],
     ['beef', [3, 1.8]],
-    ['cooked_beef', [8, 12.8]],
-    ['porkchop', [3, 1.8]],
-    ['cooked_porkchop', [8, 12.8]],
+    ['beetroot', [1, 1.2]],
+    ['beetroot_soup', [6, 7.2]],
+    ['bread', [5, 6]],
+    ['carrot', [3, 3.6]],
     ['chicken', [2, 1.2]],
-    ['cooked_chicken', [6, 7.2]],
-    ['mutton', [2, 1.2]],
-    ['cooked_mutton', [6, 9.6]],
-    ['rabbit', [3, 1.8]],
-    ['cooked_rabbit', [5, 6]],
+    ['chorus_fruit', [4, 2.4]],
     ['cod', [2, 0.4]],
+    ['cooked_beef', [8, 12.8]],
+    ['steak', [8, 12.8]],
+    ['cooked_chicken', [6, 7.2]],
     ['cooked_cod', [5, 6]],
-    ['salmon', [2, 0.4]],
+    ['cooked_mutton', [6, 9.6]],
+    ['cooked_porkchop', [8, 12.8]],
+    ['cooked_rabbit', [5, 6]],
     ['cooked_salmon', [6, 9.6]],
-    ['melon_slice', [2, 1.2]],
-    ['sweet_berries', [2, 0.4]],
-    ['glow_berries', [2, 0.4]],
     ['cookie', [2, 0.4]],
+    ['dried_kelp', [1, 0.6]],
+    ['enchanted_golden_apple', [4, 9.6]],
+    ['glow_berries', [2, 0.4]],
+    ['golden_apple', [4, 9.6]],
+    ['golden_carrot', [6, 14.4]],
+    ['honey_bottle', [6, 1.2]],
+    ['melon_slice', [2, 1.2]],
+    ['mushroom_stew', [6, 7.2]],
+    ['mutton', [2, 1.2]],
+    ['poisonous_potato', [2, 1.2]],
+    ['porkchop', [3, 1.8]],
+    ['potato', [1, 0.6]],
+    ['pufferfish', [1, 0.2]],
     ['pumpkin_pie', [8, 4.8]],
-    ['golden_apple', [4, 9.6]]
+    ['rabbit', [3, 1.8]],
+    ['rabbit_stew', [10, 12]],
+    ['rotten_flesh', [4, 0.8]],
+    ['salmon', [2, 0.4]],
+    ['spider_eye', [2, 3.2]],
+    ['sweet_berries', [2, 0.4]],
+    ['suspicious_stew', [6, 7.2]],
+    ['tropical_fish', [1, 0.2]]
 ]);
 
 const SAFE_FALL_DISTANCE =
@@ -115,6 +130,9 @@ const WORLD_FLOOR_RECOVERY_Y =
 
 
 const moveDirection =
+    new THREE.Vector3();
+
+const glideDirection =
     new THREE.Vector3();
 
 const upAxis =
@@ -190,6 +208,8 @@ export function respawnPlayer(
     player.userData.isSwimming = false;
     player.userData.isInLava = false;
     player.userData.isDead = false;
+    player.userData.isGliding = false;
+    player.userData.elytraBoostTimer = 0;
     player.userData.knockbackX = 0;
     player.userData.knockbackZ = 0;
     player.userData.lastSafePosition = player.position.clone();
@@ -1321,6 +1341,34 @@ export function updatePlayer(
     const inFluidBefore =
         Boolean(activeFluidBefore);
 
+    const hasElytra =
+        player.userData.equipment?.chest === 'elytra';
+
+    let gliding =
+        Boolean(player.userData.isGliding);
+
+    if (
+        !creative &&
+        hasElytra &&
+        !grounded &&
+        !inFluidBefore &&
+        jumping &&
+        velocityY < -0.15
+    ) {
+        gliding = true;
+    }
+
+    if (
+        creative ||
+        !hasElytra ||
+        grounded ||
+        inFluidBefore
+    ) {
+        gliding = false;
+    }
+
+    player.userData.isGliding = gliding;
+
     if (
         creative &&
         player.userData.creativeFlying
@@ -1418,7 +1466,8 @@ export function updatePlayer(
         sprintRequested &&
         forward > 0 &&
         !crouchRequested &&
-        !inFluidBefore;
+        !inFluidBefore &&
+        !gliding;
 
     if (
         crouching &&
@@ -1455,12 +1504,19 @@ export function updatePlayer(
     if (inFluidBefore) {
         crouching = false;
         sprinting = false;
+        gliding = false;
+        player.userData.isGliding = false;
+    }
+
+    if (gliding) {
+        crouching = false;
+        sprinting = false;
     }
 
     updateEyeHeight(
         player,
         crouching,
-        swimmingBefore,
+        swimmingBefore || gliding,
         dt
     );
 
@@ -1490,6 +1546,41 @@ export function updatePlayer(
 
     let movementZ =
         moveDirection.z * speed * dt;
+
+    if (gliding) {
+        camera.getWorldDirection(glideDirection);
+
+        const horizontalLength =
+            Math.hypot(
+                glideDirection.x,
+                glideDirection.z
+            ) || 1;
+
+        const boostTimer =
+            Math.max(
+                0,
+                Number(player.userData.elytraBoostTimer) || 0
+            );
+
+        const glideSpeed =
+            8.6 +
+            Math.min(1.6, boostTimer) * 6.2;
+
+        movementX =
+            (glideDirection.x / horizontalLength) *
+            glideSpeed *
+            dt;
+
+        movementZ =
+            (glideDirection.z / horizontalLength) *
+            glideSpeed *
+            dt;
+
+        // Keep a little steering authority while gliding without allowing
+        // ground-like strafing in mid-air.
+        movementX += moveDirection.x * 1.35 * dt;
+        movementZ += moveDirection.z * 1.35 * dt;
+    }
 
     const knockbackX =
         Number(player.userData.knockbackX) || 0;
@@ -1553,7 +1644,8 @@ export function updatePlayer(
         jumping &&
         grounded &&
         !crouching &&
-        !inFluidBefore
+        !inFluidBefore &&
+        !gliding
     ) {
 
         velocityY = JUMP_FORCE;
@@ -1606,9 +1698,52 @@ export function updatePlayer(
                 -fluid.drag * dt
             );
     }
+    else if (gliding) {
+        camera.getWorldDirection(glideDirection);
+
+        const boostTimer =
+            Math.max(
+                0,
+                Number(player.userData.elytraBoostTimer) || 0
+            );
+
+        const targetVertical =
+            THREE.MathUtils.clamp(
+                -1.55 + glideDirection.y * 3.6,
+                -5.2,
+                1.35
+            );
+
+        velocityY +=
+            (targetVertical - velocityY) *
+            (1 - Math.exp(-2.7 * dt));
+
+        if (boostTimer > 0) {
+            velocityY +=
+                glideDirection.y *
+                4.2 *
+                dt;
+
+            player.userData.elytraBoostTimer =
+                Math.max(
+                    0,
+                    boostTimer - dt
+                );
+        }
+
+        // Elytra flight should never accumulate normal fall damage.
+        player.userData.fallPeakY =
+            player.position.y;
+    }
     else {
         velocityY -=
             GRAVITY * dt;
+
+        player.userData.elytraBoostTimer =
+            Math.max(
+                0,
+                (Number(player.userData.elytraBoostTimer) || 0) - dt
+            );
     }
 
     const verticalCollision =
@@ -1628,6 +1763,12 @@ export function updatePlayer(
 
     grounded =
         verticalCollision.grounded;
+
+    if (grounded && gliding) {
+        gliding = false;
+        player.userData.isGliding = false;
+        player.userData.elytraBoostTimer = 0;
+    }
 
     if (
         grounded &&
@@ -1661,7 +1802,8 @@ export function updatePlayer(
     if (
         !wasGrounded &&
         grounded &&
-        !inFluidBefore
+        !inFluidBefore &&
+        !gliding
     ) {
 
         const fallPeakY =
@@ -1769,6 +1911,7 @@ export function updatePlayer(
     player.userData.wasGrounded = grounded;
     player.userData.isCrouching = crouching;
     player.userData.isMoving =
+        gliding ||
         hasMoveInput ||
         Math.hypot(
             Number(player.userData.knockbackX) || 0,

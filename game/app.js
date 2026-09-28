@@ -105,6 +105,10 @@ import {
 } from './items/inventory.js';
 
 import {
+    setupItemActionSystem
+} from './items/item_actions.js';
+
+import {
     setupAchievementSystem
 } from './progression/achievements.js';
 
@@ -525,6 +529,8 @@ const playerVisuals =
 
         renderer,
 
+        lighting,
+
         keys,
 
         cameraSystem,
@@ -671,6 +677,40 @@ const handArmorSystem =
         firstPerson: true
     });
 
+const itemActionSystem =
+    setupItemActionSystem({
+        scene,
+        player,
+        camera,
+        inventory:
+            inventorySystem,
+        getMultiplayer:
+            () => multiplayerSystem,
+        onActivity:
+            activity => {
+                if (!activity?.type) return;
+                const {
+                    type,
+                    ...detail
+                } = activity;
+                achievementSystem
+                    ?.record
+                    ?.(type, detail);
+            }
+    });
+
+window.addEventListener(
+    'project-minecraft-path-made',
+    event => {
+        achievementSystem
+            ?.record
+            ?.(
+                'make_path',
+                event.detail || {}
+            );
+    }
+);
+
 const blockSystem =
     setupBlockSystem(
         renderer,
@@ -683,6 +723,8 @@ const blockSystem =
         {
             inventory: inventorySystem,
             cameraSystem,
+            itemActions:
+                itemActionSystem,
             onBlockAction: action => {
                 markWorldDirty();
 
@@ -817,6 +859,13 @@ let adaptiveResolutionTimer =
 let smoothedFrameMs =
     16.6;
 
+const streamingViewDirection =
+    new THREE.Vector3(
+        0,
+        0,
+        -1
+    );
+
 function applyCurrentPixelRatio(nextPixelRatio) {
     const safe =
         THREE.MathUtils.clamp(
@@ -852,6 +901,9 @@ function updateAdaptiveResolution(delta, paused) {
     smoothedFrameMs +=
         (frameMs - smoothedFrameMs) * 0.08;
 
+    scene.userData.smoothedFrameMs =
+        smoothedFrameMs;
+
     adaptiveResolutionTimer +=
         Number(delta) || 0;
 
@@ -867,6 +919,21 @@ function updateAdaptiveResolution(delta, paused) {
 
     const settings =
         getSettings();
+
+    const brightness =
+        THREE.MathUtils.clamp(
+            Number(settings.brightness ?? 50),
+            0,
+            100
+        );
+
+    // Keep 50% visually identical to the original exposure while allowing
+    // darker caves/screens to be lifted without flattening the entire scene.
+    renderer.toneMappingExposure =
+        0.65 +
+        brightness /
+            100 *
+            0.70;
 
     const graphics =
         String(
@@ -1294,6 +1361,11 @@ function animate() {
         delta
     );
 
+    itemActionSystem?.update?.(
+        delta,
+        paused
+    );
+
     if (activeWorld?.id) {
         worldSaveTimer += delta;
 
@@ -1321,6 +1393,17 @@ function animate() {
 
         environmentTime +=
             delta;
+
+        camera.getWorldDirection(
+            streamingViewDirection
+        );
+
+        scene.userData.renderViewDirectionX =
+            streamingViewDirection.x;
+        scene.userData.renderViewDirectionZ =
+            streamingViewDirection.z;
+        scene.userData.smoothedFrameMs =
+            smoothedFrameMs;
 
         updateWorldStreaming(
             scene,
@@ -1589,6 +1672,9 @@ window.addEventListener(
                 includeWorldEdits: worldSaveDirty
             });
         }
+
+        itemActionSystem
+            ?.dispose?.();
 
         multiplayerSystem
             ?.dispose?.();

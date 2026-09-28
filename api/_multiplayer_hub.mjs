@@ -107,6 +107,11 @@ function makeRoomCode() {
 
 function send(client, payload) {
     if (!client?.ws || client.ws.readyState !== 1) return false;
+
+    const buffered = Math.max(0, Number(client.ws.bufferedAmount) || 0);
+    if (payload?.type === 'player_state' && buffered > 256 * 1024) return false;
+    if (buffered > 2 * 1024 * 1024 && (payload?.type === 'player_ping' || payload?.type === 'environment_state')) return false;
+
     try {
         client.ws.send(JSON.stringify(payload));
         return true;
@@ -657,7 +662,9 @@ async function handleMessage(client, rawMessage) {
             attackId: sanitizeText(data.attackId, 40),
             sequence: Number(data.sequence) || 0,
             damage: Math.max(0, Math.min(40, Number(data.damage) || 0)),
-            rawDamage: Math.max(0, Math.min(40, Number(data.rawDamage) || 0))
+            rawDamage: Math.max(0, Math.min(40, Number(data.rawDamage) || 0)),
+            projectile: sanitizeText(data.projectile, 24) || null,
+            knockback: Math.max(0, Math.min(4, Number(data.knockback) || 0))
         }, client.clientId);
         return;
     }
