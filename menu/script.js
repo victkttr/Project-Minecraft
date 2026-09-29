@@ -87,8 +87,6 @@ async function showPage(page) {
     state.currentPage = page;
     document.querySelectorAll('.aaa-page').forEach(element => element.classList.toggle('active', element === target));
     document.querySelectorAll('[data-page-target]').forEach(button => button.classList.toggle('active', button.dataset.pageTarget === page));
-    const context = document.getElementById('footer-context');
-    if (context) context.textContent = pageLabel(page);
     if (page === 'avatar') await loadAvatarCatalog();
     if (page === 'journey') renderJourney();
     if (page === 'settings') syncSettingsUi();
@@ -342,16 +340,6 @@ function setupAudio() {
     document.querySelectorAll('button, select, input[type="range"]').forEach(element => {
         element.addEventListener('pointerenter', playUiHover);
         if (element.tagName === 'BUTTON') element.addEventListener('click', playUiClick);
-    });
-    document.getElementById('music-toggle')?.addEventListener('click', () => {
-        state.musicEnabled = !state.musicEnabled;
-        const button = document.getElementById('music-toggle');
-        if (button) button.textContent = `♪ MÚSICA: ${state.musicEnabled ? 'ON' : 'OFF'}`;
-        if (!state.musicEnabled) {
-            stopMusic();
-            state.musicStarted = false;
-        }
-        else startMenuMusic();
     });
     window.addEventListener('pagehide', stopMusic, { once: true });
 }

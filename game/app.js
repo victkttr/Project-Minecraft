@@ -41,7 +41,8 @@ import {
     updateWorldStreaming,
     getVisibleBlockRenderMeshes,
     ensureWorldReadyAt,
-    getTerrainInfo
+    getTerrainInfo,
+    CHUNK_SIZE
 } from './world/world_generator.js';
 
 import {
@@ -183,6 +184,8 @@ window.ProjectMinecraftLoader?.setText?.(
     String(worldConfig.worldName || 'NOVO MUNDO')
 );
 window.ProjectMinecraftLoader?.setProgress?.(8);
+
+const gameplayLoadingStartedAt = performance.now();
 
 const camera =
     new THREE.PerspectiveCamera(
@@ -1578,7 +1581,7 @@ window.ProjectMinecraftLoader?.setProgress?.(62);
 
 animate();
 
-async function waitForPlayableFirstFrame(timeoutMs = 20000) {
+async function waitForPlayableFirstFrame(timeoutMs = 24000) {
     const started = performance.now();
     let stableFrames = 0;
 
@@ -1592,37 +1595,137 @@ async function waitForPlayableFirstFrame(timeoutMs = 20000) {
             return true;
         });
 
-        renderer.render(scene, camera);
-
         const rendered = renderer.info.render.calls > 0;
         if (hasWorldGeometry && rendered) stableFrames += 1;
         else stableFrames = 0;
 
-        if (stableFrames >= 3) return true;
+        if (stableFrames >= 5) return true;
     }
 
     return false;
 }
 
-(async () => {
-    window.ProjectMinecraftLoader?.setText?.(
-        'CARREGANDO TEXTURAS',
-        initialGameMode === 'creative' ? 'PREPARANDO INVENTÁRIO CRIATIVO' : 'PREPARANDO MUNDO'
-    );
-    window.ProjectMinecraftLoader?.setProgress?.(72);
+function getInitialChunkKeys(radius = 2) {
+    const chunkSize = Math.max(1, Number(CHUNK_SIZE) || 16);
+    const centerX = Math.floor(player.position.x / chunkSize);
+    const centerZ = Math.floor(player.position.z / chunkSize);
+    const keys = [];
 
+    for (let dx = -radius; dx <= radius; dx++) {
+        for (let dz = -radius; dz <= radius; dz++) {
+            if (dx * dx + dz * dz > (radius + 0.25) ** 2) continue;
+            keys.push(`${centerX + dx},${centerZ + dz}`);
+        }
+    }
+
+    return keys;
+}
+
+async function waitForInitialChunkNeighborhood(timeoutMs = 32000) {
+    const started = performance.now();
+    const wanted = getInitialChunkKeys(2);
+    const required = Math.min(13, wanted.length);
+    let bestLoaded = 0;
+
+    while (performance.now() - started < timeoutMs) {
+        const loaded = scene.userData.loadedTerrainChunks instanceof Set
+            ? scene.userData.loadedTerrainChunks
+            : new Set();
+
+        let ready = 0;
+        for (const key of wanted) {
+            if (loaded.has(key)) ready += 1;
+        }
+        bestLoaded = Math.max(bestLoaded, ready);
+
+        const ratio = Math.min(1, ready / Math.max(1, required));
+        window.ProjectMinecraftLoader?.setProgress?.(80 + ratio * 10);
+        window.ProjectMinecraftLoader?.setText?.(
+            'PREPARANDO REGIÃO',
+            `${ready}/${required} CHUNKS PRÓXIMOS`
+        );
+
+        if (ready >= required) return true;
+        await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+
+    return bestLoaded > 0;
+}
+
+async function warmInitialRenderer() {
     try {
-        await waitForBlockTexturesReady(20000);
+        if (typeof renderer.compileAsync === 'function') {
+            await renderer.compileAsync(scene, camera);
+        }
+        else if (typeof renderer.compile === 'function') {
+            renderer.compile(scene, camera);
+        }
     }
     catch {}
+}
+
+async function waitForInitialAssets() {
+    const tasks = [];
+
+    tasks.push(
+        Promise.resolve()
+            .then(() => waitForBlockTexturesReady(24000))
+            .catch(() => null)
+    );
+
+    if (document.fonts?.ready) {
+        tasks.push(
+            Promise.race([
+                document.fonts.ready.catch?.(() => null) || document.fonts.ready,
+                new Promise(resolve => setTimeout(resolve, 6000))
+            ])
+        );
+    }
+
+    await Promise.all(tasks);
+}
+
+(async () => {
+    window.ProjectMinecraftLoader?.show?.(
+        'CARREGANDO ASSETS',
+        initialGameMode === 'creative' ? 'PREPARANDO INVENTÁRIO CRIATIVO' : 'PREPARANDO MUNDO'
+    );
+    window.ProjectMinecraftLoader?.setProgress?.(70);
+
+    await waitForInitialAssets();
+
+    window.ProjectMinecraftLoader?.setText?.(
+        'CARREGANDO CHUNKS',
+        'PREPARANDO A ÁREA AO REDOR DO JOGADOR'
+    );
+    window.ProjectMinecraftLoader?.setProgress?.(80);
+
+    await waitForInitialChunkNeighborhood(32000);
+
+    window.ProjectMinecraftLoader?.setText?.(
+        'PREPARANDO GRÁFICOS',
+        'COMPILANDO MATERIAIS E ILUMINAÇÃO'
+    );
+    window.ProjectMinecraftLoader?.setProgress?.(92);
+
+    await warmInitialRenderer();
 
     window.ProjectMinecraftLoader?.setText?.(
         'RENDERIZANDO MUNDO',
-        'AGUARDANDO PRIMEIRO FRAME JOGÁVEL'
+        'AGUARDANDO FRAMES ESTÁVEIS'
     );
-    window.ProjectMinecraftLoader?.setProgress?.(88);
+    window.ProjectMinecraftLoader?.setProgress?.(96);
 
-    await waitForPlayableFirstFrame(20000);
+    await waitForPlayableFirstFrame(24000);
+
+    // Evita um flash de loading instantâneo em máquinas muito rápidas. A tela
+    // continua ligada ao carregamento real; este piso apenas dá tempo para a
+    // transição visual terminar de forma limpa.
+    const minimumGameplayLoadingMs = 1750;
+    const elapsed = performance.now() - gameplayLoadingStartedAt;
+    if (elapsed < minimumGameplayLoadingMs) {
+        await new Promise(resolve => setTimeout(resolve, minimumGameplayLoadingMs - elapsed));
+    }
 
     window.ProjectMinecraftLoader?.setText?.(
         'MUNDO PRONTO',
@@ -1630,7 +1733,7 @@ async function waitForPlayableFirstFrame(timeoutMs = 20000) {
     );
     window.ProjectMinecraftLoader?.setProgress?.(100);
 
-    window.ProjectMinecraftLoader?.hide?.();
+    window.ProjectMinecraftLoader?.hide?.({ minVisibleMs: 1750 });
 })();
 
 window.addEventListener(

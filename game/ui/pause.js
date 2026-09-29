@@ -255,14 +255,11 @@ pauseMenu.innerHTML = `
                     <span class="pause-status-dot"></span>
 
                     <span>
-                        SINGLEPERSONAGEM
+                        SINGLEPLAYER
                     </span>
 
                 </div>
 
-                <span class="pause-esc-hint">
-                    ESC — VOLTAR AO JOGO
-                </span>
 
             </div>
 

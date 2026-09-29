@@ -4726,3 +4726,156 @@ body.journey-open #pause-menu {
     #pause-content.pause-modern { width:calc(100vw - 32px); height:calc(100vh - 32px); }
     .pause-brand-logo { width:min(285px,75%); }
 }
+
+
+/* ==================================================================
+   PAUSE SUBSCREENS — AAA GOLD THEME
+   Finaliza Configurações/Vídeo que antes ainda usavam o tema azul antigo.
+   ================================================================== */
+.settings-screen {
+    --pause-gold: #e8b96e;
+    --pause-gold-bright: #ffd58c;
+    --pause-ivory: #f4ead7;
+    background:
+        radial-gradient(circle at 70% 34%, rgba(232,185,110,.065), transparent 32%),
+        linear-gradient(105deg, rgba(1,3,5,.91), rgba(3,5,7,.67) 60%, rgba(1,3,5,.84));
+    backdrop-filter: blur(8px) brightness(.50) saturate(.74);
+    -webkit-backdrop-filter: blur(8px) brightness(.50) saturate(.74);
+}
+.settings-screen::before {
+    content: "";
+    position: absolute;
+    inset: 14px;
+    border: 1px solid rgba(232,185,110,.17);
+    pointer-events: none;
+}
+.settings-content,
+.video-content {
+    position: relative;
+    width: min(760px, calc(100vw - 64px));
+    max-width: calc(100vw - 64px);
+    max-height: min(760px, calc(100vh - 64px));
+    padding: clamp(20px, 3vw, 30px);
+    gap: 9px;
+    border: 1px solid rgba(232,185,110,.34);
+    border-radius: 0;
+    background:
+        linear-gradient(145deg, rgba(10,12,14,.975), rgba(3,5,7,.955));
+    box-shadow: 0 34px 100px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,213,140,.045);
+    scrollbar-color: rgba(232,185,110,.35) transparent;
+}
+.settings-content::after,
+.video-content::after {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border: 1px solid rgba(232,185,110,.075);
+    pointer-events: none;
+}
+.settings-content h1,
+.video-content h1 {
+    color: var(--pause-ivory);
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(25px, 3vw, 36px);
+    font-weight: 400;
+    letter-spacing: 1.3px;
+    text-shadow: 0 5px 22px rgba(0,0,0,.7);
+}
+.settings-content button,
+.video-content button,
+.setting-button {
+    min-height: 46px;
+    border: 1px solid rgba(232,185,110,.14) !important;
+    border-radius: 0 !important;
+    background: linear-gradient(90deg, rgba(8,10,12,.80), rgba(7,9,11,.48)) !important;
+    color: rgba(244,234,215,.82) !important;
+    box-shadow: none !important;
+}
+.settings-content button:hover,
+.settings-content button:focus-visible,
+.video-content button:hover,
+.video-content button:focus-visible {
+    transform: translateX(3px) !important;
+    border-color: rgba(255,213,140,.55) !important;
+    background: linear-gradient(90deg, rgba(83,53,20,.48), rgba(8,10,12,.52)) !important;
+    color: #fff7e8 !important;
+}
+.setting-label {
+    color: rgba(244,234,215,.58) !important;
+}
+.setting-label span:last-child {
+    color: var(--pause-gold-bright) !important;
+}
+.slider-setting input[type="range"] {
+    height: 4px;
+    background: rgba(232,185,110,.13) !important;
+    accent-color: #d9a85c;
+}
+.slider-setting input[type="range"]::-webkit-slider-thumb {
+    width: 15px;
+    height: 15px;
+    border: 1px solid rgba(255,225,166,.85);
+    border-radius: 50%;
+    background: #e8b96e;
+    box-shadow: 0 0 12px rgba(255,213,140,.30);
+}
+.slider-setting input[type="range"]::-moz-range-thumb {
+    width: 15px;
+    height: 15px;
+    border: 1px solid rgba(255,225,166,.85);
+    border-radius: 50%;
+    background: #e8b96e;
+}
+#options-done-button,
+#video-done-button {
+    border-color: rgba(232,185,110,.48) !important;
+    background: linear-gradient(90deg, rgba(102,66,23,.60), rgba(34,24,13,.76)) !important;
+}
+
+/* Pause layout remains readable from notebook resolutions down to mobile. */
+.pause-brand-logo {
+    width: clamp(180px, 26vw, 330px);
+    max-width: 82%;
+    max-height: clamp(46px, 9vh, 88px);
+    object-fit: contain;
+    object-position: left center;
+}
+.pause-footer { justify-content: flex-start; }
+.pause-esc-hint { display: none !important; }
+
+@media (max-width: 980px) and (min-width: 721px) {
+    #pause-content.pause-modern {
+        width: calc(100vw - 36px);
+        height: calc(100vh - 36px);
+        grid-template-columns: minmax(0, 1fr) minmax(270px, .70fr);
+    }
+    .pause-left { padding: 22px; }
+    .pause-brand { margin-bottom: 18px; }
+    .pause-heading { margin-bottom: 17px; }
+    .pause-action { min-height: 52px; }
+}
+@media (max-width: 720px) {
+    #pause-content.pause-modern {
+        width: calc(100vw - 20px);
+        height: calc(100vh - 20px);
+        grid-template-columns: 1fr;
+        overflow-y: auto;
+    }
+    .pause-left { min-height: 0; padding: 20px 18px; }
+    .pause-player-panel { display: none; }
+    .pause-brand-logo { width: min(230px, 72vw); max-height: 62px; }
+    .pause-action { min-height: 51px; }
+    .settings-content,
+    .video-content { width: calc(100vw - 20px); max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); grid-template-columns: 1fr; }
+}
+@media (max-height: 690px) and (min-width: 721px) {
+    #pause-content.pause-modern { height: calc(100vh - 22px); }
+    .pause-brand { margin-bottom: 10px; min-height: 34px; }
+    .pause-brand-logo { max-height: 50px; width: clamp(180px, 20vw, 250px); }
+    .pause-heading { margin-bottom: 10px; }
+    .pause-heading h1 { font-size: 29px; }
+    .pause-heading p { margin-top: 4px; }
+    .pause-actions { gap: 4px; }
+    .pause-action { min-height: 45px; padding-block: 5px; }
+    .pause-player-info { min-height: 60px; }
+}

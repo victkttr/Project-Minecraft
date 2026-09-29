@@ -569,3 +569,85 @@ kbd { display:inline-grid; place-items:center; min-width:24px; height:22px; padd
     .brand-logo { width: 160px; }
     .hero-logo { width: min(100%, 430px); }
 }
+
+
+/* ================================================================
+   RESPONSIVE AAA SHELL — 2026-09 refinement
+   Mantém a logo e o menu proporcionais sem criar rodapé técnico.
+   ================================================================ */
+.aaa-shell {
+    grid-template-rows: clamp(62px, 8.4vh, 78px) 1fr;
+}
+.aaa-header {
+    grid-template-columns: minmax(140px, .72fr) minmax(360px, 1.45fr) minmax(150px, .65fr);
+    gap: clamp(10px, 1.6vw, 26px);
+}
+.brand-mark {
+    min-width: 0;
+    width: clamp(132px, 14.5vw, 238px);
+    max-width: 100%;
+}
+.brand-logo {
+    width: 100%;
+    max-height: clamp(34px, 5.4vh, 52px);
+    object-fit: contain;
+    object-position: left center;
+}
+.hero-logo-title {
+    width: clamp(285px, 34vw, 510px);
+    max-width: 100%;
+    margin: clamp(5px, 1vh, 10px) 0 clamp(8px, 1.2vh, 12px) !important;
+}
+.hero-logo {
+    width: 100%;
+    max-height: clamp(72px, 14vh, 126px);
+    object-fit: contain;
+    object-position: left center;
+}
+.home-content {
+    min-height: 0;
+}
+.hero-copy {
+    min-width: 0;
+}
+.hero-menu {
+    max-height: min(52vh, 470px);
+}
+.hero-action {
+    min-height: 44px;
+    height: clamp(45px, 6.4vh, 56px);
+}
+
+@media (max-width: 1180px) {
+    .aaa-header { grid-template-columns: minmax(145px,.62fr) minmax(320px,1.35fr) minmax(140px,.55fr); padding-inline: 24px; }
+    .topnav-button { padding-inline: 9px; font-size: 7px; }
+    .brand-mark { width: clamp(142px, 16vw, 200px); }
+    .hero-logo-title { width: clamp(300px, 39vw, 455px); }
+}
+
+@media (max-width: 920px) {
+    .aaa-header { grid-template-columns: minmax(140px,1fr) auto; }
+    .aaa-topnav { display: none; }
+    .brand-mark { width: clamp(145px, 28vw, 205px); }
+    .profile-button { min-width: 0; max-width: 180px; }
+    .home-content { grid-template-columns: minmax(0,1fr) minmax(245px,300px); gap: 20px; }
+    .hero-logo-title { width: min(100%, 410px); }
+}
+
+@media (max-width: 760px) {
+    .aaa-shell { grid-template-rows: 64px minmax(calc(100dvh - 64px), auto); }
+    .brand-mark { width: clamp(132px, 42vw, 180px); }
+    .brand-logo { max-height: 40px; }
+    .hero-logo-title { width: min(92vw, 390px); }
+    .hero-logo { max-height: 98px; }
+    .hero-menu { max-height: none; }
+}
+
+@media (max-height: 760px) and (min-width: 761px) {
+    .hero-overline { font-size: 6px; }
+    .hero-logo-title { width: clamp(270px, 30vw, 410px); }
+    .hero-logo { max-height: 86px; }
+    .hero-copy > p { margin: 8px 0 12px; font-size: 12px; line-height: 1.42; }
+    .hero-action { height: 43px; min-height: 43px; }
+    .hero-menu { gap: 3px; }
+}

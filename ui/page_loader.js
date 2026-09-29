@@ -1,7 +1,9 @@
 (() => {
     if (window.ProjectMinecraftLoader) return;
 
-    const manualLoading = Boolean(window.PROJECT_MINECRAFT_MANUAL_LOADING);
+    const isGamePage = /\/game\/game(?:\.html)?\/?$/i.test(window.location.pathname);
+    const manualLoading = Boolean(window.PROJECT_MINECRAFT_MANUAL_LOADING) || isGamePage;
+    const minimumVisibleMs = isGamePage ? 1500 : 720;
     const tips = [
         'Grandes mundos começam com um único bloco.',
         'Explore além do horizonte: cada bioma guarda uma nova história.',
@@ -18,6 +20,8 @@
     let navigating = false;
     let progress = 0;
     let progressTimer = null;
+    let visibleSince = performance.now();
+    let hideTimer = null;
 
     function installStyles() {
         if (document.getElementById('project-minecraft-loader-style')) return;
@@ -36,7 +40,7 @@
         overlay.innerHTML = `
             <video class="pm-loader-video" autoplay muted loop playsinline preload="metadata">
                 <!-- WALLPAPER: TELA DE CARREGAMENTO -->
-                <source src="/assets/video/enchanted.mp4" type="video/mp4">
+                <source src="/assets/video/forest.mp4" type="video/mp4">
             </video>
             <div class="pm-loader-background-overlay"></div>
             <div class="pm-loader-frame" aria-hidden="true"></div>
@@ -59,7 +63,6 @@
                     <strong class="pm-loader-percent">0%</strong>
                 </div>
             </div>
-            <div class="pm-loader-bottomline"><span>EXPLORE</span><i>◆</i><span>CONSTRUA</span><i>◆</i><span>DESCUBRA</span></div>
         `;
         document.documentElement.appendChild(overlay);
         titleElement = overlay.querySelector('.pm-loader-title-text');
@@ -102,22 +105,36 @@
         createOverlay();
         setText(title, subtitle);
         if (tipElement) tipElement.textContent = tips[Math.floor(Math.random() * tips.length)];
+        clearTimeout(hideTimer);
+        if (overlay.classList.contains('pm-loader-hidden')) visibleSince = performance.now();
         overlay.classList.remove('pm-loader-hidden');
         startProgress();
     }
 
-    function hide() {
+    function hide(options = {}) {
         if (!overlay) return;
         clearInterval(progressTimer);
         setProgress(100);
-        window.setTimeout(() => overlay.classList.add('pm-loader-hidden'), 170);
+
+        const requestedMinimum = Number(options?.minVisibleMs);
+        const dwell = Number.isFinite(requestedMinimum)
+            ? Math.max(0, requestedMinimum)
+            : minimumVisibleMs;
+        const elapsed = performance.now() - visibleSince;
+        const remaining = Math.max(0, dwell - elapsed);
+
+        clearTimeout(hideTimer);
+        hideTimer = window.setTimeout(
+            () => overlay.classList.add('pm-loader-hidden'),
+            remaining + 260
+        );
     }
 
     function navigate(url, options = {}) {
         if (!url || navigating) return;
         navigating = true;
         show(options.title || 'CARREGANDO MUNDO', options.subtitle || '');
-        const delay = Number.isFinite(options.delay) ? Math.max(250, options.delay) : 520;
+        const delay = Number.isFinite(options.delay) ? Math.max(400, options.delay) : 680;
         requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => window.location.assign(url), delay)));
     }
 
