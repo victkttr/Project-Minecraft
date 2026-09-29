@@ -651,3 +651,30 @@ kbd { display:inline-grid; place-items:center; min-width:24px; height:22px; padd
     .hero-action { height: 43px; min-height: 43px; }
     .hero-menu { gap: 3px; }
 }
+
+
+/* ================================================================
+   HEADER CLEANUP + CRAFT BLAST — 2026-09
+   A logo principal continua apenas no hero; o topo fica mais limpo.
+   ================================================================ */
+.brand-spacer {
+    min-width: 0;
+    width: 1px;
+    height: 1px;
+}
+.profile-button .pm-profile-online,
+.profile-button .online-dot {
+    display: none !important;
+}
+.aaa-header {
+    grid-template-columns: minmax(120px, 1fr) auto minmax(150px, 1fr);
+}
+@media (max-width: 920px) {
+    .aaa-header { grid-template-columns: 1fr auto; }
+    .brand-spacer { display: none; }
+}
+@media (max-height: 760px) and (min-width: 761px) {
+    .hero-action { height: 40px; min-height: 40px; }
+    .action-copy strong { font-size: 14px; }
+    .hero-menu { gap: 2px; }
+}

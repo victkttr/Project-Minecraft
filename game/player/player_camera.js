@@ -1597,7 +1597,7 @@ export function createPlayerCamera({
         const baseFOV =
             Number(
                 settings.fov ??
-                40
+                60
             );
 
         const sprinting =

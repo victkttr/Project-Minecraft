@@ -12,6 +12,10 @@ import {
     disposePlayerModel
 } from '../player/player_model.js';
 
+import {
+    drawCurrentPlayerHead
+} from '../../ui/player_profile.js';
+
 let paused =
     false;
 
@@ -248,20 +252,7 @@ pauseMenu.innerHTML = `
 
             </div>
 
-            <div class="pause-footer">
-
-                <div class="pause-version">
-
-                    <span class="pause-status-dot"></span>
-
-                    <span>
-                        SINGLEPLAYER
-                    </span>
-
-                </div>
-
-
-            </div>
+            <div class="pause-footer" aria-hidden="true"></div>
 
         </section>
 
@@ -273,9 +264,7 @@ pauseMenu.innerHTML = `
                     PERSONAGEM
                 </span>
 
-                <span class="pause-player-online">
-                    ONLINE
-                </span>
+
 
             </div>
 
@@ -300,11 +289,13 @@ pauseMenu.innerHTML = `
 
             <div class="pause-player-info">
 
-                <div class="pause-avatar-state">
-
-                    <span></span>
-
-                </div>
+                <canvas
+                    id="pause-player-head"
+                    class="pause-player-head"
+                    width="48"
+                    height="48"
+                    aria-label="Foto de perfil do jogador"
+                ></canvas>
 
                 <div class="pause-player-text">
 
@@ -346,6 +337,11 @@ const menuButton =
 const pausePlayerName =
     document.getElementById(
         'pause-player-name'
+    );
+
+const pausePlayerHead =
+    document.getElementById(
+        'pause-player-head'
     );
 
 const pausePlayerPreview =
@@ -518,10 +514,12 @@ const vsyncButton =
         'vsync-button'
     );
 
+const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60Migrated';
+
 const DEFAULT_SETTINGS = {
 
     fov:
-        40,
+        60,
 
     musicVolume:
         35,
@@ -604,13 +602,31 @@ function loadSettings() {
 
         }
 
+        const parsedSaved =
+            JSON.parse(
+                saved
+            ) || {};
+
+        if (
+            Number(parsedSaved.fov) === 40 &&
+            localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1'
+        ) {
+            parsedSaved.fov = 60;
+            localStorage.setItem(
+                'minecraftSettings',
+                JSON.stringify(parsedSaved)
+            );
+            localStorage.setItem(
+                FOV_60_MIGRATION_KEY,
+                '1'
+            );
+        }
+
         const loaded = {
 
             ...DEFAULT_SETTINGS,
 
-            ...JSON.parse(
-                saved
-            )
+            ...parsedSaved
 
         };
 
@@ -790,6 +806,18 @@ function updatePlayerIdentity() {
 
         pausePlayerName.textContent =
             getPlayerUsername();
+
+    }
+
+    if (
+        pausePlayerHead
+    ) {
+
+        drawCurrentPlayerHead(
+            pausePlayerHead
+        ).catch(
+            () => {}
+        );
 
     }
 

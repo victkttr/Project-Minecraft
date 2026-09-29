@@ -5,9 +5,10 @@ import { ACHIEVEMENTS, JOURNEY_TRACKS, getLevelState } from '../game/progression
 
 const SETTINGS_KEY = 'minecraftSettings';
 const PROGRESSION_PREFIX = 'projectMinecraft.progression.v1.';
+const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60Migrated';
 
 const DEFAULT_SETTINGS = {
-    fov: 40,
+    fov: 60,
     musicVolume: 35,
     soundVolume: 100,
     sensitivity: 50,
@@ -144,6 +145,10 @@ function runHomeAction(action) {
     }
     if (action === 'multiplayer') {
         navigateWithLoader('../sandbox/index.html?screen=multiplayer', 'ABRINDO MULTIPLAYER');
+        return;
+    }
+    if (action === 'craft-blast') {
+        navigateWithLoader('../craft_blast/index.html', 'ABRINDO CRAFT BLAST');
     }
 }
 
@@ -212,8 +217,13 @@ function renderJourney() {
 
 function loadSettings() {
     try {
-        const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-        return { ...DEFAULT_SETTINGS, ...(raw || {}) };
+        const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {};
+        if (Number(raw.fov) === 40 && localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1') {
+            raw.fov = 60;
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(raw));
+            localStorage.setItem(FOV_60_MIGRATION_KEY, '1');
+        }
+        return { ...DEFAULT_SETTINGS, ...raw };
     }
     catch {
         return { ...DEFAULT_SETTINGS };
