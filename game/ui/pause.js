@@ -39,6 +39,8 @@ function pointerUnlockBelongsToUi() {
     return Boolean(
         document.body.classList.contains('pause-open') ||
         document.body.classList.contains('inventory-open') ||
+        document.body.classList.contains('world-map-open') ||
+        document.body.classList.contains('journey-open') ||
         document.body.classList.contains('game-chat-open') ||
         document.body.classList.contains('multiplayer-chat-open') ||
         document.body.classList.contains('player-dead') ||
@@ -514,8 +516,9 @@ const vsyncButton =
         'vsync-button'
     );
 
-const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60DefaultV2';
+const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60DefaultV3';
 const AA_OFF_MIGRATION_KEY = 'projectMinecraft.settings.aaOffMigrated';
+const RENDER_40_MIGRATION_KEY = 'projectMinecraft.settings.render40DefaultV1';
 
 const DEFAULT_SETTINGS = {
 
@@ -535,7 +538,7 @@ const DEFAULT_SETTINGS = {
         'Fancy',
 
     renderDistance:
-        12,
+        40,
 
     brightness:
         50,
@@ -608,15 +611,20 @@ function loadSettings() {
                 saved
             ) || {};
 
-        if (
-            [40, 75].includes(Number(parsedSaved.fov)) &&
-            localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1'
-        ) {
-            parsedSaved.fov = 60;
-            localStorage.setItem(
-                FOV_60_MIGRATION_KEY,
-                '1'
-            );
+        if (localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1') {
+            const legacyFov = Number(parsedSaved.fov);
+            if (!Number.isFinite(legacyFov) || [40, 75].includes(legacyFov)) {
+                parsedSaved.fov = 60;
+            }
+            localStorage.setItem(FOV_60_MIGRATION_KEY, '1');
+        }
+
+        if (localStorage.getItem(RENDER_40_MIGRATION_KEY) !== '1') {
+            const legacyRenderDistance = Number(parsedSaved.renderDistance);
+            if (!Number.isFinite(legacyRenderDistance) || legacyRenderDistance === 12) {
+                parsedSaved.renderDistance = 40;
+            }
+            localStorage.setItem(RENDER_40_MIGRATION_KEY, '1');
         }
 
         // A partir desta versão o jogo inicia com AA desligado.
@@ -2323,6 +2331,18 @@ window.addEventListener(
 
         if (document.body.classList.contains('player-dead')) {
             event.preventDefault();
+            return;
+        }
+
+        // Qualquer GUI de gameplay tem prioridade sobre o pause. O primeiro
+        // Escape deve fechar inventário/mapa/Journey; somente o próximo Escape
+        // abre o menu de pausa. Isto também evita a corrida entre listeners de
+        // keydown quando o inventário foi registrado depois do pause.
+        if (
+            document.body.classList.contains('inventory-open') ||
+            document.body.classList.contains('world-map-open') ||
+            document.body.classList.contains('journey-open')
+        ) {
             return;
         }
 

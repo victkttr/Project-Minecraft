@@ -840,7 +840,7 @@ scene.userData
     };
 
 let renderDistanceBlocks =
-    48;
+    160;
 
 let shadowRefreshInterval =
     0.28;
@@ -1156,7 +1156,7 @@ function applyPerformanceSettings() {
     const requestedDistance =
         Number(
             settings.renderDistance ??
-            12
+            40
         );
 
     const safeDistance =
@@ -1164,7 +1164,7 @@ function applyPerformanceSettings() {
             requestedDistance
         )
             ? requestedDistance
-            : 12;
+            : 40;
 
     const newDistance =
         THREE.MathUtils.clamp(
@@ -1741,8 +1741,8 @@ function getInitialChunkKeys(radius = 2) {
 
 async function waitForInitialChunkNeighborhood(timeoutMs = 32000) {
     const started = performance.now();
-    const wanted = getInitialChunkKeys(2);
-    const required = Math.min(13, wanted.length);
+    const wanted = getInitialChunkKeys(3);
+    const required = Math.min(21, wanted.length);
     let bestLoaded = 0;
 
     while (performance.now() - started < timeoutMs) {
@@ -1839,7 +1839,7 @@ async function waitForInitialAssets() {
     // Evita um flash de loading instantâneo em máquinas muito rápidas. A tela
     // continua ligada ao carregamento real; este piso apenas dá tempo para a
     // transição visual terminar de forma limpa.
-    const minimumGameplayLoadingMs = 1750;
+    const minimumGameplayLoadingMs = 2800;
     const elapsed = performance.now() - gameplayLoadingStartedAt;
     if (elapsed < minimumGameplayLoadingMs) {
         await new Promise(resolve => setTimeout(resolve, minimumGameplayLoadingMs - elapsed));
@@ -1851,7 +1851,7 @@ async function waitForInitialAssets() {
     );
     window.ProjectMinecraftLoader?.setProgress?.(100);
 
-    window.ProjectMinecraftLoader?.hide?.({ minVisibleMs: 1750 });
+    window.ProjectMinecraftLoader?.hide?.({ minVisibleMs: 2800 });
 })();
 
 window.addEventListener(

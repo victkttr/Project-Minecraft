@@ -434,6 +434,7 @@ shaped('honeycomb_block', 1, ['HH', 'HH'], { H: 'honeycomb' });
 shaped('dried_kelp_block', 1, ['KKK', 'KKK', 'KKK'], { K: 'dried_kelp' });
 shaped('melon', 1, ['MMM', 'MMM', 'MMM'], { M: 'melon_slice' });
 shaped('hay_block', 1, ['WWW', 'WWW', 'WWW'], { W: 'wheat' });
+oneToOne('wheat', 'hay_block', 9);
 shaped('slime_block', 1, ['SSS', 'SSS', 'SSS'], { S: 'slime_ball' });
 shaped('bone_block', 1, ['BBB', 'BBB', 'BBB'], { B: 'bone_meal' });
 

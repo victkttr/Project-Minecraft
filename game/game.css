@@ -3243,7 +3243,12 @@ body.game-chat-open #hud {
 }
 
 #mc-inventory-root[data-panel="inventory"] .mc-inventory-header {
-    top: 158px;
+    /* Minecraft-style inventory title moved above the 2x2 crafting area. */
+    top: 18px;
+    left: 194px;
+    right: auto;
+    width: 132px;
+    text-align: left;
 }
 
 #mc-mode-label {

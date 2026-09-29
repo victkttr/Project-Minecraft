@@ -5,8 +5,9 @@ import { ACHIEVEMENTS, JOURNEY_TRACKS, getLevelState } from '../game/progression
 
 const SETTINGS_KEY = 'minecraftSettings';
 const PROGRESSION_PREFIX = 'projectMinecraft.progression.v1.';
-const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60DefaultV2';
+const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60DefaultV3';
 const AA_OFF_MIGRATION_KEY = 'projectMinecraft.settings.aaOffMigrated';
+const RENDER_40_MIGRATION_KEY = 'projectMinecraft.settings.render40DefaultV1';
 
 const DEFAULT_SETTINGS = {
     fov: 60,
@@ -14,7 +15,7 @@ const DEFAULT_SETTINGS = {
     soundVolume: 100,
     sensitivity: 50,
     graphics: 'Fancy',
-    renderDistance: 12,
+    renderDistance: 40,
     brightness: 50,
     clouds: true,
     stars: true,
@@ -224,9 +225,16 @@ function loadSettings() {
     try {
         const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {};
 
-        if ([40, 75].includes(Number(raw.fov)) && localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1') {
-            raw.fov = 60;
+        if (localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1') {
+            const legacyFov = Number(raw.fov);
+            if (!Number.isFinite(legacyFov) || [40, 75].includes(legacyFov)) raw.fov = 60;
             localStorage.setItem(FOV_60_MIGRATION_KEY, '1');
+        }
+
+        if (localStorage.getItem(RENDER_40_MIGRATION_KEY) !== '1') {
+            const legacyRenderDistance = Number(raw.renderDistance);
+            if (!Number.isFinite(legacyRenderDistance) || legacyRenderDistance === 12) raw.renderDistance = 40;
+            localStorage.setItem(RENDER_40_MIGRATION_KEY, '1');
         }
 
         if (
@@ -240,7 +248,7 @@ function loadSettings() {
         const settings = { ...DEFAULT_SETTINGS, ...raw };
         settings.fov = Math.max(30, Math.min(120, Number(settings.fov) || 60));
         { const value = Number(settings.sensitivity); settings.sensitivity = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 50)); }
-        settings.renderDistance = Math.max(4, Math.min(50, Math.round(Number(settings.renderDistance) || 12)));
+        settings.renderDistance = Math.max(4, Math.min(50, Math.round(Number(settings.renderDistance) || 40)));
         { const value = Number(settings.brightness); settings.brightness = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 50))); }
         { const value = Number(settings.musicVolume); settings.musicVolume = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 35))); }
         { const value = Number(settings.soundVolume); settings.soundVolume = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 100))); }

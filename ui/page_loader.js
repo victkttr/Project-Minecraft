@@ -3,7 +3,7 @@
 
     const isGamePage = /\/game\/game(?:\.html)?\/?$/i.test(window.location.pathname);
     const manualLoading = Boolean(window.PROJECT_MINECRAFT_MANUAL_LOADING) || isGamePage;
-    const minimumVisibleMs = isGamePage ? 1500 : 720;
+    const minimumVisibleMs = isGamePage ? 2600 : 720;
     const tips = [
         'Grandes mundos começam com um único bloco.',
         'Explore além do horizonte: cada bioma guarda uma nova história.',

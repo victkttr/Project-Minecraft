@@ -93,6 +93,101 @@ function getDropType(blockType) {
     return type;
 }
 
+
+function randomHarvestCount(min, max) {
+    const low = Math.ceil(Number(min) || 0);
+    const high = Math.max(low, Math.floor(Number(max) || low));
+    return low + Math.floor(Math.random() * (high - low + 1));
+}
+
+// Crop loot follows the useful vanilla behaviour: immature crops return their
+// planting item, while mature crops return both produce and seeds (when the
+// crop has a separate seed item). Keeping this here also prevents internal
+// stage block ids such as `wheat_stage7` from ever becoming inventory drops.
+function getCropHarvestDrops(blockType) {
+    const type = String(blockType || '').toLowerCase();
+    let match = type.match(/^wheat_stage(\d+)$/);
+    if (match) {
+        return Number(match[1]) >= 7
+            ? [
+                { type: 'wheat', count: 1 },
+                { type: 'wheat_seeds', count: randomHarvestCount(1, 3) }
+            ]
+            : [{ type: 'wheat_seeds', count: 1 }];
+    }
+
+    match = type.match(/^beetroots_stage(\d+)$/);
+    if (match) {
+        return Number(match[1]) >= 3
+            ? [
+                { type: 'beetroot', count: 1 },
+                { type: 'beetroot_seeds', count: randomHarvestCount(1, 4) }
+            ]
+            : [{ type: 'beetroot_seeds', count: 1 }];
+    }
+
+    match = type.match(/^carrots_stage(\d+)$/);
+    if (match) {
+        return [{
+            type: 'carrot',
+            count: Number(match[1]) >= 3 ? randomHarvestCount(2, 5) : 1
+        }];
+    }
+
+    match = type.match(/^potatoes_stage(\d+)$/);
+    if (match) {
+        const mature = Number(match[1]) >= 3;
+        const drops = [{
+            type: 'potato',
+            count: mature ? randomHarvestCount(2, 5) : 1
+        }];
+        if (mature && Math.random() < 0.02) {
+            drops.push({ type: 'poisonous_potato', count: 1 });
+        }
+        return drops;
+    }
+
+    match = type.match(/^nether_wart_stage(\d+)$/);
+    if (match) {
+        return [{
+            type: 'nether_wart',
+            count: Number(match[1]) >= 2 ? randomHarvestCount(2, 4) : 1
+        }];
+    }
+
+    match = type.match(/^cocoa_stage(\d+)$/);
+    if (match) {
+        return [{
+            type: 'cocoa_beans',
+            count: Number(match[1]) >= 2 ? 3 : 1
+        }];
+    }
+
+    match = type.match(/^sweet_berry_bush_stage(\d+)$/);
+    if (match) {
+        const stage = Number(match[1]);
+        return [{
+            type: 'sweet_berries',
+            count: stage >= 3 ? randomHarvestCount(2, 3) : stage >= 2 ? randomHarvestCount(1, 2) : 1
+        }];
+    }
+
+    if (type === 'melon_stem' || type === 'attached_melon_stem') {
+        return [{ type: 'melon_seeds', count: randomHarvestCount(1, 3) }];
+    }
+    if (type === 'pumpkin_stem' || type === 'attached_pumpkin_stem') {
+        return [{ type: 'pumpkin_seeds', count: randomHarvestCount(1, 3) }];
+    }
+    if (type === 'torchflower_crop_stage0') {
+        return [{ type: 'torchflower_seeds', count: 1 }];
+    }
+    if (type === 'torchflower_crop_stage1') {
+        return [{ type: 'torchflower', count: 1 }];
+    }
+
+    return null;
+}
+
 export function setupBlockSystem(
     renderer,
     camera,
@@ -528,9 +623,22 @@ export function setupBlockSystem(
         }
 
         if (shouldDrop && inventory) {
-            const held = inventory.getSelectedStack?.()?.type || null;
-            if (isCorrectToolForDrops(blockType, held)) {
-                inventory.spawnDrop(getDropType(blockType), block.position.clone(), 1);
+            const cropDrops = getCropHarvestDrops(blockType);
+            if (cropDrops) {
+                for (const drop of cropDrops) {
+                    if (!drop?.type || !(drop.count > 0)) continue;
+                    inventory.spawnDrop(
+                        drop.type,
+                        block.position.clone(),
+                        drop.count
+                    );
+                }
+            }
+            else {
+                const held = inventory.getSelectedStack?.()?.type || null;
+                if (isCorrectToolForDrops(blockType, held)) {
+                    inventory.spawnDrop(getDropType(blockType), block.position.clone(), 1);
+                }
             }
         }
         scene.userData.requestShadowUpdate?.();
