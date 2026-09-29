@@ -128,6 +128,13 @@ export function createInventoryPlayerPreview() {
         void initialize();
     }
 
+    function unmount() {
+        active = false;
+        canvas.classList.remove('active');
+        if (canvas.parentElement) canvas.remove();
+        mountedHost = null;
+    }
+
     function setActive(value) {
         active = Boolean(value);
         canvas.classList.toggle('active', active);
@@ -209,6 +216,7 @@ export function createInventoryPlayerPreview() {
     return {
         canvas,
         mount,
+        unmount,
         setActive,
         setPointer,
         setEquipment,

@@ -139,6 +139,41 @@ export function getBlockTintType(
     return null;
 }
 
+// Neutral item/hand tint used when a biome-specific block is shown outside
+// the world (inventory, dropped item or held item). The world renderer keeps
+// using the local biome tint; item representations use a stable Minecraft-like
+// default so leaves/grass never appear as raw gray tint masks.
+export function getDefaultBlockItemTint(
+    blockType,
+    texturePath = ''
+) {
+    const normalized = String(blockType || '').toLowerCase();
+    const tintType = getBlockTintType(normalized);
+
+    if (tintType === 'foliage') {
+        return 0x62a84a;
+    }
+
+    if (tintType === 'grass') {
+        // Grass-block side textures already contain dirt and an overlay. Only
+        // tint its top mask; crossed grass/fern sprites are fully tintable.
+        if (
+            normalized === 'grass_block' &&
+            texturePath &&
+            !String(texturePath).includes('grass_block_top')
+        ) {
+            return null;
+        }
+        return 0x7fb238;
+    }
+
+    if (tintType === 'water') {
+        return 0x3f76e4;
+    }
+
+    return null;
+}
+
 export function isBlockLiquid(
     blockType
 ) {
@@ -500,7 +535,45 @@ export function getToolMiningSpeed(blockType, heldItem) {
     return 1;
 }
 
+function isInstantBreakVegetation(blockType) {
+    const t = String(blockType || '').toLowerCase();
+    if (!t) return false;
+
+    if (t.includes('leaves')) return true;
+    if (/(?:^|_)(?:wheat|carrots|potatoes|beetroots)_stage\d+$/.test(t)) return true;
+    if (/^(?:nether_wart|sweet_berry_bush|cocoa)_stage\d+$/.test(t)) return true;
+    if (/^(?:melon|pumpkin)_stem(?:_attached)?$/.test(t)) return true;
+
+    return (
+        t.includes('sapling') ||
+        t.includes('flower') ||
+        t.includes('tulip') ||
+        t.includes('orchid') ||
+        t.includes('dandelion') ||
+        t.includes('allium') ||
+        t.includes('bluet') ||
+        t.includes('daisy') ||
+        t.includes('cornflower') ||
+        t.includes('wither_rose') ||
+        t.includes('torchflower') ||
+        t.includes('petals') ||
+        t === 'short_grass' ||
+        t === 'tall_grass' ||
+        t === 'fern' ||
+        t === 'large_fern' ||
+        t === 'dead_bush' ||
+        t.includes('vine') ||
+        t.includes('lichen') ||
+        t.includes('roots') ||
+        t.includes('sprouts') ||
+        t === 'sugar_cane' ||
+        t === 'seagrass' ||
+        t === 'tall_seagrass'
+    );
+}
+
 export function getMiningTimeSeconds(blockType, heldItem) {
+    if (isInstantBreakVegetation(blockType)) return 0.05;
     const hardness = getBlockHardness(blockType);
     if (!Number.isFinite(hardness)) return Infinity;
     if (hardness <= 0) return 0.05; // 1 tick mínimo do jogo.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { BLOCK_REGISTRY } from '../blocks/block_registry.js';
+import { getDefaultBlockItemTint } from '../blocks/block_properties.js';
 import { getTorchTextureCrop } from '../blocks/block_models.js';
 import { resolveItemIconPath } from '../items/item_icons.js';
 import {
@@ -101,9 +102,10 @@ function isFlatBlockType(type) {
     return FLAT_BLOCK_PATTERNS.some(pattern => pattern.test(id));
 }
 
-function createSpriteMaterial(path, firstPerson) {
+function createSpriteMaterial(path, firstPerson, tintColor = null) {
     return new THREE.MeshBasicMaterial({
         map: getTexture(path),
+        color: Number.isFinite(tintColor) ? tintColor : 0xffffff,
         transparent: true,
         alphaTest: 0.10,
         side: THREE.DoubleSide,
@@ -123,11 +125,11 @@ function createGeneratedItemVisual(path, firstPerson) {
     );
 }
 
-function createCrossBlockVisual(path, firstPerson) {
+function createCrossBlockVisual(path, firstPerson, type = '') {
     if (!path) return null;
     const group = new THREE.Group();
-    const first = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), createSpriteMaterial(path, firstPerson));
-    const second = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), createSpriteMaterial(path, firstPerson));
+    const first = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), createSpriteMaterial(path, firstPerson, getDefaultBlockItemTint(type, path)));
+    const second = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), createSpriteMaterial(path, firstPerson, getDefaultBlockItemTint(type, path)));
     first.rotation.y = Math.PI / 4;
     second.rotation.y = -Math.PI / 4;
     group.add(first, second);
@@ -167,12 +169,13 @@ function createBlockVisual(type, firstPerson) {
     }
 
     if (isFlatBlockType(type)) {
-        return createCrossBlockVisual(getBlockSpritePath(type), firstPerson);
+        return createCrossBlockVisual(getBlockSpritePath(type), firstPerson, type);
     }
 
     const order = [faces.right, faces.left, faces.top, faces.bottom, faces.front, faces.back];
     const materials = order.map(path => new THREE.MeshStandardMaterial({
         map: getTexture(path),
+        color: getDefaultBlockItemTint(type, path) ?? 0xffffff,
         transparent: true,
         alphaTest: 0.08,
         roughness: 0.9,

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BLOCK_REGISTRY } from '../blocks/block_registry.js';
+import { getDefaultBlockItemTint } from '../blocks/block_properties.js';
 import {
     getRepresentativeBlockTexture,
     isTorchBlock,
@@ -218,7 +219,7 @@ function loadBlockIconImage(path) {
     return promise;
 }
 
-function drawAffineFace(context, image, p0, p1, p3) {
+function drawAffineFace(context, image, p0, p1, p3, tintColor = null) {
     if (!image) return;
 
     const width =
@@ -271,6 +272,16 @@ function drawAffineFace(context, image, p0, p1, p3) {
         width,
         height
     );
+
+    if (Number.isFinite(tintColor)) {
+        const hex = `#${Number(tintColor).toString(16).padStart(6, '0')}`;
+        context.globalCompositeOperation = 'multiply';
+        context.fillStyle = hex;
+        context.fillRect(0, 0, width, height);
+        context.globalCompositeOperation = 'destination-in';
+        context.drawImage(image, 0, 0, width, height, 0, 0, width, height);
+        context.globalCompositeOperation = 'source-over';
+    }
 
     context.restore();
 }
@@ -381,7 +392,8 @@ async function buildBlockIconData(type) {
             leftImage || rightImage || topImage,
             leftFace[0],
             leftFace[1],
-            leftFace[3]
+            leftFace[3],
+            getDefaultBlockItemTint(type, faces.left)
         );
 
         shadeFace(
@@ -395,7 +407,8 @@ async function buildBlockIconData(type) {
             rightImage || leftImage || topImage,
             rightFace[0],
             rightFace[1],
-            rightFace[3]
+            rightFace[3],
+            getDefaultBlockItemTint(type, faces.right)
         );
 
         shadeFace(
@@ -409,7 +422,8 @@ async function buildBlockIconData(type) {
             topImage || rightImage || leftImage,
             topFace[0],
             topFace[1],
-            topFace[3]
+            topFace[3],
+            getDefaultBlockItemTint(type, faces.top)
         );
 
         const dataUrl =
@@ -431,6 +445,38 @@ async function buildBlockIconData(type) {
     finally {
         blockIconBuildCache.delete(type);
     }
+}
+
+const flatTintDataCache = new Map();
+
+async function buildTintedFlatIconData(type, path) {
+    const tint = getDefaultBlockItemTint(type, path);
+    if (!Number.isFinite(tint) || !path) return null;
+
+    const key = `${type}|${path}|${tint}`;
+    if (flatTintDataCache.has(key)) return flatTintDataCache.get(key);
+
+    const image = await loadBlockIconImage(path);
+    if (!image) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth || image.width || 16;
+    canvas.height = image.naturalHeight || image.height || 16;
+    const context = canvas.getContext('2d', { alpha: true });
+    if (!context) return null;
+
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.globalCompositeOperation = 'multiply';
+    context.fillStyle = `#${Number(tint).toString(16).padStart(6, '0')}`;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.globalCompositeOperation = 'destination-in';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.globalCompositeOperation = 'source-over';
+
+    const dataUrl = canvas.toDataURL('image/png');
+    flatTintDataCache.set(key, dataUrl);
+    return dataUrl;
 }
 
 function createBlockItemImage(type) {
@@ -525,11 +571,18 @@ function createItemImage(type) {
 
             img.loading = 'lazy';
             img.decoding = 'async';
-            img.src =
+            const spritePath =
                 getRepresentativeBlockTexture(
                     BLOCK_REGISTRY[type]
                 ) ||
                 '/textures/block/stone.png';
+
+            img.src = spritePath;
+            buildTintedFlatIconData(type, spritePath)
+                .then(dataUrl => {
+                    if (dataUrl) img.src = dataUrl;
+                })
+                .catch(() => {});
 
             return img;
         }
@@ -1848,6 +1901,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         }
 
         playerPreview.setActive(false);
+        playerPreview.unmount?.();
     }
 
     function renderCreative() {
@@ -2129,8 +2183,15 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
     function spawnDrop(type, position, count = 1, immediatePickup = false) {
         if (!type || !position || (mode === 'creative' && !immediatePickup)) return null;
 
+        const dropPath =
+            resolveItemIconPath(type) ||
+            getBlockIcon(type) ||
+            '/textures/block/stone.png';
+        const dropTint = getDefaultBlockItemTint(type, dropPath);
+
         const material = new THREE.SpriteMaterial({
             map: getTexture(type),
+            color: Number.isFinite(dropTint) ? dropTint : 0xffffff,
             transparent: true,
             alphaTest: 0.05,
             depthWrite: false

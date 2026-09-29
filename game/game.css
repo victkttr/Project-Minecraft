@@ -3664,6 +3664,17 @@ body.game-chat-open #hud {
     display: none !important;
 }
 
+/* WebGL canvases can remain in a compositor layer for a frame after their
+   parent tab changes. Detach in JS and force hidden preview hosts to never
+   paint over creative catalog categories. */
+.mc-player-preview-host[hidden],
+#mc-creative-player-preview-host[hidden],
+.mc-creative-inventory-view[hidden] .mc-player-preview-canvas {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+}
+
 .mc-player-preview-host-creative {
     left: 146px;
     top: 12px;
