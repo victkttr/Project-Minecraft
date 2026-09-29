@@ -4994,3 +4994,38 @@ body.journey-open #pause-menu {
 .mc-player-preview-canvas.webgl-context-lost {
     opacity: 0;
 }
+
+/* Creative inventory state isolation.
+   The character preview and catalog must never coexist. Chromium can retain a
+   WebGL canvas compositor layer for a frame, so we enforce the mode from the
+   inventory root as well as the hidden attributes used by JS. */
+#mc-inventory-root[data-creative-view="catalog"] #mc-creative-inventory-view,
+#mc-inventory-root[data-creative-view="catalog"] #mc-creative-player-preview-host,
+#mc-inventory-root[data-creative-view="catalog"] .mc-player-preview-canvas {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+#mc-inventory-root[data-creative-view="catalog"] #mc-creative-catalog {
+    display: grid !important;
+}
+
+#mc-inventory-root[data-creative-view="catalog"] #mc-creative-hotbar {
+    display: grid !important;
+}
+
+#mc-inventory-root[data-creative-view="catalog"] .mc-creative-toolbar {
+    display: flex !important;
+}
+
+#mc-inventory-root[data-creative-view="inventory"] #mc-creative-catalog,
+#mc-inventory-root[data-creative-view="inventory"] #mc-creative-hotbar,
+#mc-inventory-root[data-creative-view="inventory"] .mc-creative-toolbar {
+    display: none !important;
+}
+
+#mc-inventory-root[data-creative-view="inventory"] #mc-creative-inventory-view {
+    display: block !important;
+}

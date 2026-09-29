@@ -1889,19 +1889,61 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         const survivalInventory = inventoryOpen && !showingCreative && currentPanel === 'inventory';
 
         if (creativeInventoryTab) {
+            creativePlayerPreviewHost.hidden = false;
+            creativePlayerPreviewHost.style.display = 'block';
             playerPreview.mount(creativePlayerPreviewHost);
             playerPreview.setActive(true);
             return;
         }
 
-        if (survivalInventory) {
-            playerPreview.mount(playerPreviewHost);
-            playerPreview.setActive(true);
-            return;
-        }
-
+        // Always detach the preview BEFORE showing any creative catalog. This
+        // prevents a stale WebGL compositor layer from leaking over item tabs.
         playerPreview.setActive(false);
         playerPreview.unmount?.();
+        creativePlayerPreviewHost.hidden = true;
+        creativePlayerPreviewHost.style.display = 'none';
+        creativePlayerPreviewHost.replaceChildren();
+
+        if (survivalInventory) {
+            playerPreviewHost.hidden = false;
+            playerPreviewHost.style.display = 'block';
+            playerPreview.mount(playerPreviewHost);
+            playerPreview.setActive(true);
+        }
+        else {
+            playerPreviewHost.hidden = true;
+            playerPreviewHost.style.display = 'none';
+            playerPreviewHost.replaceChildren();
+        }
+    }
+
+    function setCreativeViewMode(inventoryTab) {
+        root.dataset.creativeView = inventoryTab ? 'inventory' : 'catalog';
+
+        creativeInventoryView.hidden = !inventoryTab;
+        creativeInventoryView.style.display = inventoryTab ? 'block' : 'none';
+
+        creativePlayerPreviewHost.hidden = !inventoryTab;
+        creativePlayerPreviewHost.style.display = inventoryTab ? 'block' : 'none';
+
+        creativeCatalogEl.hidden = inventoryTab;
+        creativeCatalogEl.style.display = inventoryTab ? 'none' : 'grid';
+
+        creativeHotbar.hidden = inventoryTab;
+        creativeHotbar.style.display = inventoryTab ? 'none' : 'grid';
+
+        const toolbar = creativeTitle.closest('.mc-creative-toolbar');
+        if (toolbar) {
+            toolbar.hidden = inventoryTab;
+            toolbar.style.display = inventoryTab ? 'none' : 'flex';
+        }
+
+        if (!inventoryTab) {
+            // Do this synchronously before catalog DOM is rebuilt.
+            playerPreview.setActive(false);
+            playerPreview.unmount?.();
+            creativePlayerPreviewHost.replaceChildren();
+        }
     }
 
     function renderCreative() {
@@ -1930,11 +1972,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
             creativeTabs.appendChild(createCreativeTab(category));
         }
 
-        creativeInventoryView.hidden = !inventoryTab;
-        creativePlayerPreviewHost.hidden = !inventoryTab;
-        creativeCatalogEl.hidden = inventoryTab;
-        creativeHotbar.hidden = inventoryTab;
-        creativeTitle.closest('.mc-creative-toolbar').hidden = inventoryTab;
+        setCreativeViewMode(inventoryTab);
 
         if (inventoryTab) {
             renderCreativeInventoryView();
@@ -2068,6 +2106,7 @@ export function setupInventorySystem({ scene, player, renderer, blockMap, gameMo
         cursorCreativeSpawned = false;
         updateCursor();
         root.classList.remove('open', 'creative-inventory');
+        delete root.dataset.creativeView;
         document.body.classList.remove('inventory-open');
         currentPanel = null;
         currentContainerKey = null;

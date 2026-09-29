@@ -122,6 +122,9 @@ export function createInventoryPlayerPreview() {
     function mount(host) {
         if (!host || disposed) return;
         mountedHost = host;
+        canvas.hidden = false;
+        canvas.style.display = 'block';
+        canvas.style.visibility = 'visible';
         if (canvas.parentElement !== host) {
             host.replaceChildren(canvas);
         }
@@ -131,6 +134,13 @@ export function createInventoryPlayerPreview() {
     function unmount() {
         active = false;
         canvas.classList.remove('active');
+        // Explicitly hide the WebGL canvas before detaching it. Chromium can
+        // otherwise keep the last compositor frame alive for a moment while
+        // switching creative tabs, which makes the player preview appear on
+        // top of the item catalog.
+        canvas.hidden = true;
+        canvas.style.display = 'none';
+        canvas.style.visibility = 'hidden';
         if (canvas.parentElement) canvas.remove();
         mountedHost = null;
     }
@@ -138,7 +148,15 @@ export function createInventoryPlayerPreview() {
     function setActive(value) {
         active = Boolean(value);
         canvas.classList.toggle('active', active);
-        if (active) renderNow();
+        if (active) {
+            canvas.hidden = false;
+            canvas.style.display = 'block';
+            canvas.style.visibility = 'visible';
+            renderNow();
+        }
+        else {
+            canvas.style.visibility = 'hidden';
+        }
     }
 
     function setPointer(clientX, clientY) {
