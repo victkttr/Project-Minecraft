@@ -19,6 +19,7 @@ let playerModel = null;
 
 let animationFrame = null;
 let resizeObserver = null;
+let rendererContextLost = false;
 
 const clock =
     new THREE.Clock();
@@ -85,7 +86,7 @@ function createRenderer(
     result.setPixelRatio(
         Math.min(
             window.devicePixelRatio || 1,
-            1.5
+            1.25
         )
     );
 
@@ -108,6 +109,20 @@ function createRenderer(
 
     result.shadowMap.type =
         THREE.PCFSoftShadowMap;
+
+    canvas.addEventListener('webglcontextlost', event => {
+        event.preventDefault();
+        rendererContextLost = true;
+        canvas.closest('#avatar-stage')?.classList.add('webgl-context-lost');
+        console.warn('[Avatar] WebGL context lost.');
+    }, false);
+
+    canvas.addEventListener('webglcontextrestored', () => {
+        rendererContextLost = false;
+        canvas.closest('#avatar-stage')?.classList.remove('webgl-context-lost');
+        resizeRenderer();
+        console.info('[Avatar] WebGL context restored.');
+    }, false);
 
     return result;
 
@@ -531,10 +546,12 @@ function animate() {
 
     }
 
-    renderer?.render(
-        scene,
-        camera
-    );
+    if (!rendererContextLost) {
+        renderer?.render(
+            scene,
+            camera
+        );
+    }
 
 }
 

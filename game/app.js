@@ -250,6 +250,10 @@ renderer.shadowMap.autoUpdate =
 renderer.shadowMap.needsUpdate =
     true;
 
+renderer.domElement.classList.add(
+    'game-renderer-canvas'
+);
+
 document.body.appendChild(
     renderer.domElement
 );
@@ -865,6 +869,116 @@ let adaptiveResolutionTimer =
 let smoothedFrameMs =
     16.6;
 
+// -------------------------------------------------------------------------
+// WebGL context resilience
+// -------------------------------------------------------------------------
+// Chromium displays a white "sad canvas" when the GPU process/context is
+// lost or WebGL becomes temporarily unavailable.  The game previously had no
+// user-facing recovery state, so the HUD survived while every WebGL surface
+// appeared as a white rectangle.  Three.js restores its own GL state; here we
+// pause expensive world work, refresh the post stack after restoration and
+// provide a safe reload fallback if the browser cannot recover the GPU.
+let webglContextLost = false;
+let webglRecoveryTimer = null;
+
+const webglRecoveryOverlay = document.createElement('div');
+webglRecoveryOverlay.id = 'webgl-recovery-overlay';
+webglRecoveryOverlay.innerHTML = `
+    <div class="webgl-recovery-card">
+        <strong>RESTAURANDO RENDERIZAÇÃO</strong>
+        <span>A GPU está reiniciando o mundo. Seus dados continuam salvos.</span>
+        <button type="button" hidden>RECARREGAR JOGO</button>
+    </div>
+`;
+document.body.appendChild(webglRecoveryOverlay);
+
+const webglReloadButton = webglRecoveryOverlay.querySelector('button');
+webglReloadButton?.addEventListener('click', () => {
+    window.location.reload();
+});
+
+function recordGraphicsEvent(kind) {
+    try {
+        const previous = JSON.parse(
+            localStorage.getItem('projectMinecraft.graphics.diagnostics') || '{}'
+        ) || {};
+        const next = {
+            ...previous,
+            [kind]: new Date().toISOString(),
+            contextLossCount:
+                kind === 'lastContextLost'
+                    ? (Number(previous.contextLossCount) || 0) + 1
+                    : Number(previous.contextLossCount) || 0
+        };
+        localStorage.setItem(
+            'projectMinecraft.graphics.diagnostics',
+            JSON.stringify(next)
+        );
+        window.__pmGraphicsDiagnostics = next;
+    }
+    catch {
+        // Diagnostics must never affect gameplay.
+    }
+}
+
+renderer.domElement.addEventListener(
+    'webglcontextlost',
+    event => {
+        event.preventDefault();
+        webglContextLost = true;
+        scene.userData.webglContextLost = true;
+        document.body.classList.add('webgl-context-lost');
+        webglRecoveryOverlay.classList.add('visible');
+        if (webglReloadButton) webglReloadButton.hidden = true;
+        clearTimeout(webglRecoveryTimer);
+        webglRecoveryTimer = window.setTimeout(() => {
+            if (webglContextLost && webglReloadButton) {
+                webglReloadButton.hidden = false;
+            }
+        }, 4500);
+        recordGraphicsEvent('lastContextLost');
+        console.warn('[Graphics] WebGL context lost; aguardando restauração da GPU.');
+    },
+    false
+);
+
+renderer.domElement.addEventListener(
+    'webglcontextrestored',
+    () => {
+        webglContextLost = false;
+        scene.userData.webglContextLost = false;
+        clearTimeout(webglRecoveryTimer);
+
+        // Re-sync canvas/composer dimensions and the expensive resources that
+        // depend on the restored context.  Three.js re-creates textures and
+        // buffers lazily after its own context-restored handler runs.
+        renderer.setSize(
+            Math.max(1, window.innerWidth),
+            Math.max(1, window.innerHeight),
+            false
+        );
+        applyCurrentPixelRatio(currentRenderPixelRatio);
+        graphicsPipeline.resize(
+            Math.max(1, window.innerWidth),
+            Math.max(1, window.innerHeight)
+        );
+        renderer.shadowMap.needsUpdate = true;
+        scene.userData.requestShadowUpdate?.();
+        scene.userData.requestLocalLightRefresh?.();
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.body.classList.remove('webgl-context-lost');
+                webglRecoveryOverlay.classList.remove('visible');
+            });
+        });
+
+        recordGraphicsEvent('lastContextRestored');
+        console.info('[Graphics] WebGL context restored.');
+    },
+    false
+);
+
 function applyCurrentPixelRatio(nextPixelRatio) {
     const safe =
         THREE.MathUtils.clamp(
@@ -1376,6 +1490,10 @@ function animate() {
     multiplayerSystem?.update?.(
         delta
     );
+
+    if (webglContextLost) {
+        return;
+    }
 
     itemActionSystem?.update?.(
         delta,

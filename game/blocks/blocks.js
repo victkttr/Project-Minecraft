@@ -6,6 +6,7 @@ import {
     addRuntimeBlock,
     removeRuntimeBlock,
     rebuildAffectedBlockChunks,
+    rebuildAffectedBlockChunksForPositions,
     getVisibleBlockRenderMeshes
 } from '../world/world_generator.js';
 
@@ -46,9 +47,12 @@ const TNT_GRAVITY = 16;
 // spread across frames so chopping a large tree never rebuilds a whole canopy
 // in one frame.
 const LEAF_SUPPORT_DISTANCE = 6;
-const LEAF_SCAN_RADIUS = 7;
-const LEAF_DECAY_INTERVAL = 0.055;
-const LEAF_DECAY_PER_TICK = 2;
+const LEAF_SCAN_RADIUS = 6;
+// Leaf removals are grouped into a small batch.  Rebuilding an instanced
+// chunk is much more expensive than deleting a voxel from the block map, so
+// one rebuild per batch is dramatically smoother than one rebuild per leaf.
+const LEAF_DECAY_INTERVAL = 0.12;
+const LEAF_DECAY_PER_TICK = 4;
 
 const PATHABLE_BLOCKS = new Set([
     'grass_block',
@@ -442,24 +446,65 @@ export function setupBlockSystem(
         if (leafDecayAccumulator < LEAF_DECAY_INTERVAL || leafDecayQueue.size === 0) return;
         leafDecayAccumulator %= LEAF_DECAY_INTERVAL;
 
-        let processed = 0;
+        const dueEntries = [];
         for (const [key, entry] of leafDecayQueue) {
-            if (processed >= LEAF_DECAY_PER_TICK) break;
+            if (dueEntries.length >= LEAF_DECAY_PER_TICK) break;
             if (entry.due > leafDecayClock) continue;
             leafDecayQueue.delete(key);
+            dueEntries.push([key, entry]);
+        }
 
+        if (dueEntries.length === 0) return;
+
+        const removedPositions = [];
+        let changed = false;
+
+        for (const [key, entry] of dueEntries) {
             const block = scene.userData.blockMap?.get(key);
             if (!block || !isLeafBlock(block.userData?.blockType)) continue;
             if (leafHasLogSupport(entry.x, entry.y, entry.z)) continue;
 
-            removeBlock(
-                { block, blockKey: key },
-                false,
-                entry.emitAction,
-                { sound: false }
-            );
-            processed++;
+            const blockType = block.userData.blockType;
+            const x = block.position.x;
+            const y = block.position.y;
+            const z = block.position.z;
+
+            // Do not call removeBlock() here.  That helper rebuilds the
+            // instanced chunk immediately, which used to happen once for
+            // every single leaf and caused the visible hitch when a canopy
+            // started decaying.  Remove voxels first and rebuild once below.
+            if (!removeRuntimeBlock(scene, blocks, block)) continue;
+
+            updateNeighbors(block);
+            notifyFluidChange(x, y, z, {
+                previousType: blockType,
+                blockType: null
+            });
+
+            removedPositions.push({ x, y, z });
+            changed = true;
+
+            if (entry.emitAction && onBlockAction) {
+                onBlockAction({
+                    type: 'remove',
+                    x,
+                    y,
+                    z,
+                    previousType: blockType
+                });
+            }
         }
+
+        if (!changed) return;
+
+        rebuildAffectedBlockChunksForPositions(
+            scene,
+            removedPositions
+        );
+
+        // One lighting/shadow refresh for the whole decay batch.
+        scene.userData.requestShadowUpdate?.();
+        scene.userData.requestLocalLightRefresh?.();
     }
 
     function removeBlock(hit, shouldDrop = true, emitAction = true, { sound = true } = {}) {

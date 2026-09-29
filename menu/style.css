@@ -729,3 +729,22 @@ kbd { display:inline-grid; place-items:center; min-width:24px; height:22px; padd
 @media (max-width: 430px) {
     .skin-grid { grid-template-columns: 1fr; }
 }
+
+
+/* WebGL avatar recovery: keep the site usable if Chromium resets the GPU. */
+#avatar-stage.webgl-context-lost {
+    position: relative;
+}
+#avatar-stage.webgl-context-lost::after {
+    content: "RESTAURANDO PERSONAGEM…";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(3,5,7,.72);
+    color: rgba(232,185,110,.76);
+    font-size: 8px;
+    letter-spacing: 1.5px;
+    pointer-events: none;
+}
+#avatar-stage.webgl-context-lost canvas { opacity: 0; }

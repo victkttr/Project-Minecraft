@@ -866,6 +866,9 @@ let previewLastHeight =
 let previewStartTime =
     performance.now();
 
+let previewContextLost =
+    false;
+
 async function createPausePlayerPreview() {
 
     if (
@@ -934,7 +937,13 @@ async function createPausePlayerPreview() {
                             false,
 
                         powerPreference:
-                            'low-power'
+                            'default',
+
+                        stencil:
+                            false,
+
+                        depth:
+                            true
 
                     });
 
@@ -945,7 +954,7 @@ async function createPausePlayerPreview() {
                         window.devicePixelRatio ||
                         1,
 
-                        1.5
+                        1
 
                     )
 
@@ -967,6 +976,32 @@ async function createPausePlayerPreview() {
                     .add(
                         'pause-preview-canvas'
                     );
+
+                previewRenderer.domElement.addEventListener(
+                    'webglcontextlost',
+                    event => {
+                        event.preventDefault();
+                        previewContextLost = true;
+                        pausePlayerPreview?.classList.add(
+                            'preview-context-lost'
+                        );
+                    },
+                    false
+                );
+
+                previewRenderer.domElement.addEventListener(
+                    'webglcontextrestored',
+                    () => {
+                        previewContextLost = false;
+                        pausePlayerPreview?.classList.remove(
+                            'preview-context-lost'
+                        );
+                        previewLastWidth = 0;
+                        previewLastHeight = 0;
+                        resizePausePreview();
+                    },
+                    false
+                );
 
                 pausePlayerPreview.innerHTML =
                     '';
@@ -1182,6 +1217,7 @@ function renderPausePreview(
     resizePausePreview();
 
     if (
+        !previewContextLost &&
         previewModel &&
         previewRenderer &&
         previewScene &&
@@ -2396,10 +2432,15 @@ export function setupPause(
         document.pointerLockElement ===
         renderer?.domElement;
 
-    // O Sandbox sempre inicia com o enquadramento definido pelo projeto.
-    // O jogador ainda pode alterar o FOV durante a sessão pelo menu de vídeo.
+    // Preserve the shared menu/pause setting. The default is 60, but an
+    // explicit player choice must never be overwritten when the pause system
+    // starts.
     settings.fov =
-        40;
+        THREE.MathUtils.clamp(
+            Number(settings.fov) || DEFAULT_SETTINGS.fov,
+            30,
+            120
+        );
 
     paused = false;
     document.body.classList.remove('pause-open');
@@ -2419,10 +2460,10 @@ export function setupPause(
 
     updatePlayerIdentity();
 
-    createPausePlayerPreview()
-        .catch(
-            () => {}
-        );
+    // The 3D pause preview is intentionally lazy. Creating a second WebGL
+    // context during game boot increases GPU pressure and was one of the
+    // conditions that could lead Chromium/Edge to show its white 'sad canvas'.
+    // It is created only when the player actually opens the pause menu.
 
 }
 

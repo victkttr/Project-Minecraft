@@ -32,6 +32,7 @@ export function createInventoryPlayerPreview() {
     let currentPitch = 0;
     let initialized = false;
     let disposed = false;
+    let contextLost = false;
     let previewEquipment = normalizeEquipment(null);
     let armorSystem = null;
 
@@ -43,7 +44,7 @@ export function createInventoryPlayerPreview() {
             canvas,
             alpha: true,
             antialias: false,
-            powerPreference: 'low-power',
+            powerPreference: 'default',
             stencil: false,
             depth: true
         });
@@ -54,6 +55,18 @@ export function createInventoryPlayerPreview() {
         previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
         previewRenderer.toneMappingExposure = 1.05;
         previewRenderer.setClearColor(0x000000, 0);
+
+        previewRenderer.domElement.addEventListener('webglcontextlost', event => {
+            event.preventDefault();
+            contextLost = true;
+            canvas.classList.add('webgl-context-lost');
+        }, false);
+
+        previewRenderer.domElement.addEventListener('webglcontextrestored', () => {
+            contextLost = false;
+            canvas.classList.remove('webgl-context-lost');
+            renderNow();
+        }, false);
 
         previewScene = new THREE.Scene();
 
@@ -118,11 +131,6 @@ export function createInventoryPlayerPreview() {
     function setActive(value) {
         active = Boolean(value);
         canvas.classList.toggle('active', active);
-        // Keep the preview renderer from bleeding over the creative catalog
-        // after changing tabs. The canvas is explicitly hidden whenever the
-        // inventory-player tab is not active.
-        canvas.hidden = !active;
-        canvas.style.display = active ? '' : 'none';
         if (active) renderNow();
     }
 
@@ -141,7 +149,7 @@ export function createInventoryPlayerPreview() {
     }
 
     function renderNow() {
-        if (!previewRenderer || !previewScene || !previewCamera || !previewModel || !active) return;
+        if (contextLost || !previewRenderer || !previewScene || !previewCamera || !previewModel || !active) return;
         previewRenderer.render(previewScene, previewCamera);
     }
 

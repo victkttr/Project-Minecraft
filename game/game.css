@@ -4911,3 +4911,70 @@ body.journey-open #pause-menu {
 .pause-player-header {
     justify-content: flex-start !important;
 }
+
+
+/* ==================================================================
+   WEBGL RECOVERY / GPU CONTEXT SAFETY
+   ================================================================== */
+#webgl-recovery-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200000;
+    display: none;
+    place-items: center;
+    background: rgba(2, 4, 6, .86);
+    backdrop-filter: blur(8px) brightness(.55);
+    -webkit-backdrop-filter: blur(8px) brightness(.55);
+    color: #f4ead7;
+}
+#webgl-recovery-overlay.visible { display: grid; }
+.webgl-recovery-card {
+    width: min(470px, calc(100vw - 40px));
+    padding: 28px 30px;
+    border: 1px solid rgba(232,185,110,.38);
+    background: linear-gradient(145deg, rgba(12,14,16,.98), rgba(4,6,8,.98));
+    box-shadow: 0 30px 90px rgba(0,0,0,.62);
+    text-align: center;
+}
+.webgl-recovery-card strong {
+    display: block;
+    color: #e8b96e;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 20px;
+    letter-spacing: 1.8px;
+}
+.webgl-recovery-card span {
+    display: block;
+    margin-top: 10px;
+    color: rgba(244,234,215,.62);
+    font-size: 9px;
+    line-height: 1.6;
+}
+.webgl-recovery-card button {
+    margin-top: 20px;
+    min-width: 190px;
+    height: 38px;
+    border: 1px solid rgba(232,185,110,.45);
+    background: rgba(66,43,18,.55);
+    color: #f4ead7;
+    font: inherit;
+    font-size: 8px;
+    cursor: pointer;
+}
+
+.pause-player-preview.preview-context-lost::after {
+    content: "RESTAURANDO PERSONAGEM…";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: rgba(232,185,110,.68);
+    background: radial-gradient(circle, rgba(232,185,110,.06), transparent 55%);
+    font-size: 7px;
+    letter-spacing: 1.4px;
+    z-index: 4;
+}
+.pause-player-preview.preview-context-lost .pause-preview-canvas,
+.mc-player-preview-canvas.webgl-context-lost {
+    opacity: 0;
+}
