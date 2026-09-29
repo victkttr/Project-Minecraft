@@ -678,3 +678,54 @@ kbd { display:inline-grid; place-items:center; min-width:24px; height:22px; padd
     .action-copy strong { font-size: 14px; }
     .hero-menu { gap: 2px; }
 }
+
+/* ================================================================
+   AVATAR GALLERY — 6 cards por linha em desktop
+   ================================================================ */
+.skin-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+}
+.skin-card { min-height: 216px; }
+.skin-card-preview { height: 168px; }
+.skin-preview-canvas {
+    width: 90px;
+    height: 180px;
+    transform: translateY(10px);
+}
+.skin-card-footer { height: 48px; }
+.skin-card-footer span { font-size: 13px; }
+
+.settings-summary-card {
+    margin-top: 10px;
+    padding: 20px;
+    border: 1px solid rgba(232,185,110,.18);
+    background: linear-gradient(135deg, rgba(232,185,110,.07), rgba(4,6,8,.30));
+}
+.settings-summary-card strong {
+    display:block;
+    color: var(--aaa-gold-bright);
+    font-family: var(--aaa-font-display);
+    letter-spacing: .08em;
+    margin-bottom: 8px;
+}
+.settings-summary-card p {
+    margin:0;
+    color: rgba(244,234,215,.62);
+    line-height:1.65;
+    font-size: 9px;
+}
+.settings-summary-card code { color: var(--aaa-ivory); }
+
+@media (max-width: 1180px) {
+    .skin-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+    .skin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .skin-card { min-height: 190px; }
+    .skin-card-preview { height: 145px; }
+    .skin-preview-canvas { width: 76px; height: 152px; }
+}
+@media (max-width: 430px) {
+    .skin-grid { grid-template-columns: 1fr; }
+}

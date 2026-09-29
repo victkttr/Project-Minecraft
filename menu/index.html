@@ -12,7 +12,7 @@
 <body>
     <video class="background-video" autoplay muted loop playsinline preload="metadata">
         <!-- WALLPAPER: MENU PRINCIPAL / JOURNEY / PERSONAGEM / CONFIGURAÇÕES -->
-        <source src="/assets/video/sunset_shader.mp4" type="video/mp4">
+        <source src="/assets/video/forest.mp4" type="video/mp4">
     </video>
     <div class="background-overlay" aria-hidden="true"></div>
     <div class="ambient-grain" aria-hidden="true"></div>
@@ -168,34 +168,43 @@
 
                     <section class="settings-panel">
                         <div class="settings-group active" data-settings-panel="general">
-                            <header><span>GERAL</span><p>Preferências básicas do jogo.</p></header>
-                            <label class="setting-row select-row"><span><strong>Gráficos</strong><small>Qualidade visual padrão</small></span><select id="setting-graphics"><option>Fast</option><option>Fancy</option></select></label>
-                            <label class="setting-row slider-row"><span><strong>Campo de visão</strong><small>Amplitude da câmera</small></span><div><input id="setting-fov" type="range" min="30" max="110" step="1"><output id="setting-fov-value"></output></div></label>
-                            <label class="setting-row slider-row"><span><strong>Sensibilidade</strong><small>Velocidade da câmera</small></span><div><input id="setting-sensitivity" type="range" min="1" max="100" step="1"><output id="setting-sensitivity-value"></output></div></label>
-                            <label class="setting-row switch-row"><span><strong>VSync</strong><small>Sincronizar com o monitor</small></span><input id="setting-vsync" type="checkbox"><i></i></label>
+                            <header><span>GERAL</span><p>As mesmas preferências do menu de pausa, salvas para o jogo inteiro.</p></header>
+                            <label class="setting-row select-row"><span><strong>Gráficos</strong><small>Modo visual principal</small></span><select id="setting-graphics"><option>Fast</option><option>Fancy</option></select></label>
+                            <label class="setting-row slider-row"><span><strong>Campo de visão</strong><small>FOV inicial do jogo</small></span><div><input id="setting-fov" type="range" min="30" max="120" step="1"><output id="setting-fov-value"></output></div></label>
+                            <label class="setting-row slider-row"><span><strong>Sensibilidade</strong><small>Velocidade da câmera</small></span><div><input id="setting-sensitivity" type="range" min="0" max="100" step="1"><output id="setting-sensitivity-value"></output></div></label>
+                            <label class="setting-row switch-row"><span><strong>VSync</strong><small>Sincronizar quadros com o monitor</small></span><input id="setting-vsync" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Balanço da câmera</strong><small>Movimento visual ao caminhar</small></span><input id="setting-view-bobbing" type="checkbox"><i></i></label>
                         </div>
 
                         <div class="settings-group" data-settings-panel="graphics">
-                            <header><span>GRÁFICOS</span><p>Qualidade visual sem perder a identidade do mundo.</p></header>
+                            <header><span>GRÁFICOS</span><p>Todos os controles de vídeo disponíveis durante o jogo.</p></header>
                             <label class="setting-row slider-row"><span><strong>Distância de renderização</strong><small>Quantidade de mundo visível</small></span><div><input id="setting-render-distance" type="range" min="4" max="50" step="1"><output id="setting-render-distance-value"></output></div></label>
                             <label class="setting-row slider-row"><span><strong>Brilho</strong><small>Exposição geral da cena</small></span><div><input id="setting-brightness" type="range" min="0" max="100" step="1"><output id="setting-brightness-value"></output></div></label>
-                            <label class="setting-row select-row"><span><strong>Sombras</strong><small>Qualidade das sombras</small></span><select id="setting-shadow-quality"><option>Auto</option><option>Low</option><option>High</option><option>Ultra</option></select></label>
-                            <label class="setting-row switch-row"><span><strong>Bloom</strong><small>Brilho atmosférico</small></span><input id="setting-bloom" type="checkbox"><i></i></label>
-                            <label class="setting-row switch-row"><span><strong>Oclusão ambiente</strong><small>Profundidade nos cantos</small></span><input id="setting-ao" type="checkbox"><i></i></label>
                             <label class="setting-row switch-row"><span><strong>Nuvens</strong><small>Renderização de nuvens</small></span><input id="setting-clouds" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Estrelas</strong><small>Céu estrelado durante a noite</small></span><input id="setting-stars" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Sombras</strong><small>Sombras dinâmicas no mundo</small></span><input id="setting-shadows" type="checkbox"><i></i></label>
+                            <label class="setting-row select-row"><span><strong>Qualidade das sombras</strong><small>Resolução do mapa de sombras</small></span><select id="setting-shadow-quality"><option>Auto</option><option>Low</option><option>High</option><option>Ultra</option></select></label>
+                            <label class="setting-row switch-row"><span><strong>Oclusão ambiente</strong><small>Profundidade nas junções dos blocos</small></span><input id="setting-ao" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Bloom</strong><small>Brilho atmosférico de luzes</small></span><input id="setting-bloom" type="checkbox"><i></i></label>
+                            <label class="setting-row select-row"><span><strong>Anti-Aliasing</strong><small>Suavização de serrilhados — padrão OFF</small></span><select id="setting-anti-aliasing"><option>Off</option><option>2x</option><option>4x</option><option>8x</option><option>16x</option></select></label>
+                            <label class="setting-row select-row"><span><strong>Luzes locais</strong><small>Qualidade de tochas e outras fontes</small></span><select id="setting-local-lights"><option>Auto</option><option>Low</option><option>High</option><option>Ultra</option></select></label>
+                            <label class="setting-row switch-row"><span><strong>Clima</strong><small>Chuva e efeitos meteorológicos</small></span><input id="setting-weather" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Iluminação suave</strong><small>Transições de luz mais naturais</small></span><input id="setting-smooth-lighting" type="checkbox"><i></i></label>
+                            <label class="setting-row select-row"><span><strong>Partículas</strong><small>Densidade dos efeitos visuais</small></span><select id="setting-particles"><option>All</option><option>Decreased</option><option>Minimal</option></select></label>
                         </div>
 
                         <div class="settings-group" data-settings-panel="audio">
-                            <header><span>ÁUDIO</span><p>Equilibre música e efeitos do mundo.</p></header>
+                            <header><span>ÁUDIO</span><p>Os mesmos níveis de áudio utilizados dentro do mundo.</p></header>
                             <label class="setting-row slider-row"><span><strong>Música</strong><small>Volume da trilha sonora</small></span><div><input id="setting-music" type="range" min="0" max="100" step="1"><output id="setting-music-value"></output></div></label>
                             <label class="setting-row slider-row"><span><strong>Efeitos</strong><small>Blocos, ambiente e combate</small></span><div><input id="setting-sound" type="range" min="0" max="100" step="1"><output id="setting-sound-value"></output></div></label>
                         </div>
 
                         <div class="settings-group" data-settings-panel="interface">
-                            <header><span>INTERFACE</span><p>Elementos visuais e feedback do jogador.</p></header>
-                            <label class="setting-row switch-row"><span><strong>Partículas</strong><small>Manter efeitos visuais ativos</small></span><input id="setting-particles" type="checkbox"><i></i></label>
-                            <label class="setting-row switch-row"><span><strong>Iluminação suave</strong><small>Transições de luz mais naturais</small></span><input id="setting-smooth-lighting" type="checkbox"><i></i></label>
-                            <label class="setting-row switch-row"><span><strong>Balanço da câmera</strong><small>Movimento ao caminhar</small></span><input id="setting-view-bobbing" type="checkbox"><i></i></label>
+                            <header><span>INTERFACE</span><p>Este painel espelha as opções que afetam apresentação e feedback.</p></header>
+                            <div class="settings-summary-card">
+                                <strong>CONFIGURAÇÕES UNIFICADAS</strong>
+                                <p>Qualquer alteração feita aqui usa a mesma chave <code>minecraftSettings</code> do menu de pausa. Ao entrar no mundo, os valores já estarão aplicados.</p>
+                            </div>
                         </div>
                     </section>
 

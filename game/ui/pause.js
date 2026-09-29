@@ -514,7 +514,8 @@ const vsyncButton =
         'vsync-button'
     );
 
-const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60Migrated';
+const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60DefaultV2';
+const AA_OFF_MIGRATION_KEY = 'projectMinecraft.settings.aaOffMigrated';
 
 const DEFAULT_SETTINGS = {
 
@@ -558,7 +559,7 @@ const DEFAULT_SETTINGS = {
         true,
 
     antiAliasing:
-        '4x',
+        'Off',
 
     localLights:
         'Auto',
@@ -608,19 +609,34 @@ function loadSettings() {
             ) || {};
 
         if (
-            Number(parsedSaved.fov) === 40 &&
+            [40, 75].includes(Number(parsedSaved.fov)) &&
             localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1'
         ) {
             parsedSaved.fov = 60;
-            localStorage.setItem(
-                'minecraftSettings',
-                JSON.stringify(parsedSaved)
-            );
             localStorage.setItem(
                 FOV_60_MIGRATION_KEY,
                 '1'
             );
         }
+
+        // A partir desta versão o jogo inicia com AA desligado.
+        // A migração é executada uma única vez para instalações que ainda
+        // carregavam o antigo padrão 4x/true. Depois disso, qualquer escolha
+        // manual do jogador é preservada normalmente.
+        if (
+            localStorage.getItem(AA_OFF_MIGRATION_KEY) !== '1' &&
+            (parsedSaved.antiAliasing == null ||
+             parsedSaved.antiAliasing === true ||
+             parsedSaved.antiAliasing === '4x')
+        ) {
+            parsedSaved.antiAliasing = 'Off';
+            localStorage.setItem(AA_OFF_MIGRATION_KEY, '1');
+        }
+
+        localStorage.setItem(
+            'minecraftSettings',
+            JSON.stringify(parsedSaved)
+        );
 
         const loaded = {
 
@@ -677,7 +693,7 @@ function loadSettings() {
             loaded.antiAliasing === true
         ) {
             loaded.antiAliasing =
-                '4x';
+                'Off';
         }
         else if (
             loaded.antiAliasing === false
@@ -691,7 +707,7 @@ function loadSettings() {
             )
         ) {
             loaded.antiAliasing =
-                '4x';
+                'Off';
         }
 
         const localLightModes =

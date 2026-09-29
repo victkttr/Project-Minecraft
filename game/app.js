@@ -189,7 +189,7 @@ const gameplayLoadingStartedAt = performance.now();
 
 const camera =
     new THREE.PerspectiveCamera(
-        40,
+        60,
         window.innerWidth /
             window.innerHeight,
         0.05,

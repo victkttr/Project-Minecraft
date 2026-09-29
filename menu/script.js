@@ -5,7 +5,8 @@ import { ACHIEVEMENTS, JOURNEY_TRACKS, getLevelState } from '../game/progression
 
 const SETTINGS_KEY = 'minecraftSettings';
 const PROGRESSION_PREFIX = 'projectMinecraft.progression.v1.';
-const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60Migrated';
+const FOV_60_MIGRATION_KEY = 'projectMinecraft.settings.fov60DefaultV2';
+const AA_OFF_MIGRATION_KEY = 'projectMinecraft.settings.aaOffMigrated';
 
 const DEFAULT_SETTINGS = {
     fov: 60,
@@ -15,14 +16,18 @@ const DEFAULT_SETTINGS = {
     graphics: 'Fancy',
     renderDistance: 12,
     brightness: 50,
+    clouds: true,
+    stars: true,
     shadows: true,
     shadowQuality: 'Auto',
     ambientOcclusion: true,
     bloom: true,
-    clouds: true,
-    particles: 'All',
-    smoothLighting: true,
+    antiAliasing: 'Off',
+    localLights: 'Auto',
+    weather: true,
     viewBobbing: true,
+    smoothLighting: true,
+    particles: 'All',
     vsync: false
 };
 
@@ -218,12 +223,36 @@ function renderJourney() {
 function loadSettings() {
     try {
         const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {};
-        if (Number(raw.fov) === 40 && localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1') {
+
+        if ([40, 75].includes(Number(raw.fov)) && localStorage.getItem(FOV_60_MIGRATION_KEY) !== '1') {
             raw.fov = 60;
-            localStorage.setItem(SETTINGS_KEY, JSON.stringify(raw));
             localStorage.setItem(FOV_60_MIGRATION_KEY, '1');
         }
-        return { ...DEFAULT_SETTINGS, ...raw };
+
+        if (
+            localStorage.getItem(AA_OFF_MIGRATION_KEY) !== '1' &&
+            (raw.antiAliasing == null || raw.antiAliasing === true || raw.antiAliasing === '4x')
+        ) {
+            raw.antiAliasing = 'Off';
+            localStorage.setItem(AA_OFF_MIGRATION_KEY, '1');
+        }
+
+        const settings = { ...DEFAULT_SETTINGS, ...raw };
+        settings.fov = Math.max(30, Math.min(120, Number(settings.fov) || 60));
+        { const value = Number(settings.sensitivity); settings.sensitivity = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 50)); }
+        settings.renderDistance = Math.max(4, Math.min(50, Math.round(Number(settings.renderDistance) || 12)));
+        { const value = Number(settings.brightness); settings.brightness = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 50))); }
+        { const value = Number(settings.musicVolume); settings.musicVolume = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 35))); }
+        { const value = Number(settings.soundVolume); settings.soundVolume = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 100))); }
+
+        if (!['Fast', 'Fancy'].includes(settings.graphics)) settings.graphics = 'Fancy';
+        if (!['Auto', 'Low', 'High', 'Ultra'].includes(settings.shadowQuality)) settings.shadowQuality = 'Auto';
+        if (!['Off', '2x', '4x', '8x', '16x'].includes(settings.antiAliasing)) settings.antiAliasing = 'Off';
+        if (!['Auto', 'Low', 'High', 'Ultra'].includes(settings.localLights)) settings.localLights = 'Auto';
+        if (!['All', 'Decreased', 'Minimal'].includes(settings.particles)) settings.particles = 'All';
+
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        return settings;
     }
     catch {
         return { ...DEFAULT_SETTINGS };
@@ -232,7 +261,8 @@ function loadSettings() {
 
 function saveSettings(settings) {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    window.dispatchEvent(new CustomEvent('minecraft-settings-changed', { detail: settings }));
+    window.dispatchEvent(new CustomEvent('minecraft-settings-change', { detail: { ...settings } }));
+    window.dispatchEvent(new CustomEvent('minecraft-settings-changed', { detail: { ...settings } }));
 }
 
 function bindRange(id, key, suffix = '') {
@@ -277,39 +307,48 @@ function bindSelect(id, key) {
 function initializeSettingsControls() {
     bindSelect('setting-graphics', 'graphics');
     bindSelect('setting-shadow-quality', 'shadowQuality');
+    bindSelect('setting-anti-aliasing', 'antiAliasing');
+    bindSelect('setting-local-lights', 'localLights');
+    bindSelect('setting-particles', 'particles');
+
     bindRange('setting-fov', 'fov');
     bindRange('setting-sensitivity', 'sensitivity', '%');
     bindRange('setting-render-distance', 'renderDistance');
     bindRange('setting-brightness', 'brightness', '%');
     bindRange('setting-music', 'musicVolume', '%');
     bindRange('setting-sound', 'soundVolume', '%');
+
     bindCheckbox('setting-vsync', 'vsync');
     bindCheckbox('setting-bloom', 'bloom');
     bindCheckbox('setting-ao', 'ambientOcclusion');
     bindCheckbox('setting-clouds', 'clouds');
+    bindCheckbox('setting-stars', 'stars');
+    bindCheckbox('setting-shadows', 'shadows');
+    bindCheckbox('setting-weather', 'weather');
     bindCheckbox('setting-smooth-lighting', 'smoothLighting');
     bindCheckbox('setting-view-bobbing', 'viewBobbing');
-
-    const particles = document.getElementById('setting-particles');
-    if (particles) {
-        particles.checked = loadSettings().particles !== 'Off';
-        particles.addEventListener('change', () => {
-            const next = loadSettings();
-            next.particles = particles.checked ? 'All' : 'Off';
-            saveSettings(next);
-        });
-    }
 }
 
 function syncSettingsUi() {
     const settings = loadSettings();
     const pairs = [
-        ['setting-graphics', settings.graphics], ['setting-shadow-quality', settings.shadowQuality],
-        ['setting-fov', settings.fov], ['setting-sensitivity', settings.sensitivity],
-        ['setting-render-distance', settings.renderDistance], ['setting-brightness', settings.brightness],
-        ['setting-music', settings.musicVolume], ['setting-sound', settings.soundVolume]
+        ['setting-graphics', settings.graphics],
+        ['setting-shadow-quality', settings.shadowQuality],
+        ['setting-anti-aliasing', settings.antiAliasing],
+        ['setting-local-lights', settings.localLights],
+        ['setting-particles', settings.particles],
+        ['setting-fov', settings.fov],
+        ['setting-sensitivity', settings.sensitivity],
+        ['setting-render-distance', settings.renderDistance],
+        ['setting-brightness', settings.brightness],
+        ['setting-music', settings.musicVolume],
+        ['setting-sound', settings.soundVolume]
     ];
-    pairs.forEach(([id, value]) => { const el = document.getElementById(id); if (el) el.value = value; });
+    pairs.forEach(([id, value]) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+    });
+
     const outputs = {
         'setting-fov-value': settings.fov,
         'setting-sensitivity-value': `${settings.sensitivity}%`,
@@ -318,17 +357,26 @@ function syncSettingsUi() {
         'setting-music-value': `${settings.musicVolume}%`,
         'setting-sound-value': `${settings.soundVolume}%`
     };
-    Object.entries(outputs).forEach(([id, value]) => { const el = document.getElementById(id); if (el) el.textContent = value; });
+    Object.entries(outputs).forEach(([id, value]) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    });
+
     const checks = {
         'setting-vsync': settings.vsync,
         'setting-bloom': settings.bloom,
         'setting-ao': settings.ambientOcclusion,
         'setting-clouds': settings.clouds,
+        'setting-stars': settings.stars,
+        'setting-shadows': settings.shadows,
+        'setting-weather': settings.weather,
         'setting-smooth-lighting': settings.smoothLighting,
-        'setting-view-bobbing': settings.viewBobbing,
-        'setting-particles': settings.particles !== 'Off'
+        'setting-view-bobbing': settings.viewBobbing
     };
-    Object.entries(checks).forEach(([id, value]) => { const el = document.getElementById(id); if (el) el.checked = Boolean(value); });
+    Object.entries(checks).forEach(([id, value]) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = Boolean(value);
+    });
 }
 
 function playUiHover() {

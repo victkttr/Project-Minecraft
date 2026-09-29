@@ -41,6 +41,15 @@ const TNT_EXPLOSION_POWER = 4;
 const TNT_ENTITY_HALF_SIZE = 0.47;
 const TNT_GRAVITY = 16;
 
+// Vanilla-like leaf decay. Leaves are considered supported while they can
+// reach a log through other leaves within six steps. Decay is intentionally
+// spread across frames so chopping a large tree never rebuilds a whole canopy
+// in one frame.
+const LEAF_SUPPORT_DISTANCE = 6;
+const LEAF_SCAN_RADIUS = 7;
+const LEAF_DECAY_INTERVAL = 0.055;
+const LEAF_DECAY_PER_TICK = 2;
+
 const PATHABLE_BLOCKS = new Set([
     'grass_block',
     'dirt',
@@ -108,6 +117,9 @@ export function setupBlockSystem(
     const primedTnts = [];
     const explosionEffects = [];
     const tntGeometry = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+    const leafDecayQueue = new Map();
+    let leafDecayClock = 0;
+    let leafDecayAccumulator = 0;
 
     const selectionGeometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.012, 1.012, 1.012));
     const selectionMaterial = new THREE.LineBasicMaterial({ color: 0x050505, transparent: true, opacity: 0.95, depthTest: true });
@@ -341,6 +353,115 @@ export function setupBlockSystem(
         scene.userData.fluidSimulator?.notifyBlockChanged?.(x, y, z, details);
     }
 
+    function isTreeLog(blockType) {
+        const type = String(blockType || '').toLowerCase();
+        return type.endsWith('_log') || type.endsWith('_wood');
+    }
+
+    function isLeafBlock(blockType) {
+        return String(blockType || '').toLowerCase().includes('leaves');
+    }
+
+    function leafDecayHash(x, y, z) {
+        const value = Math.sin(x * 17.131 + y * 41.733 + z * 73.219) * 43758.5453123;
+        return value - Math.floor(value);
+    }
+
+    function scheduleLeafDecayAround(x, y, z, emitAction = true) {
+        const blockMap = scene.userData.blockMap;
+        if (!(blockMap instanceof Map)) return;
+
+        for (let dx = -LEAF_SCAN_RADIUS; dx <= LEAF_SCAN_RADIUS; dx++) {
+            for (let dy = -LEAF_SCAN_RADIUS; dy <= LEAF_SCAN_RADIUS; dy++) {
+                for (let dz = -LEAF_SCAN_RADIUS; dz <= LEAF_SCAN_RADIUS; dz++) {
+                    // Tree canopies fit naturally in a rounded search volume;
+                    // skipping far cube corners saves lookups on large trees.
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > LEAF_SCAN_RADIUS * 2) continue;
+                    const bx = x + dx;
+                    const by = y + dy;
+                    const bz = z + dz;
+                    const key = getBlockKey(bx, by, bz);
+                    const block = blockMap.get(key);
+                    if (!block || !isLeafBlock(block.userData?.blockType)) continue;
+
+                    const delay = 0.35 + leafDecayHash(bx, by, bz) * 1.85;
+                    const previous = leafDecayQueue.get(key);
+                    leafDecayQueue.set(key, {
+                        x: bx,
+                        y: by,
+                        z: bz,
+                        due: Math.min(previous?.due ?? Infinity, leafDecayClock + delay),
+                        emitAction: Boolean(previous?.emitAction || emitAction)
+                    });
+                }
+            }
+        }
+    }
+
+    function leafHasLogSupport(startX, startY, startZ) {
+        const blockMap = scene.userData.blockMap;
+        if (!(blockMap instanceof Map)) return true;
+
+        const startKey = getBlockKey(startX, startY, startZ);
+        const start = blockMap.get(startKey);
+        if (!start || !isLeafBlock(start.userData?.blockType)) return true;
+
+        const queue = [[startX, startY, startZ, 0]];
+        const visited = new Set([startKey]);
+        const directions = [
+            [1, 0, 0], [-1, 0, 0], [0, 1, 0],
+            [0, -1, 0], [0, 0, 1], [0, 0, -1]
+        ];
+
+        for (let index = 0; index < queue.length; index++) {
+            const [x, y, z, distance] = queue[index];
+            if (distance >= LEAF_SUPPORT_DISTANCE) continue;
+
+            for (const [dx, dy, dz] of directions) {
+                const nx = x + dx;
+                const ny = y + dy;
+                const nz = z + dz;
+                const key = getBlockKey(nx, ny, nz);
+                if (visited.has(key)) continue;
+                visited.add(key);
+
+                const block = blockMap.get(key);
+                const type = block?.userData?.blockType;
+                if (!block) continue;
+                if (isTreeLog(type)) return true;
+                if (isLeafBlock(type)) queue.push([nx, ny, nz, distance + 1]);
+            }
+        }
+
+        return false;
+    }
+
+    function updateLeafDecay(delta) {
+        leafDecayClock += Math.max(0, Number(delta) || 0);
+        leafDecayAccumulator += Math.max(0, Number(delta) || 0);
+        if (leafDecayAccumulator < LEAF_DECAY_INTERVAL || leafDecayQueue.size === 0) return;
+        leafDecayAccumulator %= LEAF_DECAY_INTERVAL;
+
+        let processed = 0;
+        for (const [key, entry] of leafDecayQueue) {
+            if (processed >= LEAF_DECAY_PER_TICK) break;
+            if (entry.due > leafDecayClock) continue;
+            leafDecayQueue.delete(key);
+
+            const block = scene.userData.blockMap?.get(key);
+            if (!block || !isLeafBlock(block.userData?.blockType)) continue;
+            if (leafHasLogSupport(entry.x, entry.y, entry.z)) continue;
+
+            removeBlock(
+                { block, blockKey: key },
+                false,
+                entry.emitAction,
+                { sound: false }
+            );
+            processed++;
+        }
+    }
+
     function removeBlock(hit, shouldDrop = true, emitAction = true, { sound = true } = {}) {
         if (!hit?.block) return false;
         const block = hit.block;
@@ -356,6 +477,10 @@ export function setupBlockSystem(
         updateNeighbors(block);
         rebuildAffectedBlockChunks(scene, x, z);
         notifyFluidChange(x, y, z, { previousType: blockType, blockType: null });
+
+        if (isTreeLog(blockType)) {
+            scheduleLeafDecayAround(x, y, z, emitAction);
+        }
 
         if (shouldDrop && inventory) {
             const held = inventory.getSelectedStack?.()?.type || null;
@@ -1209,6 +1334,7 @@ export function setupBlockSystem(
         const dt = Math.max(0, Number(delta) || 0);
 
         updatePrimedTnts(dt);
+        updateLeafDecay(dt);
 
         breakRepeatCooldown = Math.max(
             0,

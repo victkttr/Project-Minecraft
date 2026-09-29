@@ -291,7 +291,7 @@ export function createGraphicsPipeline({
         bloom:
             true,
         antiAliasing:
-            '4x'
+            'Off'
     };
 
     function updateMultisampling() {
