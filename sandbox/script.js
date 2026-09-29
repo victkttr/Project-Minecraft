@@ -457,4 +457,15 @@ document.addEventListener('keydown', event => {
 });
 
 renderWorlds();
-setScreen('mode');
+
+const initialScreen = new URLSearchParams(window.location.search).get('screen');
+if (initialScreen === 'single') {
+    setScreen('singleplayer');
+}
+else if (initialScreen === 'multiplayer') {
+    setScreen('multiplayer');
+    setMultiplayerPane('choice');
+}
+else {
+    setScreen('mode');
+}

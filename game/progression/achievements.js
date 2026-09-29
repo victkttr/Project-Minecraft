@@ -4,7 +4,7 @@ const ACHIEVEMENT_SOUND_PATH = '/sounds/ui/achievement.ogg';
 const ACHIEVEMENT_SOUND_FALLBACK = '/sounds/random/click.ogg';
 
 
-const ACHIEVEMENTS = Object.freeze([
+export const ACHIEVEMENTS = Object.freeze([
     {
         id: 'new_journey',
         title: 'Uma Nova Jornada',
@@ -198,7 +198,7 @@ const ACHIEVEMENTS = Object.freeze([
 
 ]);
 
-const JOURNEY_TRACKS = Object.freeze([
+export const JOURNEY_TRACKS = Object.freeze([
     {
         id: 'beginnings',
         title: 'COMEÇO DA JORNADA',
@@ -297,7 +297,7 @@ function xpForNextLevel(level) {
     return 2 * level + 7;
 }
 
-function getLevelState(totalXp) {
+export function getLevelState(totalXp) {
     let level = 0;
     let remaining = Math.max(0, Number(totalXp) || 0);
 

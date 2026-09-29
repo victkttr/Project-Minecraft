@@ -182,6 +182,7 @@ window.ProjectMinecraftLoader?.setText?.(
     'GERANDO TERRENO',
     String(worldConfig.worldName || 'NOVO MUNDO')
 );
+window.ProjectMinecraftLoader?.setProgress?.(8);
 
 const camera =
     new THREE.PerspectiveCamera(
@@ -279,6 +280,7 @@ window.ProjectMinecraftLoader?.setText?.(
     'CARREGANDO JOGADOR',
     initialGameMode === 'creative' ? 'MODO CRIATIVO' : 'MODO SURVIVAL'
 );
+window.ProjectMinecraftLoader?.setProgress?.(22);
 
 const player =
     createPlayer(
@@ -329,6 +331,7 @@ window.ProjectMinecraftLoader?.setText?.(
     'PREPARANDO CHUNK',
     'CARREGANDO A REGIÃO DO JOGADOR'
 );
+window.ProjectMinecraftLoader?.setProgress?.(38);
 
 const initialTerrain =
     getTerrainInfo(
@@ -1571,6 +1574,7 @@ window.ProjectMinecraftLoader?.setText?.(
     'FINALIZANDO MUNDO',
     initialGameMode === 'creative' ? 'MODO CRIATIVO' : 'MODO SURVIVAL'
 );
+window.ProjectMinecraftLoader?.setProgress?.(62);
 
 animate();
 
@@ -1605,6 +1609,7 @@ async function waitForPlayableFirstFrame(timeoutMs = 20000) {
         'CARREGANDO TEXTURAS',
         initialGameMode === 'creative' ? 'PREPARANDO INVENTÁRIO CRIATIVO' : 'PREPARANDO MUNDO'
     );
+    window.ProjectMinecraftLoader?.setProgress?.(72);
 
     try {
         await waitForBlockTexturesReady(20000);
@@ -1615,6 +1620,7 @@ async function waitForPlayableFirstFrame(timeoutMs = 20000) {
         'RENDERIZANDO MUNDO',
         'AGUARDANDO PRIMEIRO FRAME JOGÁVEL'
     );
+    window.ProjectMinecraftLoader?.setProgress?.(88);
 
     await waitForPlayableFirstFrame(20000);
 
@@ -1622,6 +1628,7 @@ async function waitForPlayableFirstFrame(timeoutMs = 20000) {
         'MUNDO PRONTO',
         initialGameMode === 'creative' ? 'MODO CRIATIVO' : 'MODO SURVIVAL'
     );
+    window.ProjectMinecraftLoader?.setProgress?.(100);
 
     window.ProjectMinecraftLoader?.hide?.();
 })();

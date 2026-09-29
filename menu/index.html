@@ -1,496 +1,242 @@
 <!DOCTYPE html>
-
 <html lang="pt-BR">
-
 <head>
-
     <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    >
-
-    <title>
-        Minecraft
-    </title>
-    <link
-        rel="icon"
-        type="image/png"
-        href="/assets/img/icon_128x128.png"
-    >
-
-    <link
-        rel="stylesheet"
-        href="./style.css"
-    >
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Project Minecraft</title>
+    <link rel="icon" type="image/png" href="/assets/img/icon_128x128.png">
     <link rel="stylesheet" href="/ui/theme.css">
-
-    <script
-        src="/ui/page_loader.js"
-    ></script>
-
+    <link rel="stylesheet" href="./style.css">
+    <script src="/ui/page_loader.js"></script>
 </head>
-
 <body>
-
-    <video
-        class="background-video"
-        autoplay
-        muted
-        loop
-        playsinline
-    >
-
-        <source
-            src="/assets/video/cherry.mp4"
-            type="video/mp4"
-        >
-
+    <video class="background-video" autoplay muted loop playsinline preload="metadata">
+        <source src="/assets/video/sunset_shader.mp4" type="video/mp4">
     </video>
+    <div class="background-overlay" aria-hidden="true"></div>
+    <div class="ambient-grain" aria-hidden="true"></div>
 
-    <div class="background-overlay"></div>
+    <main class="aaa-shell">
+        <header class="aaa-header">
+            <button class="brand-mark" type="button" data-page-target="home" aria-label="Início">
+                <span class="brand-kicker">PROJECT</span>
+                <strong>MINECRAFT</strong>
+                <i aria-hidden="true">◇</i>
+            </button>
 
-    <div class="hub">
-
-        <header class="topbar">
-
-            <img
-                class="minecraft-logo"
-                src="/assets/img/minecraft-logo.png"
-                alt="Minecraft"
-            >
-
-            <nav class="navigation">
-
-                <button
-                    class="nav-button active"
-                    data-page="play"
-                    type="button"
-                >
-                    JOGAR
-                </button>
-
-                <button
-                    class="nav-button"
-                    data-page="avatar"
-                    type="button"
-                >
-                    AVATAR
-                </button>
-
-                <button
-                    class="nav-button"
-                    data-page="settings"
-                    type="button"
-                >
-                    CONFIGURAÇÕES
-                </button>
-
+            <nav class="aaa-topnav" aria-label="Navegação principal">
+                <button class="topnav-button active" data-page-target="home" type="button">INÍCIO</button>
+                <button class="topnav-button" data-page-target="journey" type="button">JORNADA</button>
+                <button class="topnav-button" data-page-target="avatar" type="button">PERSONAGEM</button>
+                <button class="topnav-button" data-page-target="settings" type="button">CONFIGURAÇÕES</button>
             </nav>
 
-            <div class="profile-button">
-
+            <div class="profile-button" id="profile-button">
                 <span class="online-dot"></span>
-
-                <span>
-                    PLAYER
-                </span>
-
+                <span data-player-username>PLAYER</span>
             </div>
-
         </header>
 
-        <main class="hub-pages">
-
-            <section
-                class="hub-page play-page active"
-                id="play-page"
-            >
-
-                <div class="play-layout">
-
-                    <section class="games-area">
-
-                        <div class="games-heading">
-
-                            <span>
-                                ESCOLHA SUA EXPERIÊNCIA
-                            </span>
-
-                            <h1>
-                                JOGAR
-                            </h1>
-
-                            <p>
-                                Entre em um mundo e escolha
-                                como você quer jogar.
-                            </p>
-
-                        </div>
-
-                        <div class="games-grid">
-
-                            <article
-                                class="game-card survival-card available-card"
-                                data-route="../sandbox/index.html"
-                                data-loading-title="PREPARANDO CRIAÇÃO DE MUNDO"
-                                style="--card-image: url('/assets/img/hub/thumb1.jpg');"
-                            >
-
-                                <div class="card-overlay"></div>
-
-                                <div class="game-card-content">
-
-                                    <span class="status available">
-                                        DISPONÍVEL
-                                    </span>
-
-                                    <div class="card-info">
-
-                                        <small>
-                                            SOLO • PROCEDURAL
-                                        </small>
-
-                                        <h2>
-                                            SANDBOX
-                                            
-                                        </h2>
-
-                                        <p>
-                                            
-                                        </p>
-
-                                        <button
-                                            class="play-button"
-                                            id="play-survival"
-                                            type="button"
-                                        >
-
-                                            JOGAR
-
-                                            <span>
-                                                ▶
-                                            </span>
-
-                                        </button>
-
-                                    </div>
-
-                                </div>
-
-                            </article>
-
-                            <div class="secondary-games">
-
-                                <article
-                                class="game-card survival-card available-card"
-                                data-route="../craft_blast/index.html"
-                                data-loading-title="PREPARANDO CRIAÇÃO DE MUNDO"
-                                style="--card-image: url('/assets/img/hub/thumb2.png');"
-                            >
-
-                                    <div class="card-overlay"></div>
-
-                                    <div class="game-card-content">
-
-                                        <span class="status available">
-                                            DISPONÍVEL
-                                        </span>
-
-                                        <div class="card-info">
-
-                                            <small>
-                                                CandyCrush
-                                            </small>
-
-                                            <h3>
-                                                CRAFT BLAST
-                                            </h3>
-
-                                            <p>
-                                               
-                                            </p>
-
-                                        </div>
-
-                                    </div>
-
-                                </article>
-
-                                <article
-                                    class="game-card multiplayer-card locked-card"
-                                    data-mode="Multiplayer"
-                                    style="--card-image: url('/assets/img/hub/thumb5.jpe');"
-                                >
-
-                                    <div class="card-overlay"></div>
-
-                                    <div class="game-card-content">
-
-                                        <span class="status future">
-                                            FUTURO
-                                        </span>
-
-                                        <div class="card-info">
-
-                                            <small>
-                                                ONLINE
-                                            </small>
-
-                                            <h3>
-                                                EM BREVE
-                                            </h3>
-
-                                            <p>
-                                                
-                                            </p>
-
-                                        </div>
-
-                                    </div>
-
-                                </article>
-
-                            </div>
-
-                        </div>
-
-                    </section>
-
-                    <aside class="player-area">
-
-                        <div class="player-title">
-
-                            <strong data-player-username>
-                                PLAYER
-                            </strong>
-
-                        </div>
-
-                        <div
-                            class="avatar-stage"
-                            id="avatar-stage"
-                        >
-
-                            <div class="avatar-glow"></div>
-
-                            <canvas
-                                id="player-avatar-canvas"
-                                class="player-avatar-canvas"
-                                aria-label="Personagem Minecraft 3D"
-                            ></canvas>
-
-                        </div>
-
-                        <button
-                            class="customize-button"
-                            id="customize-button"
-                            type="button"
-                        >
-                            PERSONALIZAR
-                        </button>
-
-                    </aside>
-
-                </div>
-
-            </section>
-
-            <section
-                class="hub-page avatar-page"
-                id="avatar-page"
-            >
-
-                <div class="avatar-gallery">
-
-                    <div
-                        class="skin-grid"
-                        id="skin-grid"
-                    ></div>
-
-                    <div
-                        class="skin-empty"
-                        id="skin-empty"
-                        hidden
-                    >
-
-                        <strong>
-                            NENHUMA SKIN ENCONTRADA
-                        </strong>
-
-                        <span>
-                            Adicione skins PNG em
-                            assets/skins/avatar/
-                        </span>
-
+        <section class="aaa-stage">
+            <section class="aaa-page home-page active" id="home-page" data-page="home">
+                <div class="home-content">
+                    <div class="hero-copy">
+                        <div class="hero-overline">UM MUNDO MAIOR TE ESPERA</div>
+                        <h1><span>PROJECT</span>MINECRAFT</h1>
+                        <p>Explore um mundo procedural vivo, construa cidades, atravesse biomas épicos e escreva sua própria jornada.</p>
+
+                        <nav class="hero-menu" aria-label="Ações principais">
+                            <button class="hero-action primary" type="button" data-action="continue">
+                                <span class="action-icon">✦</span>
+                                <span class="action-copy"><strong>Continuar</strong><small id="continue-subtitle">Retomar sua última jornada</small></span>
+                                <span class="action-arrow">›</span>
+                            </button>
+                            <button class="hero-action" type="button" data-action="new-world">
+                                <span class="action-icon">◆</span>
+                                <span class="action-copy"><strong>Novo Mundo</strong><small>Começar uma nova aventura</small></span>
+                                <span class="action-arrow">›</span>
+                            </button>
+                            <button class="hero-action" type="button" data-action="load-world">
+                                <span class="action-icon">▣</span>
+                                <span class="action-copy"><strong>Carregar Mundo</strong><small id="world-count-label">Abrir seus mundos salvos</small></span>
+                                <span class="action-arrow">›</span>
+                            </button>
+                            <button class="hero-action" type="button" data-action="multiplayer">
+                                <span class="action-icon">♜</span>
+                                <span class="action-copy"><strong>Multiplayer</strong><small>Hospedar ou entrar em uma sala</small></span>
+                                <span class="action-arrow">›</span>
+                            </button>
+                            <button class="hero-action" type="button" data-page-target="journey">
+                                <span class="action-icon">✧</span>
+                                <span class="action-copy"><strong>Jornada</strong><small>Conquistas, progresso e descobertas</small></span>
+                                <span class="action-arrow">›</span>
+                            </button>
+                            <button class="hero-action" type="button" data-page-target="settings">
+                                <span class="action-icon">⚙</span>
+                                <span class="action-copy"><strong>Configurações</strong><small>Ajustar sua experiência</small></span>
+                                <span class="action-arrow">›</span>
+                            </button>
+                        </nav>
                     </div>
 
+                    <aside class="hero-player-card">
+                        <div class="player-card-frame">
+                            <span class="player-card-eyebrow">VIAJANTE</span>
+                            <strong data-player-username>PLAYER</strong>
+                            <div class="avatar-stage" id="avatar-stage">
+                                <div class="avatar-glow"></div>
+                                <canvas id="player-avatar-canvas" class="player-avatar-canvas" aria-label="Personagem Minecraft 3D"></canvas>
+                            </div>
+                            <div class="player-card-meta">
+                                <div><span>NÍVEL</span><strong id="home-player-level">0</strong></div>
+                                <div><span>CONQUISTAS</span><strong id="home-achievement-count">0/0</strong></div>
+                            </div>
+                            <button class="ghost-button" id="customize-button" type="button">PERSONALIZAR PERSONAGEM</button>
+                        </div>
+                    </aside>
                 </div>
 
+                <div class="home-footer">
+                    <span>PROJECT MINECRAFT • BUILD 1.0</span>
+                    <span>EXPLORE • CONSTRUA • DESCUBRA</span>
+                </div>
             </section>
 
-        </main>
-
-        <footer class="footer">
-
-            <div class="footer-left">
-
-                <button
-                    class="footer-button"
-                    data-footer-action="settings"
-                    type="button"
-                >
-                    ⚙ CONFIGURAÇÕES
-                </button>
-
-                <button
-                    class="footer-button"
-                    data-footer-action="credits"
-                    type="button"
-                >
-                    CRÉDITOS
-                </button>
-
-                <button
-                    class="footer-button music-toggle"
-                    id="music-toggle"
-                    type="button"
-                >
-                    ♪ MÚSICA: ON
-                </button>
-
-            </div>
-
-            <span class="project-name">
-                PROJECT MINECRAFT
-            </span>
-
-            <a
-                class="creator"
-                href="#"
-            >
-                feat. victkttr
-            </a>
-
-        </footer>
-
-    </div>
-
-    <div
-        class="locker-overlay"
-        id="locker-overlay"
-    >
-
-        <aside class="locker-panel">
-
-            <header class="locker-header">
-
-                <div>
-
-                    <span>
-                        LOCKER
-                    </span>
-
-                    <h2>
-                        PERSONALIZAÇÃO
-                    </h2>
-
+            <section class="aaa-page journey-page" id="journey-page" data-page="journey">
+                <div class="page-heading-row">
+                    <div>
+                        <span class="page-kicker">PROGRESSO DO AVENTUREIRO</span>
+                        <h2>JORNADA</h2>
+                    </div>
+                    <div class="journey-summary">
+                        <span>PROGRESSO GLOBAL</span>
+                        <strong id="journey-percent">0%</strong>
+                        <div class="summary-progress"><i id="journey-progress-fill"></i></div>
+                    </div>
                 </div>
 
-                <button
-                    class="close-locker"
-                    id="close-locker"
-                    type="button"
-                    aria-label="Fechar"
-                >
-                    ×
-                </button>
+                <div class="journey-layout">
+                    <aside class="journey-sidebar" id="journey-track-list"></aside>
+                    <section class="journey-content">
+                        <div class="journey-feature">
+                            <div>
+                                <span class="feature-kicker" id="journey-feature-kicker">CAPÍTULO</span>
+                                <h3 id="journey-feature-title">Sua Jornada</h3>
+                                <p id="journey-feature-subtitle">Descubra o mundo e desbloqueie marcos da sua aventura.</p>
+                            </div>
+                            <div class="feature-level">
+                                <span>NÍVEL</span>
+                                <strong id="journey-level">0</strong>
+                                <small id="journey-xp">0 XP</small>
+                            </div>
+                        </div>
+                        <div class="achievement-grid" id="achievement-grid"></div>
+                    </section>
+                </div>
+            </section>
 
+            <section class="aaa-page avatar-page" id="avatar-page" data-page="avatar">
+                <div class="page-heading-row compact-heading">
+                    <div>
+                        <span class="page-kicker">PERSONALIZAÇÃO</span>
+                        <h2>PERSONAGEM</h2>
+                    </div>
+                    <button class="gold-button" id="open-locker-button" type="button">IMPORTAR SKIN</button>
+                </div>
+                <div class="avatar-gallery-shell">
+                    <div class="skin-grid" id="skin-grid"></div>
+                    <div class="skin-empty" id="skin-empty" hidden>
+                        <strong>NENHUMA SKIN ENCONTRADA</strong>
+                        <span>Adicione skins PNG em assets/skins/avatar/</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="aaa-page settings-page" id="settings-page" data-page="settings">
+                <div class="page-heading-row compact-heading">
+                    <div>
+                        <span class="page-kicker">SUA EXPERIÊNCIA</span>
+                        <h2>CONFIGURAÇÕES</h2>
+                    </div>
+                    <button class="ghost-button" id="reset-settings-button" type="button">RESTAURAR PADRÕES</button>
+                </div>
+
+                <div class="settings-layout">
+                    <aside class="settings-tabs" aria-label="Categorias">
+                        <button class="settings-tab active" type="button" data-settings-tab="general">⚙ <span>GERAL</span></button>
+                        <button class="settings-tab" type="button" data-settings-tab="graphics">▣ <span>GRÁFICOS</span></button>
+                        <button class="settings-tab" type="button" data-settings-tab="audio">◈ <span>ÁUDIO</span></button>
+                        <button class="settings-tab" type="button" data-settings-tab="interface">◇ <span>INTERFACE</span></button>
+                    </aside>
+
+                    <section class="settings-panel">
+                        <div class="settings-group active" data-settings-panel="general">
+                            <header><span>GERAL</span><p>Preferências básicas do jogo.</p></header>
+                            <label class="setting-row select-row"><span><strong>Gráficos</strong><small>Qualidade visual padrão</small></span><select id="setting-graphics"><option>Fast</option><option>Fancy</option></select></label>
+                            <label class="setting-row slider-row"><span><strong>Campo de visão</strong><small>Amplitude da câmera</small></span><div><input id="setting-fov" type="range" min="30" max="110" step="1"><output id="setting-fov-value"></output></div></label>
+                            <label class="setting-row slider-row"><span><strong>Sensibilidade</strong><small>Velocidade da câmera</small></span><div><input id="setting-sensitivity" type="range" min="1" max="100" step="1"><output id="setting-sensitivity-value"></output></div></label>
+                            <label class="setting-row switch-row"><span><strong>VSync</strong><small>Sincronizar com o monitor</small></span><input id="setting-vsync" type="checkbox"><i></i></label>
+                        </div>
+
+                        <div class="settings-group" data-settings-panel="graphics">
+                            <header><span>GRÁFICOS</span><p>Qualidade visual sem perder a identidade do mundo.</p></header>
+                            <label class="setting-row slider-row"><span><strong>Distância de renderização</strong><small>Quantidade de mundo visível</small></span><div><input id="setting-render-distance" type="range" min="4" max="50" step="1"><output id="setting-render-distance-value"></output></div></label>
+                            <label class="setting-row slider-row"><span><strong>Brilho</strong><small>Exposição geral da cena</small></span><div><input id="setting-brightness" type="range" min="0" max="100" step="1"><output id="setting-brightness-value"></output></div></label>
+                            <label class="setting-row select-row"><span><strong>Sombras</strong><small>Qualidade das sombras</small></span><select id="setting-shadow-quality"><option>Auto</option><option>Low</option><option>High</option><option>Ultra</option></select></label>
+                            <label class="setting-row switch-row"><span><strong>Bloom</strong><small>Brilho atmosférico</small></span><input id="setting-bloom" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Oclusão ambiente</strong><small>Profundidade nos cantos</small></span><input id="setting-ao" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Nuvens</strong><small>Renderização de nuvens</small></span><input id="setting-clouds" type="checkbox"><i></i></label>
+                        </div>
+
+                        <div class="settings-group" data-settings-panel="audio">
+                            <header><span>ÁUDIO</span><p>Equilibre música e efeitos do mundo.</p></header>
+                            <label class="setting-row slider-row"><span><strong>Música</strong><small>Volume da trilha sonora</small></span><div><input id="setting-music" type="range" min="0" max="100" step="1"><output id="setting-music-value"></output></div></label>
+                            <label class="setting-row slider-row"><span><strong>Efeitos</strong><small>Blocos, ambiente e combate</small></span><div><input id="setting-sound" type="range" min="0" max="100" step="1"><output id="setting-sound-value"></output></div></label>
+                        </div>
+
+                        <div class="settings-group" data-settings-panel="interface">
+                            <header><span>INTERFACE</span><p>Elementos visuais e feedback do jogador.</p></header>
+                            <label class="setting-row switch-row"><span><strong>Partículas</strong><small>Manter efeitos visuais ativos</small></span><input id="setting-particles" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Iluminação suave</strong><small>Transições de luz mais naturais</small></span><input id="setting-smooth-lighting" type="checkbox"><i></i></label>
+                            <label class="setting-row switch-row"><span><strong>Balanço da câmera</strong><small>Movimento ao caminhar</small></span><input id="setting-view-bobbing" type="checkbox"><i></i></label>
+                        </div>
+                    </section>
+
+                    <aside class="settings-art-card">
+                        <div class="settings-art-image"></div>
+                        <span>PERSONALIZE SUA EXPERIÊNCIA</span>
+                        <p>Do pacífico ao desafiador, o mundo continua seu para moldar.</p>
+                    </aside>
+                </div>
+            </section>
+        </section>
+
+        <footer class="aaa-footer">
+            <span><kbd>ESC</kbd> VOLTAR</span>
+            <span id="footer-context">INÍCIO</span>
+            <button class="footer-audio" id="music-toggle" type="button">♪ MÚSICA: ON</button>
+        </footer>
+    </main>
+
+    <div class="locker-overlay" id="locker-overlay">
+        <aside class="locker-panel">
+            <header class="locker-header">
+                <div><span>LOCKER</span><h2>PERSONALIZAÇÃO</h2></div>
+                <button class="close-locker" id="close-locker" type="button" aria-label="Fechar">×</button>
             </header>
-
-            <div class="locker-player-name">
-
-                <span>
-                    SKIN ATUAL
-                </span>
-
-                <strong id="skin-file-name">
-                    STEVE PADRÃO
-                </strong>
-
-            </div>
-
+            <div class="locker-player-name"><span>SKIN ATUAL</span><strong id="skin-file-name">STEVE PADRÃO</strong></div>
             <div class="locker-skin-actions">
-
-                <button
-                    class="locker-action primary"
-                    id="upload-skin-button"
-                    type="button"
-                >
-                    IMPORTAR PNG
-                </button>
-
-                <button
-                    class="locker-action"
-                    id="remove-skin-button"
-                    type="button"
-                >
-                    USAR STEVE
-                </button>
-
-                <input
-                    id="skin-file-input"
-                    type="file"
-                    accept="image/png,.png"
-                    hidden
-                >
-
+                <button class="locker-action primary" id="upload-skin-button" type="button">IMPORTAR PNG</button>
+                <button class="locker-action" id="remove-skin-button" type="button">USAR STEVE</button>
+                <input id="skin-file-input" type="file" accept="image/png,.png" hidden>
             </div>
-
-            <div class="locker-help">
-
-                <span>
-                    SKIN MINECRAFT
-                </span>
-
-                <p>
-                    Importe uma skin PNG
-                    no formato Minecraft 64×64.
-                </p>
-
-            </div>
-
+            <div class="locker-help"><span>SKIN MINECRAFT</span><p>Importe uma skin PNG no formato Minecraft 64×64.</p></div>
         </aside>
-
     </div>
 
-    <div
-        class="toast"
-        id="toast"
-    >
+    <div class="toast" id="toast"><strong id="toast-title">PROJECT MINECRAFT</strong><span id="toast-text">Mensagem</span></div>
 
-        <strong id="toast-title">
-            PROJECT MINECRAFT
-        </strong>
-
-        <span id="toast-text">
-            Mensagem
-        </span>
-
-    </div>
-
-    <script
-        type="module"
-        src="./script.js"
-    ></script>
-
-    <script
-        type="module"
-        src="./avatar.js"
-    ></script>
-
+    <script type="module" src="./script.js"></script>
+    <script type="module" src="./avatar.js"></script>
 </body>
-
 </html>

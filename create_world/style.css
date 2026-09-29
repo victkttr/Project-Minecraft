@@ -1464,3 +1464,24 @@ body {
         font-size: 9px;
     }
 }
+
+/* AAA dark-fantasy shell */
+:root{--aaa-gold:#e8b96e;--aaa-ivory:#f4ead7;--aaa-line:rgba(232,185,110,.34)}
+body{color:var(--aaa-ivory)}
+.background-video{filter:brightness(.58) saturate(.82) contrast(1.05)}
+.background-overlay{background:radial-gradient(circle at 70% 24%,rgba(232,185,110,.11),transparent 34%),linear-gradient(90deg,rgba(2,4,6,.97),rgba(4,6,8,.78) 54%,rgba(2,4,6,.9));box-shadow:inset 0 0 150px rgba(0,0,0,.76)}
+.create-world-page::after{content:"";position:fixed;inset:13px;pointer-events:none;border:1px solid rgba(232,185,110,.14);z-index:20}
+.create-world-header{border-bottom-color:rgba(232,185,110,.16);background:rgba(3,5,7,.58)}
+.header-center .pm-eyebrow,.setting-heading .pm-eyebrow{color:rgba(232,185,110,.70)!important}
+.header-center h1,.setting-heading h2,.summary-card h2,.world-summary strong{font-family:Georgia,"Times New Roman",serif;font-weight:400;color:var(--aaa-ivory)}
+.back-button,.pm-button,.random-seed-button{border-color:rgba(232,185,110,.28);background:rgba(0,0,0,.34);color:var(--aaa-ivory)}
+.back-button:hover,.pm-button:hover,.random-seed-button:hover{border-color:var(--aaa-gold);background:rgba(232,185,110,.08)}
+.create-button,.pm-button-primary{border-color:var(--aaa-gold);background:linear-gradient(180deg,rgba(126,82,29,.82),rgba(58,35,13,.9));color:#fff0cf}
+.world-settings,.summary-card{border-color:rgba(232,185,110,.17)!important;background:linear-gradient(145deg,rgba(9,11,13,.92),rgba(5,7,9,.84))!important;box-shadow:0 26px 70px rgba(0,0,0,.34)}
+.gamemode-card,.superflat-box,.cheats-toggle{border-color:rgba(232,185,110,.12)!important;background:rgba(0,0,0,.28)!important}
+.gamemode-card:hover,.gamemode-card.selected{border-color:rgba(232,185,110,.62)!important;background:linear-gradient(145deg,rgba(65,42,16,.35),rgba(7,9,11,.78))!important}
+.gamemode-card.selected .gamemode-check{border-color:var(--aaa-gold)!important;background:var(--aaa-gold)!important;color:#1d1308!important}
+.pm-input{border-color:rgba(232,185,110,.20)!important;background:rgba(0,0,0,.34)!important;color:var(--aaa-ivory)!important}
+.pm-input:focus{border-color:var(--aaa-gold)!important;box-shadow:0 0 0 2px rgba(232,185,110,.10)!important}
+.section-divider{background:rgba(232,185,110,.10)!important}
+.create-toast{border-color:rgba(232,185,110,.42)!important;background:rgba(6,8,10,.95)!important}
