@@ -10,15 +10,12 @@ const MULTIPLAYER_SERVER_KEY = 'projectMinecraft.multiplayerServerUrl';
 const PROTOCOL_VERSION = 'pm-mp-3';
 
 const screens = {
-    mode: document.getElementById('mode-screen'),
     singleplayer: document.getElementById('singleplayer-screen'),
     multiplayer: document.getElementById('multiplayer-screen')
 };
 
 const pageTitle = document.getElementById('page-title');
 const backButton = document.getElementById('back-button');
-const singleplayerCard = document.getElementById('singleplayer-card');
-const multiplayerCard = document.getElementById('multiplayer-card');
 const hostChoice = document.getElementById('host-choice');
 const joinChoice = document.getElementById('join-choice');
 const multiplayerChoice = document.getElementById('multiplayer-choice');
@@ -38,7 +35,7 @@ const toast = document.getElementById('sandbox-toast');
 const toastTitle = document.getElementById('toast-title');
 const toastMessage = document.getElementById('toast-message');
 
-let currentScreen = 'mode';
+let currentScreen = 'singleplayer';
 let currentMultiplayerPane = 'choice';
 let toastTimer = null;
 let discoveredRooms = [];
@@ -48,7 +45,7 @@ function navigateWithLoader(url, title = 'CARREGANDO') {
     if (window.ProjectMinecraftLoader?.navigate) {
         window.ProjectMinecraftLoader.navigate(url, {
             title,
-            subtitle: 'PROJECT MINECRAFT',
+            subtitle: '',
             delay: 500
         });
         return;
@@ -71,7 +68,6 @@ function setScreen(name) {
         element?.classList.toggle('active', key === name);
     }
 
-    if (name === 'mode') pageTitle.textContent = 'SANDBOX';
     if (name === 'singleplayer') pageTitle.textContent = 'SINGLEPLAYER';
     if (name === 'multiplayer') pageTitle.textContent = 'MULTIPLAYER';
 }
@@ -423,11 +419,6 @@ async function joinRoom(codeValue) {
     }
 }
 
-singleplayerCard.addEventListener('click', () => setScreen('singleplayer'));
-multiplayerCard.addEventListener('click', () => {
-    setScreen('multiplayer');
-    setMultiplayerPane('choice');
-});
 hostChoice.addEventListener('click', () => setMultiplayerPane('host'));
 joinChoice.addEventListener('click', () => setMultiplayerPane('join'));
 newSingleWorld.addEventListener('click', () => navigateWithLoader('../create_world/index.html?scope=single', 'CRIANDO NOVO MUNDO'));
@@ -442,12 +433,8 @@ backButton.addEventListener('click', () => {
         setMultiplayerPane('choice');
         return;
     }
-    if (currentScreen !== 'mode') {
-        clearInterval(roomRefreshTimer);
-        roomRefreshTimer = null;
-        setScreen('mode');
-        return;
-    }
+    clearInterval(roomRefreshTimer);
+    roomRefreshTimer = null;
     navigateWithLoader('../menu/index.html', 'VOLTANDO AO MENU');
 });
 
@@ -467,5 +454,7 @@ else if (initialScreen === 'multiplayer') {
     setMultiplayerPane('choice');
 }
 else {
-    setScreen('mode');
+    // A antiga tela intermediária SANDBOX foi removida.
+    // Acessos diretos sem contexto voltam para a tela de título.
+    navigateWithLoader('../menu/index.html', 'VOLTANDO AO MENU');
 }

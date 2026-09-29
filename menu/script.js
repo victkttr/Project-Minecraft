@@ -41,7 +41,7 @@ function navigateWithLoader(url, title = 'CARREGANDO') {
     if (window.ProjectMinecraftLoader?.navigate) {
         window.ProjectMinecraftLoader.navigate(url, {
             title,
-            subtitle: 'PROJECT MINECRAFT',
+            subtitle: '',
             delay: 520
         });
         return;

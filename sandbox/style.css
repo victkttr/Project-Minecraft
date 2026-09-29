@@ -80,3 +80,12 @@ body{color:var(--aaa-ivory)}
 .world-meta span,.lan-room-code{border-color:rgba(232,185,110,.12)!important;background:rgba(232,185,110,.045)!important}
 .sandbox-toast{border-color:rgba(232,185,110,.42);background:rgba(6,8,10,.95)}
 .sandbox-toast strong{color:#f3cc86;font-family:Georgia,"Times New Roman",serif;font-size:12px;font-weight:400}
+
+/* Logo oficial no cabeçalho das telas de mundos/multiplayer. */
+.sandbox-brand-logo {
+    display: block;
+    width: clamp(150px, 15vw, 225px);
+    height: auto;
+    margin: 0 auto 4px;
+    filter: drop-shadow(0 4px 13px rgba(0,0,0,.72));
+}

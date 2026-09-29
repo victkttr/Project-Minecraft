@@ -35,19 +35,18 @@
         overlay.id = 'project-minecraft-loader';
         overlay.innerHTML = `
             <video class="pm-loader-video" autoplay muted loop playsinline preload="metadata">
-                <source src="/assets/video/forest.mp4" type="video/mp4">
+                <!-- WALLPAPER: TELA DE CARREGAMENTO -->
+                <source src="/assets/video/enchanted.mp4" type="video/mp4">
             </video>
             <div class="pm-loader-background-overlay"></div>
             <div class="pm-loader-frame" aria-hidden="true"></div>
             <div class="pm-loader-topbrand">
-                <span>PROJECT</span>
-                <strong>MINECRAFT</strong>
-                <i>◇</i>
+                <img src="/assets/img/minecraft-logo.png" alt="Minecraft">
             </div>
             <div class="pm-loader-inner">
                 <div class="pm-loader-crest" aria-hidden="true"><span>◇</span></div>
                 <div class="pm-loader-copy">
-                    <span class="pm-loader-subtitle">PROJECT MINECRAFT</span>
+                    <span class="pm-loader-subtitle"></span>
                     <div class="pm-loader-title"><span class="pm-loader-title-text">CARREGANDO MUNDO</span></div>
                 </div>
                 <div class="pm-loader-progress-wrap">
@@ -93,13 +92,13 @@
         }, 110);
     }
 
-    function setText(title = 'CARREGANDO MUNDO', subtitle = 'PROJECT MINECRAFT') {
+    function setText(title = 'CARREGANDO MUNDO', subtitle = '') {
         createOverlay();
         if (titleElement) titleElement.textContent = String(title).toUpperCase();
         if (subtitleElement) subtitleElement.textContent = String(subtitle).toUpperCase();
     }
 
-    function show(title = 'CARREGANDO MUNDO', subtitle = 'PROJECT MINECRAFT') {
+    function show(title = 'CARREGANDO MUNDO', subtitle = '') {
         createOverlay();
         setText(title, subtitle);
         if (tipElement) tipElement.textContent = tips[Math.floor(Math.random() * tips.length)];
@@ -117,14 +116,14 @@
     function navigate(url, options = {}) {
         if (!url || navigating) return;
         navigating = true;
-        show(options.title || 'CARREGANDO MUNDO', options.subtitle || 'PROJECT MINECRAFT');
+        show(options.title || 'CARREGANDO MUNDO', options.subtitle || '');
         const delay = Number.isFinite(options.delay) ? Math.max(250, options.delay) : 520;
         requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => window.location.assign(url), delay)));
     }
 
     window.ProjectMinecraftLoader = { show, hide, navigate, setText, setProgress };
     createOverlay();
-    show('CARREGANDO', 'PROJECT MINECRAFT');
+    show('CARREGANDO', '');
 
     if (!manualLoading) {
         window.addEventListener('load', () => {

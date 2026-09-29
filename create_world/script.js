@@ -150,7 +150,7 @@ function navigateWithLoader(
             {
                 title,
                 subtitle:
-                    'PROJECT MINECRAFT',
+                    '',
 
                 delay:
                     650

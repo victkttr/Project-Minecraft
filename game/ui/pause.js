@@ -112,27 +112,21 @@ pauseMenu.innerHTML = `
         <section class="pause-left">
 
             <div class="pause-brand">
-
-                <span class="pause-brand-line"></span>
-
-                <span class="pause-brand-text">
-                    PROJECT MINECRAFT
-                </span>
-
+                <img class="pause-brand-logo" src="/assets/img/minecraft-logo.png" alt="Minecraft">
             </div>
 
             <div class="pause-heading">
 
                 <span class="pause-kicker">
-                    GAME MENU
+                    MENU DO JOGO
                 </span>
 
                 <h1>
-                    GAME PAUSED
+                    JOGO PAUSADO
                 </h1>
 
                 <p>
-                    Your world is waiting.
+                    Seu mundo continua esperando por você.
                 </p>
 
             </div>
@@ -152,11 +146,11 @@ pauseMenu.innerHTML = `
                     <span class="pause-action-copy">
 
                         <strong>
-                            CONTINUE
+                            CONTINUAR
                         </strong>
 
                         <small>
-                            Return to the world
+                            Voltar para o mundo
                         </small>
 
                     </span>
@@ -180,7 +174,7 @@ pauseMenu.innerHTML = `
                     <span class="pause-action-copy">
 
                         <strong>
-                            JOURNEY
+                            JORNADA
                         </strong>
 
                         <small>
@@ -209,11 +203,11 @@ pauseMenu.innerHTML = `
                     <span class="pause-action-copy">
 
                         <strong>
-                            OPTIONS
+                            CONFIGURAÇÕES
                         </strong>
 
                         <small>
-                            Audio, video and controls
+                            Áudio, vídeo e controles
                         </small>
 
                     </span>
@@ -237,11 +231,11 @@ pauseMenu.innerHTML = `
                     <span class="pause-action-copy">
 
                         <strong>
-                            SAVE & QUIT
+                            SALVAR E SAIR
                         </strong>
 
                         <small>
-                            Return to the main menu
+                            Voltar para a tela de título
                         </small>
 
                     </span>
@@ -261,13 +255,13 @@ pauseMenu.innerHTML = `
                     <span class="pause-status-dot"></span>
 
                     <span>
-                        SINGLEPLAYER
+                        SINGLEPERSONAGEM
                     </span>
 
                 </div>
 
                 <span class="pause-esc-hint">
-                    ESC — RETURN TO GAME
+                    ESC — VOLTAR AO JOGO
                 </span>
 
             </div>
@@ -279,7 +273,7 @@ pauseMenu.innerHTML = `
             <div class="pause-player-header">
 
                 <span>
-                    PLAYER
+                    PERSONAGEM
                 </span>
 
                 <span class="pause-player-online">
@@ -300,7 +294,7 @@ pauseMenu.innerHTML = `
                 >
 
                     <span class="pause-preview-loading">
-                        LOADING PLAYER...
+                        LOADING PERSONAGEM...
                     </span>
 
                 </div>
@@ -324,7 +318,7 @@ pauseMenu.innerHTML = `
                     </strong>
 
                     <span>
-                        Playing Project Minecraft
+                        Explorando seu mundo
                     </span>
 
                 </div>

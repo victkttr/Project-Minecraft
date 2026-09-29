@@ -38,3 +38,16 @@
 .pm-loader-bottomline i { color:rgba(232,185,110,.45); font-style:normal; font-size:7px; }
 @media (max-width:620px) { .pm-loader-frame{inset:9px}.pm-loader-topbrand{top:40px}.pm-loader-inner{width:calc(100vw - 42px);bottom:80px}.pm-loader-progress-meta{width:calc(100% - 28px)}.pm-loader-tip{max-width:76%}.pm-loader-bottomline{display:none} }
 @media (prefers-reduced-motion:reduce){#project-minecraft-loader{transition-duration:1ms}.pm-loader-progress i{transition-duration:1ms}}
+
+/* Logo oficial da tela de carregamento. */
+.pm-loader-topbrand {
+    width: min(390px, 58vw);
+    display: block;
+}
+.pm-loader-topbrand img {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 8px 26px rgba(0,0,0,.78));
+}
+.pm-loader-subtitle:empty { display: none; }

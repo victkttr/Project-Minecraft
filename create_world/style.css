@@ -1485,3 +1485,12 @@ body{color:var(--aaa-ivory)}
 .pm-input:focus{border-color:var(--aaa-gold)!important;box-shadow:0 0 0 2px rgba(232,185,110,.10)!important}
 .section-divider{background:rgba(232,185,110,.10)!important}
 .create-toast{border-color:rgba(232,185,110,.42)!important;background:rgba(6,8,10,.95)!important}
+
+/* Logo oficial no cabeçalho da criação de mundo. */
+.create-world-brand-logo {
+    display: block;
+    width: clamp(145px, 14vw, 215px);
+    height: auto;
+    margin: 0 auto 4px;
+    filter: drop-shadow(0 4px 13px rgba(0,0,0,.72));
+}

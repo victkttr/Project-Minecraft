@@ -12,7 +12,8 @@
 </head>
 <body>
     <video class="background-video" autoplay muted loop playsinline>
-        <source src="../assets/video/sunset_shader.mp4" type="video/mp4">
+        <!-- WALLPAPER: LISTA DE MUNDOS / MULTIPLAYER -->
+        <source src="../assets/video/overgrown.mp4" type="video/mp4">
     </video>
     <div class="background-overlay"></div>
 
@@ -20,45 +21,13 @@
         <header class="sandbox-header">
             <button class="back-button" id="back-button" type="button">← VOLTAR</button>
             <div class="header-center">
-                <span class="pm-eyebrow">PROJECT MINECRAFT</span>
-                <h1 class="pm-title" id="page-title">SANDBOX</h1>
+                <img class="sandbox-brand-logo" src="../assets/img/minecraft-logo.png" alt="Minecraft">
+                <h1 class="pm-title" id="page-title">MUNDOS</h1>
             </div>
             <div class="header-spacer"></div>
         </header>
 
         <section class="sandbox-content">
-            <div class="screen active" id="mode-screen">
-                <div class="screen-heading">
-                    <span class="pm-eyebrow">ESCOLHA COMO JOGAR</span>
-                    <h2>SANDBOX</h2>
-                    <p>Seus mundos ficam salvos neste dispositivo e podem ser abertos sozinho ou hospedados no multiplayer.</p>
-                </div>
-
-                <div class="mode-grid">
-                    <button class="mode-card" id="singleplayer-card" type="button">
-                        <span class="mode-number">01</span>
-                        <div class="mode-visual single-visual"><img src="../assets/img/sandbox/singleplayer.jpg" alt="" draggable="false"></div>
-                        <div class="mode-copy">
-                            <small>MUNDOS LOCAIS</small>
-                            <strong>SINGLEPLAYER</strong>
-                            <p>Continue seus saves ou crie um novo mundo Sandbox.</p>
-                            <span class="mode-action">ABRIR ›</span>
-                        </div>
-                    </button>
-
-                    <button class="mode-card" id="multiplayer-card" type="button">
-                        <span class="mode-number">02</span>
-                        <div class="mode-visual multi-visual"><img src="../assets/img/sandbox/multiplayer.jpg" alt="" draggable="false"></div>
-                        <div class="mode-copy">
-                            <small>JOGUE COM AMIGOS</small>
-                            <strong>MULTIPLAYER</strong>
-                            <p>Hospede um save ou entre com um código temporário de sala.</p>
-                            <span class="mode-action">ABRIR ›</span>
-                        </div>
-                    </button>
-                </div>
-            </div>
-
             <div class="screen" id="singleplayer-screen">
                 <div class="workspace-grid">
                     <section class="world-panel pm-panel">
